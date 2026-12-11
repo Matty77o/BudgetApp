@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
         getWindow().setStatusBarColor(Color.rgb(16,20,24));
         getWindow().setNavigationBarColor(Color.rgb(16,20,24));
         webView = new WebView(this);
