@@ -1059,20 +1059,6 @@ html,body{
 
   <!-- TAB 3: SYNC & APP -->
   <section class="view" id="viewSync">
-    <div class="m3-card">
-      <h3>Sync Between Phones</h3>
-      <p>Copy your sync code to send your latest ticked bills via WhatsApp, or paste a code from Sev/Matt below.</p>
-      <button class="m3-btn filled" id="copySyncBtn">Copy Sync Code</button>
-      <div class="m3-field">
-        <label>Paste Received Code</label>
-        <textarea class="m3-textarea" id="syncCodeBox" placeholder="Paste code here..."></textarea>
-      </div>
-      <div class="btn-group">
-        <button class="m3-btn err" id="resetDataBtn">Reset All</button>
-        <button class="m3-btn tonal" id="applySyncBtn">Apply Code</button>
-      </div>
-    </div>
-
     <div class="m3-card" id="githubSyncCard"><h3>GitHub Sync (Both Phones)</h3><p>Sign in to GitHub on each phone, then use Sync Now to load and save the shared budget. Your sign-in token is held in memory only, not saved by this app. You may need to sign in again after closing or reloading. GitHub's required repo permission can grant this app access to your private repositories; this app only reads and writes BudgetApp-Private.</p><div id="githubAuthStatus" role="status" aria-live="polite">Not signed in</div><button class="m3-btn filled" id="githubSignInBtn">Sign in with GitHub</button><div id="githubDevicePanel" style="display:none;background:var(--md-sys-color-surface-container-low);padding:14px;border-radius:14px;gap:8px"><p>Open <a id="githubVerifyLink" href="https://github.com/login/device" target="_blank" rel="noopener" style="color:var(--md-sys-color-primary)">github.com/login/device</a> and enter this code:</p><div id="githubUserCode" style="font-size:25px;font-weight:700;letter-spacing:3px;text-align:center"></div><button class="m3-btn tonal" id="githubCopyCodeBtn">Copy code</button><p id="githubDeviceHint">Waiting for authorisation…</p></div><button class="m3-btn tonal" id="githubSyncNowBtn" disabled>Sync Now</button><button class="m3-btn tonal" id="githubSignOutBtn" disabled>Sign out</button></div>
 <div class="m3-card"><h3>Export Entire Budget</h3>
       <p>Download a CSV file containing all paydays, bills, paid status, and spare amounts across the entire budget.</p>
@@ -2504,40 +2490,7 @@ async function decodeSyncCode(rawCode) {
   throw new Error("Bad legacy");
 }
 
-document.getElementById("copySyncBtn").onclick = async () => {
-  const code = await encodeSyncCode(state);
-  const btn = document.getElementById("copySyncBtn");
-  const box = document.getElementById("syncCodeBox");
-  const copied = await copyTextDirectlyToClipboard(code);
-  if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
-  if (copied) {
-    btn.textContent = "Copied! Paste in WhatsApp";
-    copyFeedbackTimer = setTimeout(() => { btn.textContent = "Copy Sync Code"; }, 2500);
-  } else {
-    box.value = code;
-    box.focus();
-    box.select();
-    btn.textContent = "Ready in box — tap & copy";
-    copyFeedbackTimer = setTimeout(() => { btn.textContent = "Copy Sync Code"; }, 3000);
-  }
-};
-
 document.getElementById("exportCsvBtn").onclick = () => exportEntireBudgetCsv();
-
-document.getElementById("applySyncBtn").onclick = async () => {
-  const raw = document.getElementById("syncCodeBox").value.trim();
-  if (!raw) return;
-  try {
-    const nextState = await decodeSyncCode(raw);
-    state = nextState;
-    saveState();
-    document.getElementById("syncCodeBox").value = "";
-    switchTab("viewBudget");
-    render();
-  } catch (e) {
-    alert("Invalid sync code. Make sure you copied the whole message.");
-  }
-};
 
 document.getElementById("resetDataBtn").onclick = () => {
   if (confirm("Reset everything back to the original budget?")) {
