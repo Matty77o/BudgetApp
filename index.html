@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#101418">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1071,8 +1073,8 @@ html,body{
       </div>
     </div>
 
-    <div class="m3-card">
-      <h3>Export Entire Budget</h3>
+    <div class="m3-card" id="githubSyncCard"><h3>GitHub Sync (Both Phones)</h3><p>Sign in to GitHub on each phone, then use Sync Now to load and save the shared budget. Your sign-in token is held in memory only, not saved by this app. You may need to sign in again after closing or reloading.</p><div id="githubAuthStatus" role="status" aria-live="polite">Not signed in</div><button class="m3-btn filled" id="githubSignInBtn">Sign in with GitHub</button><div id="githubDevicePanel" style="display:none;background:var(--md-sys-color-surface-container-low);padding:14px;border-radius:14px;gap:8px"><p>Open <a id="githubVerifyLink" href="https://github.com/login/device" target="_blank" rel="noopener" style="color:var(--md-sys-color-primary)">github.com/login/device</a> and enter this code:</p><div id="githubUserCode" style="font-size:25px;font-weight:700;letter-spacing:3px;text-align:center"></div><button class="m3-btn tonal" id="githubCopyCodeBtn">Copy code</button><p id="githubDeviceHint">Waiting for authorisation…</p></div><button class="m3-btn tonal" id="githubSyncNowBtn" disabled>Sync Now</button><button class="m3-btn tonal" id="githubSignOutBtn" disabled>Sign out</button></div>
+<div class="m3-card"><h3>Export Entire Budget</h3>
       <p>Download a CSV file containing all paydays, bills, paid status, and spare amounts across the entire budget.</p>
       <button class="m3-btn tonal" id="exportCsvBtn">Export as CSV</button>
     </div>
@@ -2599,6 +2601,21 @@ document.getElementById("addPlanToPaydayBtn").onclick = () => {
   if (cardEl) cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
+
+const GITHUB_CLIENT_ID="Ov23liWdci54bPsm7FjG",GITHUB_REPO="Matty77o/BudgetApp-Private",GITHUB_FILE="budget.json",GITHUB_API="https://api.github.com";
+let githubAccessToken=null,githubFileSha=null,githubSyncBase=null,githubDevicePollTimer=null;
+const authStatusEl=document.getElementById("githubAuthStatus"),signInBtn=document.getElementById("githubSignInBtn"),syncNowBtn=document.getElementById("githubSyncNowBtn"),signOutBtn=document.getElementById("githubSignOutBtn"),devicePanel=document.getElementById("githubDevicePanel");
+function setGithubStatus(s){authStatusEl.textContent=s;}
+function ghHeaders(extra={}){return {"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",...(githubAccessToken?{"Authorization":"Bearer "+githubAccessToken}:{}),...extra};}
+function utf8Base64(s){const b=new TextEncoder().encode(s);let x="";b.forEach(v=>x+=String.fromCharCode(v));return btoa(x);}
+async function ghApi(url,opts={}){const r=await fetch(url,{...opts,headers:ghHeaders(opts.headers||{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||"GitHub HTTP "+r.status);return j;}
+function mergeById(local,remote,base){const L=new Map((local||[]).map(x=>[x.id,x])),R=new Map((remote||[]).map(x=>[x.id,x])),B=new Map((base||[]).map(x=>[x.id,x])),out=[];for(const id of new Set([...L.keys(),...R.keys(),...B.keys()])){const l=L.get(id),r=R.get(id),b=B.get(id),lc=JSON.stringify(l)!==JSON.stringify(b);if(!l&&!r)continue;if(!l)continue;if(!r){if(lc)out.push(l);continue;}out.push(lc?l:r);}return out;}
+async function readRemote(){const f=await ghApi(GITHUB_API+"/repos/"+GITHUB_REPO+"/contents/"+GITHUB_FILE);githubFileSha=f.sha;const data=JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\n/g,"")))));if(!Array.isArray(data.paydays)||!Array.isArray(data.goals))throw new Error("Private budget file format is not recognised.");return data;}
+async function writeRemote(data){const body={message:"Sync budget from Android app",content:utf8Base64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals},null,2)),sha:githubFileSha};const result=await ghApi(GITHUB_API+"/repos/"+GITHUB_REPO+"/contents/"+GITHUB_FILE,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});githubFileSha=result.content.sha;}
+async function performGithubSync(){if(!githubAccessToken)throw new Error("Sign in to GitHub first.");syncNowBtn.disabled=true;syncNowBtn.textContent="Syncing…";try{const remote=await readRemote(),base=githubSyncBase||{paydays:[],goals:[]};const merged={paydays:mergeById(state.paydays,remote.paydays,base.paydays),goals:mergeById(state.goals,remote.goals,base.goals)};const changed=JSON.stringify(merged)!==JSON.stringify(remote);state=merged;saveState();render();renderPlanner();if(changed)await writeRemote(merged);githubSyncBase=JSON.parse(JSON.stringify(merged));localStorage.setItem("budget_github_sync_base",JSON.stringify(githubSyncBase));setGithubStatus("Synced successfully · "+new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}));}catch(e){setGithubStatus("Sync failed: "+e.message);throw e;}finally{syncNowBtn.disabled=!githubAccessToken;syncNowBtn.textContent="Sync Now";}}
+async function beginGithubDeviceFlow(){signInBtn.disabled=true;setGithubStatus("Requesting a GitHub sign-in code…");try{const r=await fetch("https://github.com/login/device/code",{method:"POST",headers:{"Accept":"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:GITHUB_CLIENT_ID,scope:"repo"})});const d=await r.json();if(!r.ok||!d.device_code)throw new Error(d.error_description||d.error||"Could not start sign-in.");devicePanel.style.display="flex";document.getElementById("githubUserCode").textContent=d.user_code;document.getElementById("githubVerifyLink").href=d.verification_uri;const expires=Date.now()+d.expires_in*1000;let interval=Math.max(5,d.interval||5)*1000;const poll=async()=>{if(Date.now()>expires){devicePanel.style.display="none";setGithubStatus("Code expired. Try again.");signInBtn.disabled=false;return;}try{const tr=await fetch("https://github.com/login/oauth/access_token",{method:"POST",headers:{"Accept":"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:GITHUB_CLIENT_ID,device_code:d.device_code,grant_type:"urn:ietf:params:oauth:grant-type:device_code"})});const t=await tr.json();if(t.access_token){githubAccessToken=t.access_token;devicePanel.style.display="none";signInBtn.disabled=true;syncNowBtn.disabled=false;signOutBtn.disabled=false;setGithubStatus("Signed in. Syncing shared budget…");try{await performGithubSync();}catch(e){alert(e.message);}return;}if(t.error==="authorization_pending"){githubDevicePollTimer=setTimeout(poll,interval);return;}if(t.error==="slow_down"){interval+=5000;githubDevicePollTimer=setTimeout(poll,interval);return;}if(t.error==="access_denied"||t.error==="expired_token")throw new Error(t.error_description||t.error);githubDevicePollTimer=setTimeout(poll,interval);}catch(e){setGithubStatus("Sign-in error: "+e.message);signInBtn.disabled=false;devicePanel.style.display="none";}};githubDevicePollTimer=setTimeout(poll,interval);}catch(e){setGithubStatus("Sign-in could not start: "+e.message);signInBtn.disabled=false;}}
+signInBtn.addEventListener("click",beginGithubDeviceFlow);syncNowBtn.addEventListener("click",()=>performGithubSync().catch(e=>alert(e.message)));signOutBtn.addEventListener("click",()=>{githubAccessToken=null;githubFileSha=null;syncNowBtn.disabled=true;signOutBtn.disabled=true;signInBtn.disabled=false;setGithubStatus("Signed out. Your budget remains saved on this phone.");if(githubDevicePollTimer)clearTimeout(githubDevicePollTimer);});document.getElementById("githubCopyCodeBtn").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(document.getElementById("githubUserCode").textContent);document.getElementById("githubDeviceHint").textContent="Code copied.";}catch(e){document.getElementById("githubDeviceHint").textContent="Select and copy the code above.";}});try{const b=localStorage.getItem("budget_github_sync_base");if(b)githubSyncBase=JSON.parse(b);}catch(e){}
+
 const bootNext = getTrueNextPayday();
 if (bootNext) {
   selectedMonth = bootNext.month || bootNext.date.slice(0, 7);
@@ -2607,5 +2624,7 @@ if (bootNext) {
 render();
 renderPlanner();
 </script>
+<script>if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});</script>
 </body>
+</html>
 </html>
