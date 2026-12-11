@@ -1,0 +1,2611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Matt &amp; Sev Budget</title>
+<style>
+/* Material Design 3 Dark Theme — Tonal Blue-Slate Palette */
+:root{
+  --md-sys-color-background:#101418;
+  --md-sys-color-on-background:#E0E3E8;
+  --md-sys-color-surface:#101418;
+  --md-sys-color-surface-container-low:#181C20;
+  --md-sys-color-surface-container:#1C2024;
+  --md-sys-color-surface-container-high:#262A2F;
+  --md-sys-color-surface-container-highest:#31353A;
+  --md-sys-color-on-surface:#E0E3E8;
+  --md-sys-color-on-surface-variant:#C1C7CE;
+  --md-sys-color-outline:#8B9198;
+  --md-sys-color-outline-variant:#41474D;
+
+  --md-sys-color-primary:#96CCF8;
+  --md-sys-color-on-primary:#00344F;
+  --md-sys-color-primary-container:#004B70;
+  --md-sys-color-on-primary-container:#CAE6FF;
+
+  --md-sys-color-secondary:#B7C9D8;
+  --md-sys-color-on-secondary:#22323F;
+  --md-sys-color-secondary-container:#384956;
+  --md-sys-color-on-secondary-container:#D3E5F5;
+
+  --md-sys-color-tertiary:#83D5B5;
+  --md-sys-color-on-tertiary:#003827;
+  --md-sys-color-tertiary-container:#00513B;
+  --md-sys-color-on-tertiary-container:#9FF2D0;
+
+  --md-sys-color-error:#FFB4AB;
+  --md-sys-color-on-error:#690005;
+  --md-sys-color-error-container:#93000A;
+  --md-sys-color-on-error-container:#FFDAD6;
+
+  --md-sys-color-warn:#F5C16C;
+  --md-sys-color-warn-container:#543B00;
+  --md-sys-color-on-warn-container:#FFDEA7;
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
+html,body{
+  height:100%;
+  background:var(--md-sys-color-background);
+  color:var(--md-sys-color-on-background);
+  font-family:"Roboto","Google Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-size:15px;
+  line-height:1.4;
+  -webkit-font-smoothing:antialiased;
+}
+
+.shell{
+  max-width:500px;
+  margin:0 auto;
+  min-height:100%;
+  padding:0 16px 96px;
+}
+
+/* M3 Center/Small Top App Bar */
+.top-app-bar{
+  height:64px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+.app-title{
+  font-size:22px;
+  font-weight:500;
+  letter-spacing:0;
+  color:var(--md-sys-color-on-surface);
+}
+.tonal-btn{
+  height:40px;
+  padding:0 16px;
+  border-radius:20px;
+  border:none;
+  background:var(--md-sys-color-secondary-container);
+  color:var(--md-sys-color-on-secondary-container);
+  font-size:13.5px;
+  font-weight:600;
+  letter-spacing:.1px;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  cursor:pointer;
+  transition:filter .15s,transform .1s;
+}
+.tonal-btn:active{transform:scale(.97);filter:brightness(1.08)}
+.tonal-btn svg{width:18px;height:18px;fill:currentColor}
+
+/* M3 Segmented / Tonal Month Switcher */
+.month-stepper{
+  background:var(--md-sys-color-surface-container);
+  border-radius:28px;
+  height:48px;
+  padding:4px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:16px;
+}
+.icon-btn{
+  width:40px;
+  height:40px;
+  border-radius:20px;
+  border:none;
+  background:transparent;
+  color:var(--md-sys-color-on-surface-variant);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  flex-shrink:0;
+}
+.icon-btn:active{background:var(--md-sys-color-surface-container-highest)}
+.icon-btn svg{width:22px;height:22px;fill:currentColor}
+
+.month-select-wrap{position:relative;flex:1;height:40px}
+.month-select{
+  width:100%;
+  height:40px;
+  appearance:none;
+  -webkit-appearance:none;
+  border:none;
+  background:transparent;
+  color:var(--md-sys-color-on-surface);
+  font-size:16px;
+  font-weight:600;
+  text-align:center;
+  text-align-last:center;
+  cursor:pointer;
+  font-family:inherit;
+  padding:0 28px;
+}
+.month-select option{
+  background:var(--md-sys-color-surface-container-high);
+  color:var(--md-sys-color-on-surface);
+}
+.month-select-wrap svg{
+  position:absolute;
+  right:12px;
+  top:50%;
+  transform:translateY(-50%);
+  width:20px;
+  height:20px;
+  fill:var(--md-sys-color-on-surface-variant);
+  pointer-events:none;
+}
+
+/* M3 Primary Container Hero Card */
+.hero-card{
+  background:var(--md-sys-color-primary-container);
+  color:var(--md-sys-color-on-primary-container);
+  border-radius:28px;
+  padding:20px 22px;
+  margin-bottom:20px;
+}
+.hero-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:4px;
+}
+.hero-overline{
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:.5px;
+  text-transform:uppercase;
+  opacity:.85;
+}
+.hero-chip{
+  background:rgba(0,0,0,.22);
+  color:var(--md-sys-color-on-primary-container);
+  font-size:12px;
+  font-weight:600;
+  padding:4px 12px;
+  border-radius:16px;
+}
+.hero-amount{
+  font-size:34px;
+  font-weight:700;
+  letter-spacing:-.5px;
+  line-height:1.15;
+  margin-bottom:16px;
+  font-variant-numeric:tabular-nums;
+}
+.hero-amount.neg{color:var(--md-sys-color-error)}
+.hero-divider{
+  height:1px;
+  background:rgba(202,230,255,.18);
+  margin-bottom:14px;
+}
+.hero-metrics{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:16px;
+}
+.metric-lbl{
+  display:block;
+  font-size:12px;
+  opacity:.82;
+  margin-bottom:2px;
+}
+.metric-val{
+  font-size:16px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+
+/* Views */
+.view{display:none}
+.view.active{display:block}
+
+/* Section Header */
+.section-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 4px 10px;
+}
+.section-title{
+  font-size:14px;
+  font-weight:600;
+  letter-spacing:.1px;
+  color:var(--md-sys-color-on-surface-variant);
+}
+.text-btn{
+  height:36px;
+  padding:0 12px;
+  border-radius:18px;
+  border:none;
+  background:transparent;
+  color:var(--md-sys-color-primary);
+  font-size:14px;
+  font-weight:600;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  cursor:pointer;
+}
+.text-btn:active{background:rgba(150,204,248,.12)}
+
+/* M3 Filled Tonal Cards for Paydays */
+.payday-list{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.pd-card{
+  background:var(--md-sys-color-surface-container);
+  border-radius:20px;
+  overflow:hidden;
+  border:1px solid transparent;
+  transition:background .15s,border-color .15s;
+}
+.pd-card.next-up{
+  background:var(--md-sys-color-surface-container-high);
+  border-color:var(--md-sys-color-primary);
+}
+.pd-head{
+  padding:16px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  cursor:pointer;
+  user-select:none;
+}
+.pd-head:active{background:var(--md-sys-color-surface-container-highest)}
+.pd-main{min-width:0;flex:1}
+.pd-title-row{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.pd-name{
+  font-size:16px;
+  font-weight:600;
+  color:var(--md-sys-color-on-surface);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.m3-badge{
+  background:var(--md-sys-color-primary);
+  color:var(--md-sys-color-on-primary);
+  font-size:11px;
+  font-weight:700;
+  padding:2px 8px;
+  border-radius:8px;
+  letter-spacing:.3px;
+  flex-shrink:0;
+}
+.pd-meta{
+  font-size:13px;
+  color:var(--md-sys-color-on-surface-variant);
+  margin-top:4px;
+  font-variant-numeric:tabular-nums;
+}
+.pd-trail{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-shrink:0;
+}
+.spare-chip{
+  font-size:13px;
+  font-weight:600;
+  padding:6px 12px;
+  border-radius:12px;
+  background:var(--md-sys-color-tertiary-container);
+  color:var(--md-sys-color-on-tertiary-container);
+  font-variant-numeric:tabular-nums;
+}
+.spare-chip.low{
+  background:var(--md-sys-color-warn-container);
+  color:var(--md-sys-color-on-warn-container);
+}
+.spare-chip.neg{
+  background:var(--md-sys-color-error-container);
+  color:var(--md-sys-color-on-error-container);
+}
+.expand-ic{
+  width:22px;
+  height:22px;
+  fill:var(--md-sys-color-on-surface-variant);
+  transition:transform .2s cubic-bezier(.2,0,0,1);
+}
+.pd-card.expanded .expand-ic{transform:rotate(180deg)}
+
+/* Inline Expanded Drawer */
+.pd-drawer{
+  display:none;
+  border-top:1px solid var(--md-sys-color-outline-variant);
+  background:var(--md-sys-color-surface-container-low);
+  padding:12px 14px 14px;
+}
+.pd-card.expanded .pd-drawer{display:block}
+.drawer-bar{
+  display:flex;
+  gap:8px;
+  margin-bottom:10px;
+}
+.outlined-btn{
+  flex:1;
+  height:36px;
+  border-radius:18px;
+  border:1px solid var(--md-sys-color-outline);
+  background:transparent;
+  color:var(--md-sys-color-primary);
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+}
+.outlined-btn:active{background:rgba(150,204,248,.12)}
+.filled-tonal-sm{
+  flex:1;
+  height:36px;
+  border-radius:18px;
+  border:none;
+  background:var(--md-sys-color-secondary-container);
+  color:var(--md-sys-color-on-secondary-container);
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+}
+.filled-tonal-sm:active{filter:brightness(1.1)}
+
+/* M3 List Items & Checkboxes */
+.bill-list{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.bill-item{
+  min-height:48px;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  background:var(--md-sys-color-surface-container);
+  border-radius:14px;
+  padding:10px 14px;
+}
+.m3-check{
+  position:relative;
+  width:20px;
+  height:20px;
+  flex-shrink:0;
+  cursor:pointer;
+}
+.m3-check input{opacity:0;width:0;height:0;position:absolute}
+.m3-box{
+  position:absolute;
+  inset:0;
+  border-radius:4px;
+  border:2px solid var(--md-sys-color-on-surface-variant);
+  background:transparent;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  transition:all .15s;
+}
+.m3-check input:checked + .m3-box{
+  background:var(--md-sys-color-primary);
+  border-color:var(--md-sys-color-primary);
+}
+.m3-box svg{
+  width:15px;
+  height:15px;
+  fill:var(--md-sys-color-on-primary);
+  display:none;
+}
+.m3-check input:checked + .m3-box svg{display:block}
+
+.bill-content{
+  flex:1;
+  min-width:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  cursor:pointer;
+}
+.bill-name{
+  font-size:14.5px;
+  font-weight:400;
+  color:var(--md-sys-color-on-surface);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.bill-name.done{
+  text-decoration:line-through;
+  color:var(--md-sys-color-outline);
+}
+.bill-price{
+  font-size:14.5px;
+  font-weight:600;
+  color:var(--md-sys-color-on-surface);
+  font-variant-numeric:tabular-nums;
+  flex-shrink:0;
+}
+.bill-price.done{color:var(--md-sys-color-outline)}
+.empty-note{
+  text-align:center;
+  color:var(--md-sys-color-outline);
+  font-size:13px;
+  padding:10px 0;
+}
+
+/* Goals View */
+.goal-list{display:flex;flex-direction:column;gap:12px}
+.goal-card{
+  background:var(--md-sys-color-surface-container);
+  border-radius:20px;
+  padding:18px;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.goal-top{display:flex;justify-content:space-between;align-items:center}
+.goal-title{font-size:16px;font-weight:600;color:var(--md-sys-color-on-surface)}
+.goal-pill{
+  font-size:12.5px;
+  font-weight:700;
+  background:var(--md-sys-color-tertiary-container);
+  color:var(--md-sys-color-on-tertiary-container);
+  padding:4px 10px;
+  border-radius:12px;
+}
+/* M3 Linear Progress Indicator */
+.m3-progress{
+  height:8px;
+  background:var(--md-sys-color-surface-container-highest);
+  border-radius:4px;
+  overflow:hidden;
+}
+.m3-progress-bar{
+  height:100%;
+  background:var(--md-sys-color-tertiary);
+  border-radius:4px;
+  transition:width .3s cubic-bezier(.2,0,0,1);
+}
+.goal-foot{
+  display:flex;
+  justify-content:space-between;
+  font-size:13px;
+  color:var(--md-sys-color-on-surface-variant);
+}
+.goal-foot strong{color:var(--md-sys-color-on-surface);font-weight:600}
+.contrib-section{
+  border-top:1px solid var(--md-sys-color-outline-variant);
+  padding-top:10px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.contrib-toggle{
+  width:100%;
+  background:var(--md-sys-color-surface-container-low);
+  border:1px solid var(--md-sys-color-outline-variant);
+  border-radius:14px;
+  padding:10px 12px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px;
+  cursor:pointer;
+  text-align:left;
+  font-family:inherit;
+  color:var(--md-sys-color-on-surface);
+  transition:background .15s,border-color .15s;
+}
+.contrib-toggle:active{background:var(--md-sys-color-surface-container-high)}
+.contrib-toggle-left{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+}
+.contrib-header{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:12px;
+  font-weight:700;
+  letter-spacing:.25px;
+  color:var(--md-sys-color-on-surface-variant);
+}
+.contrib-count-pill{
+  background:var(--md-sys-color-surface-container-highest);
+  color:var(--md-sys-color-on-surface-variant);
+  font-size:11px;
+  font-weight:600;
+  padding:1px 7px;
+  border-radius:8px;
+}
+.contrib-next-line{
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--md-sys-color-primary);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.contrib-next-line.done-all{color:var(--md-sys-color-tertiary)}
+.contrib-next-line.none{color:var(--md-sys-color-outline)}
+.contrib-toggle-right{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-shrink:0;
+}
+.contrib-chev{
+  width:20px;
+  height:20px;
+  fill:var(--md-sys-color-on-surface-variant);
+  transition:transform .2s cubic-bezier(.2,0,0,1);
+}
+.goal-card.contrib-open .contrib-chev{transform:rotate(180deg)}
+.contrib-body{display:none}
+.goal-card.contrib-open .contrib-body{display:block}
+.contrib-next-badge{
+  background:var(--md-sys-color-primary-container);
+  color:var(--md-sys-color-on-primary-container);
+  padding:2px 8px;
+  border-radius:8px;
+  font-size:11px;
+  font-weight:700;
+}
+.contrib-list{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.contrib-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  background:var(--md-sys-color-surface-container-low);
+  border-radius:12px;
+  padding:8px 12px;
+  font-size:13px;
+}
+.contrib-row.is-next{
+  background:var(--md-sys-color-surface-container-high);
+  border:1px solid var(--md-sys-color-primary);
+}
+.contrib-row.is-done{opacity:.65}
+.contrib-left{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:2px;
+}
+.contrib-date-line{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-weight:600;
+  color:var(--md-sys-color-on-surface);
+}
+.contrib-next-tag{
+  background:var(--md-sys-color-primary);
+  color:var(--md-sys-color-on-primary);
+  font-size:10px;
+  font-weight:700;
+  padding:1px 6px;
+  border-radius:6px;
+  letter-spacing:.3px;
+}
+.contrib-sub{
+  font-size:12px;
+  color:var(--md-sys-color-on-surface-variant);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.contrib-right{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  flex-shrink:0;
+  gap:2px;
+}
+.contrib-amt{
+  font-weight:700;
+  color:var(--md-sys-color-tertiary);
+  font-variant-numeric:tabular-nums;
+}
+.contrib-row.is-done .contrib-amt{
+  color:var(--md-sys-color-outline);
+  text-decoration:line-through;
+}
+.contrib-status{
+  font-size:11px;
+  font-weight:600;
+  color:var(--md-sys-color-on-surface-variant);
+}
+
+/* Large Item Wanted Planner */
+.planner-card{
+  background:var(--md-sys-color-surface-container);
+  border-radius:24px;
+  padding:18px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+.planner-top{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+}
+.planner-title{
+  font-size:18px;
+  font-weight:600;
+  color:var(--md-sys-color-on-surface);
+}
+.planner-sub{
+  font-size:13px;
+  color:var(--md-sys-color-on-surface-variant);
+  margin-top:4px;
+  line-height:1.4;
+}
+.planner-toggle-pill{
+  height:36px;
+  padding:0 14px;
+  border-radius:18px;
+  border:none;
+  background:var(--md-sys-color-secondary-container);
+  color:var(--md-sys-color-on-secondary-container);
+  font-size:13px;
+  font-weight:600;
+  cursor:pointer;
+  flex-shrink:0;
+}
+.planner-toggle-pill:active{filter:brightness(1.08)}
+.planner-body{
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+}
+.planner-body.hidden{display:none}
+.seg-group{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:6px;
+  background:var(--md-sys-color-surface-container-low);
+  border:1px solid var(--md-sys-color-outline-variant);
+  border-radius:16px;
+  padding:4px;
+}
+.seg-btn{
+  height:38px;
+  border:none;
+  border-radius:12px;
+  background:transparent;
+  color:var(--md-sys-color-on-surface-variant);
+  font-size:13px;
+  font-weight:600;
+  font-family:inherit;
+  cursor:pointer;
+  transition:background .15s,color .15s;
+}
+.seg-btn.active{
+  background:var(--md-sys-color-primary-container);
+  color:var(--md-sys-color-on-primary-container);
+}
+.opt-panel{
+  background:var(--md-sys-color-surface-container-low);
+  border:1px solid var(--md-sys-color-outline-variant);
+  border-radius:18px;
+  padding:14px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.opt-panel-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.opt-overline{
+  font-size:11.5px;
+  font-weight:700;
+  letter-spacing:.6px;
+  text-transform:uppercase;
+  color:var(--md-sys-color-on-surface-variant);
+}
+.compare-link{
+  background:none;
+  border:none;
+  color:var(--md-sys-color-primary);
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+  padding:2px 6px;
+}
+.opt-card{
+  background:var(--md-sys-color-surface-container);
+  border:1px solid var(--md-sys-color-outline-variant);
+  border-radius:14px;
+  padding:12px 14px;
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  cursor:pointer;
+}
+.opt-card.selected.ok{
+  border-color:var(--md-sys-color-tertiary);
+  background:rgba(131,213,181,.06);
+}
+.opt-card.selected.bad{
+  border-color:var(--md-sys-color-error);
+  background:rgba(255,180,171,.06);
+}
+.opt-card.blank-inactive{
+  opacity:.32;
+  pointer-events:none;
+  cursor:default;
+  background:var(--md-sys-color-surface-container-low);
+  border-style:dashed;
+}
+.opt-card-title{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:14.5px;
+  font-weight:600;
+  color:var(--md-sys-color-on-surface);
+}
+.opt-badge{
+  font-size:10.5px;
+  font-weight:700;
+  padding:2px 7px;
+  border-radius:6px;
+  letter-spacing:.3px;
+}
+.opt-badge.ok{
+  background:var(--md-sys-color-tertiary);
+  color:var(--md-sys-color-on-tertiary);
+}
+.opt-badge.bad{
+  background:var(--md-sys-color-error-container);
+  color:var(--md-sys-color-on-error-container);
+}
+.opt-card-desc{
+  font-size:12.5px;
+  color:var(--md-sys-color-on-surface-variant);
+  margin-top:4px;
+  line-height:1.35;
+}
+.opt-card-right{
+  font-size:12.5px;
+  font-weight:700;
+  text-align:right;
+  flex-shrink:0;
+}
+.opt-card-right.ok{color:var(--md-sys-color-primary)}
+.opt-card-right.bad{color:var(--md-sys-color-error)}
+.planner-summary{
+  border-radius:14px;
+  padding:12px 14px;
+  font-size:13px;
+  line-height:1.4;
+}
+.planner-summary.ok{
+  background:rgba(131,213,181,.08);
+  border:1px solid rgba(131,213,181,.35);
+  color:var(--md-sys-color-on-surface);
+}
+.planner-summary.bad{
+  background:rgba(255,180,171,.08);
+  border:1px solid rgba(255,180,171,.35);
+  color:var(--md-sys-color-on-error-container);
+}
+.plan-schedule{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.plan-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:6px 4px;
+  border-bottom:1px solid var(--md-sys-color-outline-variant);
+  font-size:13px;
+}
+.plan-row:last-child{border-bottom:none}
+.plan-row-left{min-width:0}
+.plan-row-pd{font-weight:600;color:var(--md-sys-color-on-surface)}
+.plan-row-lbl{font-size:12px;color:var(--md-sys-color-on-surface-variant)}
+.plan-row-right{text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums}
+.plan-row-amt{font-weight:700;color:var(--md-sys-color-on-surface)}
+.plan-row-spare{font-size:12px;color:var(--md-sys-color-tertiary)}
+.m3-btn:disabled{
+  opacity:.45;
+  cursor:not-allowed;
+}
+
+/* Surface Cards (Sync / Settings) */
+.m3-card{
+  background:var(--md-sys-color-surface-container);
+  border-radius:20px;
+  padding:18px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  margin-bottom:14px;
+}
+.m3-card h3{font-size:16px;font-weight:600;color:var(--md-sys-color-on-surface)}
+.m3-card p{font-size:13.5px;color:var(--md-sys-color-on-surface-variant);line-height:1.45}
+
+/* M3 Navigation Bar (Bottom Bar with Pill Active Indicator) */
+.m3-navbar{
+  position:fixed;
+  bottom:0;
+  left:0;
+  right:0;
+  z-index:50;
+  background:var(--md-sys-color-surface-container);
+  border-top:1px solid var(--md-sys-color-outline-variant);
+  display:flex;
+  justify-content:center;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.m3-navbar-inner{
+  width:100%;
+  max-width:500px;
+  height:72px;
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+}
+.nav-dest{
+  background:none;
+  border:none;
+  color:var(--md-sys-color-on-surface-variant);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+  font-size:12px;
+  font-weight:500;
+  cursor:pointer;
+}
+.nav-pill{
+  width:56px;
+  height:32px;
+  border-radius:16px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  transition:background .2s;
+}
+.nav-pill svg{width:22px;height:22px;fill:currentColor}
+.nav-dest.active{
+  color:var(--md-sys-color-on-surface);
+  font-weight:700;
+}
+.nav-dest.active .nav-pill{
+  background:var(--md-sys-color-secondary-container);
+  color:var(--md-sys-color-on-secondary-container);
+}
+
+/* M3 Modal Bottom Sheet */
+.scrim{
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.6);
+  display:none;
+  align-items:flex-end;
+  justify-content:center;
+  z-index:100;
+}
+.scrim.open{display:flex}
+.bottom-sheet{
+  background:var(--md-sys-color-surface-container-high);
+  width:100%;
+  max-width:500px;
+  border-radius:28px 28px 0 0;
+  padding:12px 20px 28px;
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+}
+.drag-handle{
+  width:32px;
+  height:4px;
+  border-radius:2px;
+  background:var(--md-sys-color-outline);
+  opacity:.5;
+  margin:0 auto 2px;
+}
+.sheet-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.sheet-header h3{font-size:18px;font-weight:600;color:var(--md-sys-color-on-surface)}
+.m3-field{display:flex;flex-direction:column;gap:6px}
+.m3-field label{font-size:12px;font-weight:600;color:var(--md-sys-color-on-surface-variant);letter-spacing:.2px}
+.m3-input,.m3-textarea{
+  width:100%;
+  background:var(--md-sys-color-surface-container-highest);
+  border:1px solid var(--md-sys-color-outline-variant);
+  border-radius:12px;
+  padding:12px 14px;
+  color:var(--md-sys-color-on-surface);
+  font-size:15px;
+  font-family:inherit;
+  outline:none;
+}
+.m3-input:focus,.m3-textarea:focus{border-color:var(--md-sys-color-primary);border-width:2px;padding:11px 13px}
+.m3-textarea{min-height:84px;font-size:12.5px}
+.btn-group{display:flex;gap:10px;margin-top:4px}
+.m3-btn{
+  flex:1;
+  height:44px;
+  border-radius:22px;
+  border:none;
+  font-size:14px;
+  font-weight:600;
+  cursor:pointer;
+}
+.m3-btn.filled{background:var(--md-sys-color-primary);color:var(--md-sys-color-on-primary)}
+.m3-btn.tonal{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container)}
+.m3-btn.err{background:var(--md-sys-color-error-container);color:var(--md-sys-color-on-error-container)}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- M3 Top App Bar -->
+  <header class="top-app-bar">
+    <h1 class="app-title">Matt &amp; Sev Budget</h1>
+    <button class="tonal-btn" id="jumpNextBtn">
+      <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2zm-7 5h5v5h-5v-5z"/></svg>
+      <span id="nextBtnLabel">Next Payday</span>
+    </button>
+  </header>
+
+  <!-- TAB 1: BUDGET -->
+  <main class="view active" id="viewBudget">
+    <div class="month-stepper">
+      <button class="icon-btn" id="prevMonthBtn" aria-label="Previous month">
+        <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+      </button>
+      <div class="month-select-wrap">
+        <select class="month-select" id="monthSelect" aria-label="Select month"></select>
+        <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>
+      </div>
+      <button class="icon-btn" id="nextMonthBtn" aria-label="Next month">
+        <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+      </button>
+    </div>
+
+    <div class="hero-card">
+      <div class="hero-header">
+        <span class="hero-overline">Spare Left This Month</span>
+        <span class="hero-chip" id="monthCountPill">0 paydays</span>
+      </div>
+      <div class="hero-amount" id="sumSpare">£0.00</div>
+      <div class="hero-divider"></div>
+      <div class="hero-metrics">
+        <div>
+          <span class="metric-lbl">Total Income</span>
+          <span class="metric-val" id="sumIncome">£0.00</span>
+        </div>
+        <div>
+          <span class="metric-lbl">Total Budgeted</span>
+          <span class="metric-val" id="sumSpent">£0.00</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-header">
+      <span class="section-title">Paydays</span>
+      <button class="text-btn" id="addPaydayBtn">+ Add Payday</button>
+    </div>
+
+    <div class="payday-list" id="paydayList"></div>
+  </main>
+
+  <!-- TAB 2: GOALS -->
+  <section class="view" id="viewGoals">
+    <div class="section-header">
+      <span class="section-title">Savings Goals</span>
+      <button class="text-btn" id="openNewGoalBtn">+ New Goal</button>
+    </div>
+
+    <div class="m3-card" id="newGoalForm" style="display:none">
+      <h3>Create Savings Goal</h3>
+      <input type="text" class="m3-input" id="goalNameIn" placeholder="Goal name (matches bill names, e.g. Wedding)">
+      <input type="number" step="0.01" class="m3-input" id="goalTargetIn" placeholder="Target amount (£)">
+      <button class="m3-btn filled" id="saveNewGoalBtn">Save Goal</button>
+    </div>
+
+    <div class="goal-list" id="goalsList"></div>
+  </section>
+
+  <!-- TAB 3: SYNC & APP -->
+  <section class="view" id="viewSync">
+    <div class="m3-card">
+      <h3>Sync Between Phones</h3>
+      <p>Copy your sync code to send your latest ticked bills via WhatsApp, or paste a code from Sev/Matt below.</p>
+      <button class="m3-btn filled" id="copySyncBtn">Copy Sync Code</button>
+      <div class="m3-field">
+        <label>Paste Received Code</label>
+        <textarea class="m3-textarea" id="syncCodeBox" placeholder="Paste code here..."></textarea>
+      </div>
+      <div class="btn-group">
+        <button class="m3-btn err" id="resetDataBtn">Reset All</button>
+        <button class="m3-btn tonal" id="applySyncBtn">Apply Code</button>
+      </div>
+    </div>
+
+    <div class="m3-card">
+      <h3>Export Entire Budget</h3>
+      <p>Download a CSV file containing all paydays, bills, paid status, and spare amounts across the entire budget.</p>
+      <button class="m3-btn tonal" id="exportCsvBtn">Export as CSV</button>
+    </div>
+
+    <div class="m3-card">
+      <h3>Install on Home Screen</h3>
+      <p><strong>Android (Chrome):</strong> Tap the <strong>⋮</strong> menu → <strong>Add to Home screen</strong>.<br>
+      <strong>iPhone (Safari):</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.</p>
+    </div>
+  </section>
+
+  <!-- TAB 4: PLANNER -->
+  <section class="view" id="viewPlanner">
+    <div class="planner-card">
+      <div class="planner-top">
+        <div>
+          <h2 class="planner-title">Large Item Wanted</h2>
+          <p class="planner-sub">Earliest spare cash across upcoming paydays (within 1 month).</p>
+        </div>
+        <button type="button" class="planner-toggle-pill" id="togglePlannerBtn">Hide Planner</button>
+      </div>
+
+      <div class="planner-body" id="plannerBody">
+        <div class="m3-field">
+          <label for="planItemName">Item Name</label>
+          <input type="text" class="m3-input" id="planItemName" placeholder="e.g. Sofa, TV, Desk">
+        </div>
+
+        <div class="m3-field">
+          <label for="planItemPrice">Price (£)</label>
+          <input type="number" step="0.01" min="0" class="m3-input" id="planItemPrice" placeholder="0.00">
+        </div>
+
+        <div class="m3-field">
+          <label>Payment Option</label>
+          <div class="seg-group" id="planMethodGroup" style="grid-template-columns:repeat(2,1fr)">
+            <button type="button" class="seg-btn active" data-method="outright">Outright</button>
+            <button type="button" class="seg-btn" data-method="clearpay">Clearpay (1/4)</button>
+            <button type="button" class="seg-btn" data-method="zilch">Zilch (1/4)</button>
+            <button type="button" class="seg-btn" data-method="zilch_boost">Zilch Boost</button>
+          </div>
+        </div>
+
+        <div class="opt-panel">
+          <div class="opt-panel-head">
+            <span class="opt-overline" id="optPanelHeading">OUTRIGHT AVAILABILITY</span>
+            <button type="button" class="compare-link" id="toggleCompareAllBtn">Compare all</button>
+          </div>
+          <div id="planOptionCards" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+
+        <div id="planResultBox"></div>
+
+        <button type="button" class="m3-btn filled" id="addPlanToPaydayBtn" disabled>Add Bill to Payday</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- M3 Bottom Navigation Bar -->
+<nav class="m3-navbar">
+  <div class="m3-navbar-inner">
+    <button class="nav-dest active" data-tab="viewBudget">
+      <div class="nav-pill">
+        <svg viewBox="0 0 24 24"><path d="M21 18v1c0 1.1-.9 2-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14c1.1 0 2 .9 2 2v1h-9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+      </div>
+      <span>Budget</span>
+    </button>
+    <button class="nav-dest" data-tab="viewGoals">
+      <div class="nav-pill">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-5.5-2.5l7.51-3.49L17.5 6.5 9.99 9.99 6.5 17.5zm5.5-6.6c.61 0 1.1.49 1.1 1.1s-.49 1.1-1.1 1.1-1.1-.49-1.1-1.1.49-1.1 1.1-1.1z"/></svg>
+      </div>
+      <span>Goals</span>
+    </button>
+    <button class="nav-dest" data-tab="viewSync">
+      <div class="nav-pill">
+        <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+      </div>
+      <span>Sync</span>
+    </button>
+    <button class="nav-dest" data-tab="viewPlanner">
+      <div class="nav-pill">
+        <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
+      </div>
+      <span>Planner</span>
+    </button>
+  </div>
+</nav>
+
+<!-- M3 Modal Bottom Sheet -->
+<div class="scrim" id="formBackdrop" onclick="if(event.target===this)closeModal()">
+  <div class="bottom-sheet">
+    <div class="drag-handle"></div>
+    <div class="sheet-header">
+      <h3 id="formTitle">Edit Item</h3>
+      <button class="icon-btn" onclick="closeModal()" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="m3-field">
+      <label id="formLabel1Text">Name</label>
+      <input type="text" class="m3-input" id="formInput1">
+    </div>
+    <div class="m3-field" id="formGroupDate" style="display:none">
+      <label>Date</label>
+      <input type="date" class="m3-input" id="formInputDate">
+    </div>
+    <div class="m3-field">
+      <label id="formLabel2Text">Amount (£)</label>
+      <input type="number" step="0.01" class="m3-input" id="formInput2">
+    </div>
+    <div class="btn-group">
+      <button class="m3-btn err" id="formDeleteBtn" style="display:none">Delete</button>
+      <button class="m3-btn filled" id="formSaveBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = "matt_sev_budget_2026_2027_m3_v28_6";
+const DEFAULT_PAYDAYS = [];
+const DEFAULT_GOALS = [];
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+      || localStorage.getItem("matt_sev_budget_2026_2027_m3_v28_5");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.paydays)) {
+        return {
+          paydays: parsed.paydays,
+          goals: Array.isArray(parsed.goals) ? parsed.goals : JSON.parse(JSON.stringify(DEFAULT_GOALS))
+        };
+      }
+    }
+  } catch (e) {}
+  return {
+    paydays: JSON.parse(JSON.stringify(DEFAULT_PAYDAYS)),
+    goals: JSON.parse(JSON.stringify(DEFAULT_GOALS))
+  };
+}
+
+let state = loadState();
+let selectedMonth = "2026-12";
+let expandedPaydayIds = new Set();
+let expandedGoalIds = new Set();
+let selectedPlanMethod = "outright";
+let compareAllPlans = false;
+let currentActivePlan = null;
+
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function fmtMoney(num) {
+  const n = Number(num) || 0;
+  const sign = n < 0 ? "-" : "";
+  return sign + "£" + Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtMonthLabel(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+
+function fmtShortDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
+function getTodayISO() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function getAllMonths() {
+  const set = new Set([
+    "2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05",
+    "2027-06", "2027-07", "2027-08", "2027-09", "2027-10", "2027-11", "2027-12"
+  ]);
+  state.paydays.forEach(p => {
+    if (p.month) set.add(p.month);
+    else if (p.date) set.add(p.date.slice(0, 7));
+  });
+  return Array.from(set).sort();
+}
+
+function getTrueNextPayday() {
+  const today = getTodayISO();
+  const sorted = [...state.paydays].sort((a, b) => a.date.localeCompare(b.date));
+  return sorted.find(p => p.date >= today) || sorted[sorted.length - 1] || null;
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function csvCell(val) {
+  const s = String(val === undefined || val === null ? "" : val);
+  const safe = /^[=+\-@\t\n]/.test(s) ? "'" + s : s;
+  return '"' + safe.replace(/"/g, '""') + '"';
+}
+
+function buildBudgetCsv(st) {
+  const rows = [
+    [
+      "Month",
+      "Payday Date",
+      "Payday Name",
+      "Payday Income (£)",
+      "Payday Total Budgeted (£)",
+      "Payday Spare (£)",
+      "Bill Name",
+      "Bill Amount (£)",
+      "Paid Status"
+    ].map(csvCell).join(",")
+  ];
+
+  const sortedPaydays = [...(st.paydays || [])].sort((a, b) => {
+    const dCmp = (a.date || "").localeCompare(b.date || "");
+    if (dCmp !== 0) return dCmp;
+    return (a.name || "").localeCompare(b.name || "");
+  });
+
+  sortedPaydays.forEach(p => {
+    const month = p.month || (p.date || "").slice(0, 7);
+    const income = Number(p.income) || 0;
+    const expenses = Array.isArray(p.expenses) ? p.expenses : [];
+    const budgeted = expenses.reduce((sum, ex) => sum + (Number(ex.amount) || 0), 0);
+    const spare = Math.round((income - budgeted) * 100) / 100;
+
+    if (expenses.length === 0) {
+      rows.push([
+        month,
+        p.date || "",
+        p.name || "",
+        income.toFixed(2),
+        budgeted.toFixed(2),
+        spare.toFixed(2),
+        "",
+        "",
+        ""
+      ].map(csvCell).join(","));
+    } else {
+      expenses.forEach(ex => {
+        const amt = Number(ex.amount) || 0;
+        rows.push([
+          month,
+          p.date || "",
+          p.name || "",
+          income.toFixed(2),
+          budgeted.toFixed(2),
+          spare.toFixed(2),
+          ex.label || "",
+          amt.toFixed(2),
+          ex.done ? "Paid" : "Unpaid"
+        ].map(csvCell).join(","));
+      });
+    }
+  });
+
+  return "\ufeff" + rows.join("\n");
+}
+
+function exportEntireBudgetCsv() {
+  const csvContent = buildBudgetCsv(state);
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `matt-and-sev-budget-${getTodayISO()}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function closeModal() {
+  document.getElementById("formBackdrop").classList.remove("open");
+}
+
+function switchTab(tabId) {
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+  document.getElementById(tabId).classList.add("active");
+  document.querySelectorAll(".nav-dest").forEach(t => t.classList.toggle("active", t.dataset.tab === tabId));
+  if (tabId === "viewGoals") renderGoals();
+  if (tabId === "viewPlanner") renderPlanner();
+}
+
+function render() {
+  const months = getAllMonths();
+  if (!months.includes(selectedMonth)) selectedMonth = months[0] || "2026-12";
+
+  const selEl = document.getElementById("monthSelect");
+  selEl.innerHTML = "";
+  months.forEach(m => {
+    const opt = document.createElement("option");
+    opt.value = m;
+    opt.textContent = fmtMonthLabel(m);
+    if (m === selectedMonth) opt.selected = true;
+    selEl.appendChild(opt);
+  });
+
+  const nextPd = getTrueNextPayday();
+  const nextId = nextPd ? nextPd.id : null;
+  if (nextPd) {
+    document.getElementById("nextBtnLabel").textContent = `Next: ${fmtShortDate(nextPd.date)}`;
+  }
+
+  const monthPaydays = state.paydays
+    .filter(p => (p.month || p.date.slice(0, 7)) === selectedMonth)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  let totalIncome = 0;
+  let totalBudgeted = 0;
+  monthPaydays.forEach(p => {
+    totalIncome += Number(p.income) || 0;
+    (p.expenses || []).forEach(ex => { totalBudgeted += Number(ex.amount) || 0; });
+  });
+
+  const totalSpare = totalIncome - totalBudgeted;
+  document.getElementById("monthCountPill").textContent = `${monthPaydays.length} payday${monthPaydays.length === 1 ? "" : "s"}`;
+  document.getElementById("sumIncome").textContent = fmtMoney(totalIncome);
+  document.getElementById("sumSpent").textContent = fmtMoney(totalBudgeted);
+  const spareEl = document.getElementById("sumSpare");
+  spareEl.textContent = fmtMoney(totalSpare);
+  spareEl.className = "hero-amount" + (totalSpare < 0 ? " neg" : "");
+
+  const listEl = document.getElementById("paydayList");
+  listEl.innerHTML = "";
+
+  if (monthPaydays.length === 0) {
+    listEl.innerHTML = `<div class="m3-card" style="text-align:center;color:var(--md-sys-color-outline)">No paydays in this month yet.</div>`;
+    return;
+  }
+
+  monthPaydays.forEach(p => {
+    const expenses = p.expenses || [];
+    const spent = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const spare = (Number(p.income) || 0) - spent;
+    const doneCount = expenses.filter(e => e.done).length;
+    const isNext = p.id === nextId;
+    const isExpanded = expandedPaydayIds.has(p.id);
+
+    let chipClass = "spare-chip";
+    if (spare < 0) chipClass += " neg";
+    else if (spare < 20) chipClass += " low";
+
+    const card = document.createElement("div");
+    card.className = "pd-card" + (isNext ? " next-up" : "") + (isExpanded ? " expanded" : "");
+    card.id = "card_" + p.id;
+
+    const head = document.createElement("div");
+    head.className = "pd-head";
+    head.onclick = () => {
+      if (expandedPaydayIds.has(p.id)) expandedPaydayIds.delete(p.id);
+      else expandedPaydayIds.add(p.id);
+      card.classList.toggle("expanded");
+    };
+    head.innerHTML = `
+      <div class="pd-main">
+        <div class="pd-title-row">
+          <span class="pd-name">${escapeHtml(p.name)}</span>
+          ${isNext ? '<span class="m3-badge">NEXT</span>' : ""}
+        </div>
+        <div class="pd-meta">${fmtShortDate(p.date)} · In ${fmtMoney(p.income)} · ${expenses.length ? `${doneCount}/${expenses.length} paid` : "No bills"}</div>
+      </div>
+      <div class="pd-trail">
+        <span class="${chipClass}">${spare >= 0 ? "+" + fmtMoney(spare) : fmtMoney(spare)}</span>
+        <svg class="expand-ic" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+      </div>
+    `;
+
+    const drawer = document.createElement("div");
+    drawer.className = "pd-drawer";
+
+    const bar = document.createElement("div");
+    bar.className = "drawer-bar";
+    const editPdBtn = document.createElement("button");
+    editPdBtn.className = "outlined-btn";
+    editPdBtn.textContent = "Edit Payday";
+    editPdBtn.onclick = (e) => { e.stopPropagation(); openPaydayForm(p.id); };
+
+    const addExBtn = document.createElement("button");
+    addExBtn.className = "filled-tonal-sm";
+    addExBtn.textContent = "+ Add Bill";
+    addExBtn.onclick = (e) => { e.stopPropagation(); openExpenseForm(p.id, null); };
+
+    bar.appendChild(editPdBtn);
+    bar.appendChild(addExBtn);
+    drawer.appendChild(bar);
+
+    const billList = document.createElement("div");
+    billList.className = "bill-list";
+
+    if (expenses.length === 0) {
+      billList.innerHTML = `<div class="empty-note">No bills budgeted for this payday.</div>`;
+    } else {
+      expenses.forEach(ex => {
+        const row = document.createElement("div");
+        row.className = "bill-item";
+
+        const chkLabel = document.createElement("label");
+        chkLabel.className = "m3-check";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = !!ex.done;
+        chk.onchange = () => {
+          ex.done = chk.checked;
+          saveState();
+          render();
+        };
+        const box = document.createElement("span");
+        box.className = "m3-box";
+        box.innerHTML = `<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>`;
+        chkLabel.appendChild(chk);
+        chkLabel.appendChild(box);
+
+        const content = document.createElement("div");
+        content.className = "bill-content";
+        content.onclick = () => openExpenseForm(p.id, ex.id);
+        content.innerHTML = `
+          <span class="bill-name ${ex.done ? "done" : ""}">${escapeHtml(ex.label)}</span>
+          <span class="bill-price ${ex.done ? "done" : ""}">${fmtMoney(ex.amount)}</span>
+        `;
+
+        row.appendChild(chkLabel);
+        row.appendChild(content);
+        billList.appendChild(row);
+      });
+    }
+
+    drawer.appendChild(billList);
+    card.appendChild(head);
+    card.appendChild(drawer);
+    listEl.appendChild(card);
+  });
+}
+
+function openPaydayForm(paydayId = null) {
+  const isNew = !paydayId;
+  const p = isNew ? null : state.paydays.find(item => item.id === paydayId);
+
+  document.getElementById("formTitle").textContent = isNew ? "Add Payday" : "Edit Payday";
+  document.getElementById("formLabel1Text").textContent = "Payday Name";
+  document.getElementById("formInput1").value = isNew ? "" : p.name;
+  document.getElementById("formInput1").placeholder = "e.g. Universal Credit";
+
+  document.getElementById("formGroupDate").style.display = "flex";
+  document.getElementById("formInputDate").value = isNew ? `${selectedMonth}-01` : p.date;
+
+  document.getElementById("formLabel2Text").textContent = "Income (£)";
+  document.getElementById("formInput2").value = isNew ? "" : p.income;
+  document.getElementById("formInput2").placeholder = "0.00";
+
+  const delBtn = document.getElementById("formDeleteBtn");
+  delBtn.style.display = isNew ? "none" : "block";
+  delBtn.onclick = () => {
+    if (confirm("Delete this payday and all its bills?")) {
+      state.paydays = state.paydays.filter(item => item.id !== paydayId);
+      expandedPaydayIds.delete(paydayId);
+      saveState();
+      closeModal();
+      render();
+    }
+  };
+
+  document.getElementById("formSaveBtn").onclick = () => {
+    const name = document.getElementById("formInput1").value.trim() || "Payday";
+    const date = document.getElementById("formInputDate").value || `${selectedMonth}-01`;
+    const income = parseFloat(document.getElementById("formInput2").value) || 0;
+    const month = date.slice(0, 7);
+
+    if (isNew) {
+      const newId = "pd_" + Date.now();
+      state.paydays.push({ id: newId, month, date, name, income, expenses: [] });
+      expandedPaydayIds.add(newId);
+    } else {
+      p.name = name;
+      p.date = date;
+      p.month = month;
+      p.income = income;
+    }
+
+    selectedMonth = month;
+    saveState();
+    closeModal();
+    render();
+  };
+
+  document.getElementById("formBackdrop").classList.add("open");
+}
+
+function openExpenseForm(paydayId, expenseId = null) {
+  const p = state.paydays.find(item => item.id === paydayId);
+  if (!p) return;
+
+  const isNew = !expenseId;
+  const ex = isNew ? null : (p.expenses || []).find(item => item.id === expenseId);
+
+  document.getElementById("formTitle").textContent = isNew ? "Add Bill" : "Edit Bill";
+  document.getElementById("formLabel1Text").textContent = "Bill Name";
+  document.getElementById("formInput1").value = isNew ? "" : ex.label;
+  document.getElementById("formInput1").placeholder = "e.g. Electric and Gas";
+
+  document.getElementById("formGroupDate").style.display = "none";
+
+  document.getElementById("formLabel2Text").textContent = "Amount (£)";
+  document.getElementById("formInput2").value = isNew ? "" : ex.amount;
+  document.getElementById("formInput2").placeholder = "0.00";
+
+  const delBtn = document.getElementById("formDeleteBtn");
+  delBtn.style.display = isNew ? "none" : "block";
+  delBtn.onclick = () => {
+    p.expenses = p.expenses.filter(item => item.id !== expenseId);
+    saveState();
+    closeModal();
+    render();
+  };
+
+  document.getElementById("formSaveBtn").onclick = () => {
+    const label = document.getElementById("formInput1").value.trim() || "Bill";
+    const amount = parseFloat(document.getElementById("formInput2").value) || 0;
+
+    if (isNew) {
+      p.expenses = p.expenses || [];
+      p.expenses.push({ id: "ex_" + Date.now(), label, amount, done: false });
+      expandedPaydayIds.add(paydayId);
+    } else {
+      ex.label = label;
+      ex.amount = amount;
+    }
+
+    saveState();
+    closeModal();
+    render();
+    if (document.getElementById("viewGoals").classList.contains("active")) {
+      renderGoals();
+    }
+  };
+
+  document.getElementById("formBackdrop").classList.add("open");
+}
+
+function renderGoals() {
+  const container = document.getElementById("goalsList");
+  container.innerHTML = "";
+  const today = getTodayISO();
+
+  state.goals.forEach(goal => {
+    const stopWords = new Set(["savings", "saving", "trip", "summer", "goal", "fund"]);
+    const kws = new Set();
+    if (Array.isArray(goal.keywords)) {
+      goal.keywords.forEach(k => {
+        const clean = String(k || "").trim().toLowerCase();
+        if (clean) kws.add(clean);
+      });
+    }
+    const gName = String(goal.name || "").trim().toLowerCase();
+    if (gName) {
+      kws.add(gName);
+      gName.split(/[^a-z0-9]+/).forEach(w => {
+        if (w && w.length >= 3 && !stopWords.has(w)) kws.add(w);
+      });
+    }
+    const kwList = Array.from(kws);
+    const contributions = [];
+
+    const explicitIds = Array.isArray(goal.expenseIds) ? new Set(goal.expenseIds) : null;
+    if (kwList.length > 0 || (explicitIds && explicitIds.size > 0)) {
+      const sortedPaydays = [...state.paydays].sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+      sortedPaydays.forEach(p => {
+        (p.expenses || []).forEach(ex => {
+          const lbl = (ex.label || "").toLowerCase();
+          const idMatch = explicitIds && explicitIds.has(ex.id);
+          const kwMatch = kwList.length > 0 && kwList.some(k => lbl.includes(k));
+          if (idMatch || kwMatch) {
+            contributions.push({
+              paydayId: p.id,
+              expenseId: ex.id,
+              date: p.date || "",
+              paydayName: p.name || "Payday",
+              label: ex.label || goal.name,
+              amount: Number(ex.amount) || 0,
+              done: !!ex.done
+            });
+          }
+        });
+      });
+    }
+
+    let saved = 0;
+    let planned = 0;
+    contributions.forEach(c => {
+      planned += c.amount;
+      if (c.done) saved += c.amount;
+    });
+
+    const nextContrib = contributions.find(c => !c.done && c.date >= today)
+      || contributions.find(c => !c.done)
+      || null;
+
+    const target = Number(goal.target) || 1;
+    const pct = Math.min(100, Math.round((saved / target) * 100));
+
+    let contribHtml = "";
+    if (contributions.length === 0) {
+      contribHtml = `<div class="empty-note">No matching bills found for "${escapeHtml(goal.name)}".</div>`;
+    } else {
+      contribHtml = `<div class="contrib-list">` + contributions.map(c => {
+        const isNext = nextContrib && c === nextContrib;
+        const rowCls = "contrib-row" + (isNext ? " is-next" : "") + (c.done ? " is-done" : "");
+        const statusTxt = c.done ? "Contributed" : (isNext ? "Next up" : "Scheduled");
+        return `
+          <div class="${rowCls}" data-pd-id="${escapeHtml(c.paydayId)}" data-ex-id="${escapeHtml(c.expenseId)}" style="cursor:pointer">
+            <div class="contrib-left">
+              <div class="contrib-date-line">
+                <span>${escapeHtml(fmtShortDate(c.date))}</span>
+                ${isNext ? '<span class="contrib-next-tag">NEXT</span>' : ""}
+              </div>
+              <span class="contrib-sub" style="white-space:normal;word-break:break-word">${escapeHtml(c.label)} · ${escapeHtml(c.paydayName)}</span>
+            </div>
+            <div class="contrib-right">
+              <span class="contrib-amt">+${fmtMoney(c.amount)}</span>
+              <span class="contrib-status">${statusTxt}</span>
+            </div>
+          </div>
+        `;
+      }).join("") + `</div>`;
+    }
+
+    const isContribOpen = expandedGoalIds.has(goal.id);
+    const nextSummary = nextContrib
+      ? `Next: ${fmtShortDate(nextContrib.date)} (+${fmtMoney(nextContrib.amount)})`
+      : (contributions.length > 0 ? "All contributions complete" : "No contributions scheduled");
+    const nextLineClass = nextContrib
+      ? "contrib-next-line"
+      : (contributions.length > 0 ? "contrib-next-line done-all" : "contrib-next-line none");
+
+    const card = document.createElement("div");
+    card.className = "goal-card" + (isContribOpen ? " contrib-open" : "");
+    card.innerHTML = `
+      <div class="goal-top">
+        <span class="goal-title">${escapeHtml(goal.name)}</span>
+        <span class="goal-pill">${pct}%</span>
+      </div>
+      <div class="m3-progress"><div class="m3-progress-bar" style="width:${pct}%"></div></div>
+      <div class="goal-foot">
+        <span>Saved: <strong>${fmtMoney(saved)}</strong> of ${fmtMoney(goal.target)}</span>
+        <span>Planned: <strong>${fmtMoney(planned)}</strong></span>
+      </div>
+      <div class="contrib-section">
+        <button type="button" class="contrib-toggle" aria-expanded="${isContribOpen}">
+          <div class="contrib-toggle-left">
+            <div class="contrib-header">
+              <span>GOAL CONTRIBUTIONS</span>
+              <span class="contrib-count-pill">${contributions.length}</span>
+            </div>
+            <span class="${nextLineClass}">${escapeHtml(nextSummary)}</span>
+          </div>
+          <div class="contrib-toggle-right">
+            <svg class="contrib-chev" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+          </div>
+        </button>
+        <div class="contrib-body">${contribHtml}</div>
+      </div>
+    `;
+
+    const toggleBtn = card.querySelector(".contrib-toggle");
+    toggleBtn.onclick = () => {
+      const nowOpen = !expandedGoalIds.has(goal.id);
+      if (nowOpen) expandedGoalIds.add(goal.id);
+      else expandedGoalIds.delete(goal.id);
+      card.classList.toggle("contrib-open", nowOpen);
+      toggleBtn.setAttribute("aria-expanded", String(nowOpen));
+    };
+
+    if (goal.custom) {
+      const delBtn = document.createElement("button");
+      delBtn.className = "outlined-btn";
+      delBtn.style.alignSelf = "flex-end";
+      delBtn.style.padding = "0 16px";
+      delBtn.textContent = "Delete Goal";
+      delBtn.onclick = () => {
+        state.goals = state.goals.filter(g => g.id !== goal.id);
+        saveState();
+        renderGoals();
+      };
+      card.appendChild(delBtn);
+    }
+
+    card.querySelectorAll(".contrib-row[data-pd-id][data-ex-id]").forEach(rowEl => {
+      rowEl.onclick = (e) => {
+        e.stopPropagation();
+        openExpenseForm(rowEl.dataset.pdId, rowEl.dataset.exId);
+      };
+    });
+
+    container.appendChild(card);
+  });
+}
+
+/* Large Item Wanted Planner Logic */
+function getPaydaySpare(p) {
+  const spent = (p.expenses || []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  return Math.round(((Number(p.income) || 0) - spent) * 100) / 100;
+}
+
+function daysBetweenISO(a, b) {
+  const [y1, m1, d1] = a.split("-").map(Number);
+  const [y2, m2, d2] = b.split("-").map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.round((t2 - t1) / 86400000);
+}
+
+function splitFourWays(total) {
+  const cents = Math.round(total * 100);
+  const base = Math.floor(cents / 4);
+  const rem = cents - base * 4;
+  return [
+    (base + (rem > 0 ? 1 : 0)) / 100,
+    (base + (rem > 1 ? 1 : 0)) / 100,
+    (base + (rem > 2 ? 1 : 0)) / 100,
+    base / 100
+  ];
+}
+
+function getClearpayOutstandingTotal() {
+  let total = 0;
+  (state.paydays || []).forEach(p => {
+    (p.expenses || []).forEach(ex => {
+      if (!ex.done && /clearpay/i.test(ex.label || "")) {
+        total += Number(ex.amount) || 0;
+      }
+    });
+  });
+  return Math.round(total * 100) / 100;
+}
+
+function canPayOutrightAnytime(price) {
+  if (!price || price <= 0) return false;
+  const today = getTodayISO();
+  const upcoming = [...state.paydays]
+    .filter(p => (p.date || "") >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return upcoming.some(p => getPaydaySpare(p) >= price - 0.001);
+}
+
+function isZilchBoostEligible(price) {
+  if (!price || price <= 0) return false;
+  const clearpayOut = getClearpayOutstandingTotal();
+  return clearpayOut > 550 && !canPayOutrightAnytime(price);
+}
+
+function getZilchBoostFee(price) {
+  return price > 75 ? 3.75 : 2.75;
+}
+
+function getClearpayOrZilchClearDate(method, price) {
+  if (!price || price <= 0) return null;
+  if (method === "zilch" && price > 240) return null;
+  if (method === "clearpay" && price > 550) return null;
+  const today = getTodayISO();
+  const upcoming = [...state.paydays]
+    .filter(p => (p.date || "") >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const isZilch = method === "zilch";
+  const baseParts = splitFourWays(price);
+  const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
+  const parts = baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
+
+  for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
+    const startPd = upcoming[startIdx];
+    const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
+    const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
+    const allocs = [];
+    let ok = true;
+
+    for (let i = 0; i < 4; i++) {
+      const need = parts[i];
+      const slot = remSpare.find(s => s.spare >= need - 0.001);
+      if (!slot) {
+        ok = false;
+        break;
+      }
+      slot.spare = Math.round((slot.spare - need) * 100) / 100;
+      allocs.push(slot.payday.date);
+    }
+
+    if (ok && allocs.length === 4) {
+      return allocs.slice().sort().pop();
+    }
+  }
+  return null;
+}
+
+function isSameDayFourWayOption(method, price) {
+  if (method !== "clearpay" && method !== "zilch") return false;
+  const clearDate = getClearpayOrZilchClearDate(method, price);
+  if (!clearDate) return false;
+  const today = getTodayISO();
+  const upcoming = [...state.paydays]
+    .filter(p => (p.date || "") >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const isZilch = method === "zilch";
+  const baseParts = splitFourWays(price);
+  const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
+  const parts = baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
+
+  for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
+    const startPd = upcoming[startIdx];
+    const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
+    const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
+    const allocs = [];
+    let ok = true;
+
+    for (let i = 0; i < 4; i++) {
+      const need = parts[i];
+      const slot = remSpare.find(s => s.spare >= need - 0.001);
+      if (!slot) {
+        ok = false;
+        break;
+      }
+      slot.spare = Math.round((slot.spare - need) * 100) / 100;
+      allocs.push(slot.payday.date);
+    }
+
+    if (ok && allocs.length === 4) {
+      const lastDate = allocs.slice().sort().pop();
+      if (lastDate === clearDate && allocs.every(d => d === clearDate)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function evaluatePlanMethod(method, itemName, price) {
+  const today = getTodayISO();
+  const upcoming = [...state.paydays]
+    .filter(p => (p.date || "") >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const cleanName = itemName.trim() || "Large item";
+
+  const methodTitleMap = {
+    outright: "Outright",
+    clearpay: "Clearpay (1/4)",
+    zilch: "Zilch (1/4)",
+    zilch_boost: "Zilch Boost"
+  };
+
+  if (!price || price <= 0) {
+    return {
+      method,
+      available: false,
+      blankInactive: false,
+      title: methodTitleMap[method] || "Option",
+      badge: "",
+      desc: "Enter an item price above to check availability.",
+      rightText: "—",
+      summaryText: "Enter a price (£) to find the earliest payday with enough spare cash.",
+      allocations: []
+    };
+  }
+
+  if ((method === "clearpay" || method === "zilch") && isSameDayFourWayOption(method, price)) {
+    const providerName = method === "zilch" ? "Zilch" : "Clearpay";
+    return {
+      method,
+      available: false,
+      blankInactive: true,
+      title: method === "zilch" ? "Zilch (1/4)" : "Clearpay (1/4)",
+      badge: "SAME DAY",
+      desc: "All instalments clear on the same day — pay Outright instead.",
+      rightText: "Use Outright",
+      summaryText: `${providerName} would clear all instalments on the same day — Outright is recommended instead.`,
+      allocations: []
+    };
+  }
+
+  if (method === "outright") {
+    const match = upcoming.find(p => getPaydaySpare(p) >= price - 0.001);
+    if (!match) {
+      return {
+        method,
+        available: false,
+        title: "Outright",
+        badge: "UNAVAILABLE",
+        desc: `No upcoming payday has ${fmtMoney(price)} spare in a single payment.`,
+        rightText: "Short",
+        summaryText: `No upcoming payday has ${fmtMoney(price)} spare to pay outright.`,
+        allocations: []
+      };
+    }
+    const spareBefore = getPaydaySpare(match);
+    const spareAfter = Math.round((spareBefore - price) * 100) / 100;
+    return {
+      method,
+      available: true,
+      blankInactive: false,
+      title: "Outright",
+      badge: "AVAILABLE",
+      desc: `${fmtMoney(price)} on ${fmtShortDate(match.date)} (${match.name})`,
+      rightText: fmtShortDate(match.date),
+      summaryText: `Pay ${fmtMoney(price)} outright on ${fmtShortDate(match.date)} (${match.name} · ${fmtMoney(spareBefore)} spare).`,
+      allocations: [{
+        payday: match,
+        label: `${cleanName} (buy today)`,
+        amount: price,
+        spareAfter
+      }]
+    };
+  }
+
+  if (method === "zilch_boost") {
+    const zilchMax = 240;
+    const fee = getZilchBoostFee(price);
+    const financedAmount = Math.min(price, zilchMax);
+    const upfrontDiff = Math.round(Math.max(0, price - zilchMax) * 100) / 100;
+    const baseFour = splitFourWays(financedAmount);
+    const laterInstalment = baseFour[3];
+    const firstInstalment = Math.round((upfrontDiff + baseFour[0] + fee) * 100) / 100;
+    const parts = [firstInstalment, baseFour[1], baseFour[2], laterInstalment];
+    const totalWithFee = Math.round((price + fee) * 100) / 100;
+
+    const firstParts = [];
+    if (upfrontDiff > 0) firstParts.push(`${fmtMoney(upfrontDiff)} over £240`);
+    firstParts.push(`${fmtMoney(baseFour[0])} (1/4)`);
+    firstParts.push(`${fmtMoney(fee)} fee`);
+    const partStrBoost = `1st ${fmtMoney(firstInstalment)} (${firstParts.join(" + ")}) + 3 × ${fmtMoney(laterInstalment)} · Fee: ${fmtMoney(fee)}`;
+
+    for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
+      const startPd = upcoming[startIdx];
+      const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
+      const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
+      const allocs = [];
+      let ok = true;
+
+      for (let i = 0; i < 4; i++) {
+        const need = parts[i];
+        const slot = remSpare.find(s => s.spare >= need - 0.001);
+        if (!slot) {
+          ok = false;
+          break;
+        }
+        slot.spare = Math.round((slot.spare - need) * 100) / 100;
+        const lbl = i === 0
+          ? `${cleanName} - Zilch Boost 1/4 (${firstParts.join(" + ")})`
+          : `${cleanName} - Zilch Boost ${i + 1}/4`;
+        allocs.push({
+          payday: slot.payday,
+          label: lbl,
+          amount: need,
+          spareAfter: slot.spare
+        });
+      }
+
+      if (ok) {
+        const firstDate = fmtShortDate(allocs[0].payday.date);
+        const lastDate = fmtShortDate(allocs[3].payday.date);
+        return {
+          method,
+          available: true,
+          blankInactive: false,
+          title: "Zilch Boost",
+          badge: "BOOST READY",
+          desc: `${fmtMoney(totalWithFee)} total (incl. ${fmtMoney(fee)} Zilch Boost fee) · ${partStrBoost} · clears by ${lastDate}`,
+          rightText: `From ${firstDate}`,
+          summaryText: `Zilch Boost (${fmtMoney(fee)} fee on 1st instalment; £240.00 max Zilch split; ${fmtMoney(totalWithFee)} total): ${partStrBoost}, starting ${firstDate}, clearing by ${lastDate}.`,
+          allocations: allocs
+        };
+      }
+    }
+
+    return {
+      method,
+      available: false,
+      blankInactive: false,
+      title: "Zilch Boost",
+      badge: "UNAVAILABLE",
+      desc: `Zilch Boost fee ${fmtMoney(fee)} · Not enough spare cash across paydays within 1 month for ${partStrBoost}.`,
+      rightText: "Unavailable",
+      summaryText: `Zilch Boost (${fmtMoney(fee)} fee on 1st instalment): not enough spare cash within a 1-month window to cover ${partStrBoost}.`,
+      allocations: []
+    };
+  }
+
+  const isZilch = method === "zilch";
+  const labelTitle = isZilch ? "Zilch (1/4)" : "Clearpay (1/4)";
+  const providerName = isZilch ? "Zilch" : "Clearpay";
+  const baseParts = splitFourWays(price);
+  const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
+  const parts = baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
+  const totalWithFee = Math.round((price + zilchFee) * 100) / 100;
+  const partStr = isZilch
+    ? `1st ${fmtMoney(parts[0])} (incl. ${fmtMoney(zilchFee)} fee) + 3 × ${fmtMoney(parts[1])}`
+    : (baseParts.every(v => v === baseParts[0])
+      ? `4 × ${fmtMoney(baseParts[0])}`
+      : baseParts.map(fmtMoney).join(" / "));
+
+  if (isZilch && price > 240) {
+    const over = Math.round((price - 240) * 100) / 100;
+    return {
+      method,
+      available: false,
+      title: labelTitle,
+      badge: "OVER LIMIT",
+      desc: `Exceeds £240.00 Zilch limit by ${fmtMoney(over)}.`,
+      rightText: "Over limit",
+      summaryText: `Zilch limit is £240.00 (${fmtMoney(price)} is ${fmtMoney(over)} over the limit).`,
+      allocations: []
+    };
+  }
+
+  if (!isZilch && price > 550) {
+    const over = Math.round((price - 550) * 100) / 100;
+    return {
+      method,
+      available: false,
+      title: labelTitle,
+      badge: "OVER LIMIT",
+      desc: `Exceeds £550.00 Clearpay limit by ${fmtMoney(over)}.`,
+      rightText: "Over limit",
+      summaryText: `Clearpay limit is £550.00 (${fmtMoney(price)} is ${fmtMoney(over)} over the limit).`,
+      allocations: []
+    };
+  }
+
+  for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
+    const startPd = upcoming[startIdx];
+    const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
+    const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
+    const allocs = [];
+    let ok = true;
+
+    for (let i = 0; i < 4; i++) {
+      const need = parts[i];
+      const slot = remSpare.find(s => s.spare >= need - 0.001);
+      if (!slot) {
+        ok = false;
+        break;
+      }
+      slot.spare = Math.round((slot.spare - need) * 100) / 100;
+      const feeSuffix = (isZilch && i === 0) ? ` (incl. ${fmtMoney(zilchFee)} fee)` : "";
+      allocs.push({
+        payday: slot.payday,
+        label: `${cleanName} - ${providerName} ${i + 1}/4${feeSuffix}`,
+        amount: need,
+        spareAfter: slot.spare
+      });
+    }
+
+    if (ok) {
+      const firstDate = fmtShortDate(allocs[0].payday.date);
+      const lastDate = fmtShortDate(allocs[3].payday.date);
+      const feeNote = isZilch ? ` (${fmtMoney(zilchFee)} upfront fee on 1/4 only · ${fmtMoney(totalWithFee)} total)` : "";
+      return {
+        method,
+        available: true,
+        title: labelTitle,
+        badge: "AVAILABLE",
+        desc: `${fmtMoney(totalWithFee)} · ${partStr} · clears by ${lastDate}`,
+        rightText: `From ${firstDate}`,
+        summaryText: `Split ${fmtMoney(price)} via ${providerName}${feeNote}: ${partStr}, starting ${firstDate}, clearing by ${lastDate}.`,
+        allocations: allocs
+      };
+    }
+  }
+
+  return {
+    method,
+    available: false,
+    title: labelTitle,
+    badge: "UNAVAILABLE",
+    desc: `Not enough spare cash across paydays within 1 month for ${partStr}.`,
+    rightText: "Unavailable",
+    summaryText: `Not enough spare cash within a 1-month window to cover ${partStr} on ${providerName}.`,
+    allocations: []
+  };
+}
+
+function renderPlanner() {
+  const itemName = document.getElementById("planItemName").value || "";
+  const price = parseFloat(document.getElementById("planItemPrice").value) || 0;
+
+  document.querySelectorAll("#planMethodGroup .seg-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.method === selectedPlanMethod);
+  });
+
+  const headingMap = {
+    outright: "OUTRIGHT AVAILABILITY",
+    clearpay: "CLEARPAY (1/4) AVAILABILITY",
+    zilch: "ZILCH (1/4) AVAILABILITY",
+    zilch_boost: "ZILCH BOOST AVAILABILITY"
+  };
+  document.getElementById("optPanelHeading").textContent = compareAllPlans
+    ? "OPTION COMPARISON"
+    : headingMap[selectedPlanMethod];
+  document.getElementById("toggleCompareAllBtn").textContent = compareAllPlans
+    ? "Selected only"
+    : "Compare all";
+
+  const methodsToShow = compareAllPlans
+    ? ["outright", "clearpay", "zilch", "zilch_boost"]
+    : [selectedPlanMethod];
+
+  const cardsWrap = document.getElementById("planOptionCards");
+  cardsWrap.innerHTML = "";
+
+  let activeEval = null;
+
+  methodsToShow.forEach(m => {
+    const res = evaluatePlanMethod(m, itemName, price);
+    if (m === selectedPlanMethod) activeEval = res;
+
+    const isBlankInactive = !!res.blankInactive;
+    const isSelected = !isBlankInactive && m === selectedPlanMethod;
+    const statusCls = (!isBlankInactive && price > 0) ? (res.available ? "ok" : "bad") : "";
+
+    const card = document.createElement("div");
+    card.className = "opt-card" + (isBlankInactive ? " blank-inactive" : "") + (isSelected ? " selected" : "") + (statusCls ? " " + statusCls : "");
+    if (!isBlankInactive) {
+      card.onclick = () => {
+        selectedPlanMethod = m;
+        renderPlanner();
+      };
+    }
+    if (isBlankInactive) {
+      card.setAttribute("aria-disabled", "true");
+      card.innerHTML = `
+        <div>
+          <div class="opt-card-title"><span></span></div>
+          <div class="opt-card-desc">&nbsp;</div>
+        </div>
+        <div class="opt-card-right">&nbsp;</div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div>
+          <div class="opt-card-title">
+            <span>${escapeHtml(res.title)}</span>
+            ${res.badge ? `<span class="opt-badge ${statusCls}">${escapeHtml(res.badge)}</span>` : ""}
+          </div>
+          <div class="opt-card-desc">${escapeHtml(res.desc)}</div>
+        </div>
+        <div class="opt-card-right ${statusCls}">${escapeHtml(res.rightText)}</div>
+      `;
+    }
+    cardsWrap.appendChild(card);
+  });
+
+  if (!activeEval) {
+    activeEval = evaluatePlanMethod(selectedPlanMethod, itemName, price);
+  }
+  currentActivePlan = activeEval;
+
+  const resultBox = document.getElementById("planResultBox");
+  const addBtn = document.getElementById("addPlanToPaydayBtn");
+
+  if (!price || price <= 0) {
+    resultBox.innerHTML = "";
+    addBtn.disabled = true;
+    return;
+  }
+
+  if (activeEval.blankInactive) {
+    const outrightEval = evaluatePlanMethod("outright", itemName, price);
+    const outrightNote = outrightEval.available
+      ? `Outright is recommended: ${outrightEval.summaryText}`
+      : "Outright is recommended over splitting on the same day.";
+    resultBox.innerHTML = `
+      <div class="planner-summary ok">
+        <div>${escapeHtml(activeEval.summaryText)} ${escapeHtml(outrightNote)}</div>
+      </div>
+    `;
+    addBtn.disabled = true;
+    return;
+  }
+
+  let scheduleHtml = "";
+  if (activeEval.available && activeEval.allocations.length > 0) {
+    scheduleHtml = `<div class="plan-schedule" style="margin-top:8px">` + activeEval.allocations.map(a => `
+      <div class="plan-row">
+        <div class="plan-row-left">
+          <div class="plan-row-pd">${escapeHtml(fmtShortDate(a.payday.date))} · ${escapeHtml(a.payday.name)}</div>
+          <div class="plan-row-lbl">${escapeHtml(a.label)}</div>
+        </div>
+        <div class="plan-row-right">
+          <div class="plan-row-amt">${fmtMoney(a.amount)}</div>
+          <div class="plan-row-spare">Spare left: ${fmtMoney(a.spareAfter)}</div>
+        </div>
+      </div>
+    `).join("") + `</div>`;
+  }
+
+  resultBox.innerHTML = `
+    <div class="planner-summary ${activeEval.available ? "ok" : "bad"}">
+      <div>${escapeHtml(activeEval.summaryText)}</div>
+      ${scheduleHtml}
+    </div>
+  `;
+
+  addBtn.disabled = !activeEval.available;
+}
+
+document.querySelectorAll(".nav-dest").forEach(btn => {
+  btn.onclick = () => switchTab(btn.dataset.tab);
+});
+
+document.getElementById("monthSelect").onchange = (e) => {
+  selectedMonth = e.target.value;
+  render();
+};
+
+document.getElementById("prevMonthBtn").onclick = () => {
+  const months = getAllMonths();
+  const idx = months.indexOf(selectedMonth);
+  if (idx > 0) { selectedMonth = months[idx - 1]; render(); }
+};
+
+document.getElementById("nextMonthBtn").onclick = () => {
+  const months = getAllMonths();
+  const idx = months.indexOf(selectedMonth);
+  if (idx >= 0 && idx < months.length - 1) { selectedMonth = months[idx + 1]; render(); }
+};
+
+document.getElementById("jumpNextBtn").onclick = () => {
+  switchTab("viewBudget");
+  const nextPd = getTrueNextPayday();
+  if (nextPd) {
+    selectedMonth = nextPd.month || nextPd.date.slice(0, 7);
+    expandedPaydayIds.add(nextPd.id);
+    render();
+    const el = document.getElementById("card_" + nextPd.id);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+};
+
+document.getElementById("addPaydayBtn").onclick = () => openPaydayForm(null);
+
+document.getElementById("openNewGoalBtn").onclick = () => {
+  const f = document.getElementById("newGoalForm");
+  f.style.display = f.style.display === "none" ? "flex" : "none";
+};
+
+document.getElementById("saveNewGoalBtn").onclick = () => {
+  const name = document.getElementById("goalNameIn").value.trim();
+  const target = parseFloat(document.getElementById("goalTargetIn").value);
+  if (!name || !target) return alert("Please enter a goal name and target amount.");
+
+  state.goals.push({ id: "g_" + Date.now(), name, target, custom: true });
+  document.getElementById("goalNameIn").value = "";
+  document.getElementById("goalTargetIn").value = "";
+  document.getElementById("newGoalForm").style.display = "none";
+  saveState();
+  renderGoals();
+};
+
+function copyTextDirectlyToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
+function fallbackCopy(text) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+let copyFeedbackTimer = null;
+function bytesToBase64Url(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(str) {
+  const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
+  const bin = atob(b64 + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function deflateRawBytes(bytes) {
+  if (typeof CompressionStream === "function") {
+    const cs = new CompressionStream("deflate-raw");
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const buf = await new Response(cs.readable).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+  return bytes;
+}
+
+async function inflateRawBytes(bytes) {
+  if (typeof DecompressionStream === "function") {
+    for (const fmt of ["deflate-raw", "deflate"]) {
+      try {
+        const ds = new DecompressionStream(fmt);
+        const writer = ds.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const buf = await new Response(ds.readable).arrayBuffer();
+        return new Uint8Array(buf);
+      } catch (e) {}
+    }
+  }
+  return bytes;
+}
+
+async function encodeSyncCode(st) {
+  const pArr = (st.paydays || []).map(p => [
+    p.id || "",
+    p.date || "",
+    p.name || "",
+    Math.round((Number(p.income) || 0) * 100) / 100,
+    (p.expenses || []).map(ex => [
+      ex.id || "",
+      ex.label || "",
+      Math.round((Number(ex.amount) || 0) * 100) / 100,
+      ex.done ? 1 : 0
+    ])
+  ]);
+  const gArr = (st.goals || []).map(g => [
+    g.id || "",
+    g.name || "",
+    Math.round((Number(g.target) || 0) * 100) / 100,
+    g.custom ? 1 : 0,
+    g.keywords !== undefined ? g.keywords : null,
+    g.expenseIds !== undefined ? g.expenseIds : null
+  ]);
+  const utf8 = new TextEncoder().encode(JSON.stringify({ v: 2, p: pArr, g: gArr }));
+  if (typeof CompressionStream === "function") {
+    const comp = await deflateRawBytes(utf8);
+    return "Z1" + bytesToBase64Url(comp);
+  }
+  return "J1" + bytesToBase64Url(utf8);
+}
+
+async function decodeSyncCode(rawCode) {
+  const s = String(rawCode || "").trim();
+  if (!s) throw new Error("Empty");
+  if (s.startsWith("Z1")) {
+    const raw = await inflateRawBytes(base64UrlToBytes(s.slice(2)));
+    const data = JSON.parse(new TextDecoder().decode(raw));
+    if (!data || data.v !== 2 || !Array.isArray(data.p)) throw new Error("Bad schema");
+    const paydays = data.p.map(item => {
+      const [pid, pdate, pname, pincome, pex] = item;
+      return {
+        id: pid,
+        month: (pdate || "").slice(0, 7) || "2026-12",
+        date: pdate || "",
+        name: pname || "",
+        income: Number(pincome) || 0,
+        expenses: (pex || []).map(e => {
+          const [eid, elabel, eamt, edone] = e;
+          return {
+            id: eid,
+            label: elabel || "",
+            amount: Number(eamt) || 0,
+            done: !!edone
+          };
+        })
+      };
+    });
+    const goals = Array.isArray(data.g)
+      ? data.g.map(gitem => {
+          const [gid, gname, gtarget, gcustom, gkw, geids] = gitem;
+          const gobj = {
+            id: gid,
+            name: gname || "",
+            target: Number(gtarget) || 0,
+            custom: !!gcustom
+          };
+          if (gkw !== null && gkw !== undefined) gobj.keywords = gkw;
+          if (geids !== null && geids !== undefined) gobj.expenseIds = geids;
+          return gobj;
+        })
+      : state.goals;
+    return { paydays, goals };
+  }
+  if (s.startsWith("J1")) {
+    const raw = base64UrlToBytes(s.slice(2));
+    const parsed = JSON.parse(new TextDecoder().decode(raw));
+    if (parsed && Array.isArray(parsed.paydays)) {
+      return { paydays: parsed.paydays, goals: Array.isArray(parsed.goals) ? parsed.goals : state.goals };
+    }
+    throw new Error("Bad J1");
+  }
+  const parsed = JSON.parse(decodeURIComponent(escape(atob(s))));
+  if (parsed && Array.isArray(parsed.paydays)) {
+    return { paydays: parsed.paydays, goals: Array.isArray(parsed.goals) ? parsed.goals : state.goals };
+  }
+  throw new Error("Bad legacy");
+}
+
+document.getElementById("copySyncBtn").onclick = async () => {
+  const code = await encodeSyncCode(state);
+  const btn = document.getElementById("copySyncBtn");
+  const box = document.getElementById("syncCodeBox");
+  const copied = await copyTextDirectlyToClipboard(code);
+  if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+  if (copied) {
+    btn.textContent = "Copied! Paste in WhatsApp";
+    copyFeedbackTimer = setTimeout(() => { btn.textContent = "Copy Sync Code"; }, 2500);
+  } else {
+    box.value = code;
+    box.focus();
+    box.select();
+    btn.textContent = "Ready in box — tap & copy";
+    copyFeedbackTimer = setTimeout(() => { btn.textContent = "Copy Sync Code"; }, 3000);
+  }
+};
+
+document.getElementById("exportCsvBtn").onclick = () => exportEntireBudgetCsv();
+
+document.getElementById("applySyncBtn").onclick = async () => {
+  const raw = document.getElementById("syncCodeBox").value.trim();
+  if (!raw) return;
+  try {
+    const nextState = await decodeSyncCode(raw);
+    state = nextState;
+    saveState();
+    document.getElementById("syncCodeBox").value = "";
+    switchTab("viewBudget");
+    render();
+  } catch (e) {
+    alert("Invalid sync code. Make sure you copied the whole message.");
+  }
+};
+
+document.getElementById("resetDataBtn").onclick = () => {
+  if (confirm("Reset everything back to the original budget?")) {
+    state = {
+      paydays: JSON.parse(JSON.stringify(DEFAULT_PAYDAYS)),
+      goals: JSON.parse(JSON.stringify(DEFAULT_GOALS))
+    };
+    expandedPaydayIds.clear();
+    saveState();
+    switchTab("viewBudget");
+    render();
+  }
+};
+
+document.getElementById("togglePlannerBtn").onclick = () => {
+  const body = document.getElementById("plannerBody");
+  const btn = document.getElementById("togglePlannerBtn");
+  const hidden = body.classList.toggle("hidden");
+  btn.textContent = hidden ? "Show Planner" : "Hide Planner";
+};
+
+document.getElementById("planItemName").oninput = () => renderPlanner();
+document.getElementById("planItemPrice").oninput = () => renderPlanner();
+
+document.querySelectorAll("#planMethodGroup .seg-btn").forEach(btn => {
+  btn.onclick = () => {
+    selectedPlanMethod = btn.dataset.method;
+    renderPlanner();
+  };
+});
+
+document.getElementById("toggleCompareAllBtn").onclick = () => {
+  compareAllPlans = !compareAllPlans;
+  renderPlanner();
+};
+
+document.getElementById("addPlanToPaydayBtn").onclick = () => {
+  if (!currentActivePlan || !currentActivePlan.available || !currentActivePlan.allocations.length) return;
+  const now = Date.now();
+  currentActivePlan.allocations.forEach((alloc, idx) => {
+    const targetPd = state.paydays.find(p => p.id === alloc.payday.id);
+    if (targetPd) {
+      targetPd.expenses = targetPd.expenses || [];
+      targetPd.expenses.push({
+        id: "ex_" + now + "_" + idx,
+        label: alloc.label,
+        amount: alloc.amount,
+        done: false
+      });
+      expandedPaydayIds.add(targetPd.id);
+    }
+  });
+  const firstPd = currentActivePlan.allocations[0].payday;
+  selectedMonth = firstPd.month || firstPd.date.slice(0, 7);
+  document.getElementById("planItemName").value = "";
+  document.getElementById("planItemPrice").value = "";
+  saveState();
+  switchTab("viewBudget");
+  render();
+  const cardEl = document.getElementById("card_" + firstPd.id);
+  if (cardEl) cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+const bootNext = getTrueNextPayday();
+if (bootNext) {
+  selectedMonth = bootNext.month || bootNext.date.slice(0, 7);
+  expandedPaydayIds.add(bootNext.id);
+}
+render();
+renderPlanner();
+</script>
+</body>
+</html>
