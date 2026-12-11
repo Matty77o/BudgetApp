@@ -1,13 +1,16 @@
-# BudgetApp
+# Matt & Sev Budget
 
-Privacy-sanitised source for the Matt & Sev Budget app.
+Android WebView wrapper and installable web app for the original budget planner.
 
-## Repository layout
-- `index.html` — original budget interface with embedded starter figures and bill details removed.
-- The actual starter budget data is stored separately in the private `Matty77o/BudgetApp-Private` repository.
+- Original budget interface and planner retained.
+- Public HTML contains no embedded starter budget figures or bill details.
+- Starter budget remains in the private repository `Matty77o/BudgetApp-Private`.
+- GitHub OAuth Device Flow is used for sign-in; the configured public Client ID is in the app.
+- Shared budget reads/writes `budget.json` in the private repository using GitHub's Contents API.
+- Access token stays in JavaScript memory only and is not saved to localStorage. Sign in again after reload/closing.
+- Local budget is saved on the device. Sync merges records by ID against the last common snapshot; conflicting edits to the same record prefer the local device's version.
+- No client secret, PAT, password, or access token is included in source.
 
-## Status
-The source and private-data separation are in place. GitHub Device Flow sign-in, two-way sync, Android packaging, and device testing are **not implemented yet**. Do not treat this repository as a finished app or installable APK.
+GitHub Actions deploys the web app to Pages and builds a debug APK. Pages URL: https://matty77o.github.io/BudgetApp/ . Download the `budget-app-debug-apk` artifact from the Android workflow after it succeeds.
 
-## Privacy
-Do not put personal budget data, OAuth tokens, client secrets, or passwords in this public repository. The OAuth Client ID is public app configuration; never add a client secret to a mobile app.
+The private repository is not end-to-end encrypted. Its contents are readable by authorised GitHub account users and apps.
