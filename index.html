@@ -2492,19 +2492,6 @@ async function decodeSyncCode(rawCode) {
 
 document.getElementById("exportCsvBtn").onclick = () => exportEntireBudgetCsv();
 
-document.getElementById("resetDataBtn").onclick = () => {
-  if (confirm("Reset everything back to the original budget?")) {
-    state = {
-      paydays: JSON.parse(JSON.stringify(DEFAULT_PAYDAYS)),
-      goals: JSON.parse(JSON.stringify(DEFAULT_GOALS))
-    };
-    expandedPaydayIds.clear();
-    saveState();
-    switchTab("viewBudget");
-    render();
-  }
-};
-
 document.getElementById("togglePlannerBtn").onclick = () => {
   const body = document.getElementById("plannerBody");
   const btn = document.getElementById("togglePlannerBtn");
