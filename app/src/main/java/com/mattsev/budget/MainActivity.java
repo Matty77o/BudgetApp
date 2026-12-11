@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
         webView.loadUrl(APP_URL);
     }
 
-    private class BudgetBridge {
+    public class BudgetBridge {
         @JavascriptInterface public void startGithubSignIn() {
             if (signingIn) return;
             signingIn = true;
