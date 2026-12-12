@@ -65,6 +65,9 @@ svg{display:block}
 .ngroup{font-size:12.5px;font-weight:700;color:var(--muted);margin:18px 4px 8px;letter-spacing:.01em}
 .ncard{display:flex;align-items:flex-start;gap:12px;padding:12px 8px 12px 12px;border-radius:18px;background:var(--surface-2);margin-bottom:8px;transition:transform .2s var(--ease),opacity .2s}
 .ncard.new{box-shadow:inset 3px 0 0 var(--gold)}
+.ncard.pinned.perm{background:var(--bad-soft);box-shadow:inset 0 0 0 1.5px var(--bad)}
+.badge.warn{font-size:13px}
+.ncard.pinned{background:var(--gold-soft);box-shadow:inset 0 0 0 1.5px var(--gold);margin-top:12px}
 .ncard.gone{transform:translateX(110%);opacity:0}
 .nbody{flex:1;min-width:0}
 .ntext{font-size:14px;line-height:1.45}
@@ -818,6 +821,69 @@ function fmtHour(h){return h===12?"12pm":h>12?(h-12)+"pm":h+"am";}
 function agoShort(ms){const m=Math.round((Date.now()-ms)/60000);if(m<60)return m<2?"now":m+"m ago";const h=Math.round(m/60);if(h<24)return h+"h ago";return Math.round(h/24)+"d ago";}
 function agoText(ms){const m=Math.round((Date.now()-ms)/60000);if(m<1)return "just now";if(m<60)return m+" min ago";const h=Math.round(m/60);if(h<24)return h+(h===1?" hour ago":" hours ago");const d=Math.round(h/24);return d===1?"yesterday":d+" days ago";}
 
+/* ---------- app updates (Android app, from GitHub Releases) ---------- */
+let upd=null;try{upd=JSON.parse(lsGet("budget_update")||"null");}catch(e){}
+function myBuild(){try{const v=JSON.parse(window.BudgetNative.getAppVersion());return v.code>100?v.code-100:0;}catch(e){return 0;}}
+function updSkips(){return upd?+(lsGet("budget_upd_skips_"+upd.build)||0):0;}
+async function checkUpdate(force){
+  if(!native("getAppVersion")||!native("downloadUpdate"))return;
+  if(!force&&Date.now()-(+lsGet("budget_upd_checked")||0)<3*3600e3){if(upd&&upd.build<=myBuild()){upd=null;lsSet("budget_update","null");updateBell();}return;}
+  try{
+    const r=await fetch("https://api.github.com/repos/Matty77o/BudgetApp/releases/latest",{cache:"no-store",headers:{Accept:"application/vnd.github+json"}});if(!r.ok)return;
+    const j=await r.json();const m=String(j.tag_name||"").match(/build(\d+)/);const asset=(j.assets||[]).find(a=>a.name==="Budget.apk");
+    lsSet("budget_upd_checked",String(Date.now()));
+    upd=(m&&asset&&+m[1]>myBuild())?{build:+m[1],name:(j.name||j.tag_name),url:asset.browser_download_url,size:asset.size,at:Date.parse(j.published_at)||Date.now()}:null;
+    lsSet("budget_update",JSON.stringify(upd));updateBell();
+  }catch(e){}
+}
+let updPrompted=false;
+function maybePromptUpdate(){if(upd&&!updPrompted&&!$("#sheet").classList.contains("on")){updPrompted=true;updatePrompt();}}
+function updatePrompt(){
+  if(!upd)return;const skips=updSkips(),required=skips>=3;
+  const b=openSheet(`<h3>${required?"Update required":"Update available"}</h3>
+    <p class="sub">${esc(upd.name)} is ready${upd.size?` (${(upd.size/1048576).toFixed(1)} MB)`:""}.${required?" You've skipped it 3 times, so it needs installing now.":""}</p>
+    <div id="updState" style="margin-top:14px"></div>
+    <div class="sheet-foot">${required?"":`<button class="btn ghost" id="updSkip">Skip (${3-skips} left)</button>`}<button class="btn gold" id="updGo">Update now</button></div>`,{locked:required});
+  const st=b.querySelector("#updState");
+  st.innerHTML=`<p class="note" style="margin-top:0">Android will ask you to confirm the install${lsGet("budget_upd_allowed")?"":" — the first time, it also asks you to allow Budget to install updates"}. Your budget is kept.</p>`;
+  const sk=b.querySelector("#updSkip");if(sk)sk.onclick=()=>{lsSet("budget_upd_skips_"+upd.build,String(skips+1));closeSheet();toast(skips+1>=3?"That was the last skip — next time it's required":`Skipped — ${3-skips-1} skip${3-skips-1===1?"":"s"} left`);updateBell();};
+  b.querySelector("#updGo").onclick=()=>{const g=b.querySelector("#updGo");g.disabled=true;g.textContent="Downloading…";if(sk)sk.disabled=true;
+    st.innerHTML=`<div class="pl-bar" style="height:10px"><i id="updBar" style="width:0%"></i></div><p class="note" id="updMsg">Downloading the update…</p>`;
+    window.BudgetNative.downloadUpdate(upd.url);};
+}
+window.onUpdateProgress=p=>{const x=$("#updBar");if(x)x.style.width=p+"%";const m=$("#updMsg");if(m)m.textContent=`Downloading… ${p}%`;};
+window.onUpdateReady=()=>{const m=$("#updMsg");if(m)m.textContent="Downloaded — confirm the install on the next screen.";lsSet("budget_upd_allowed","1");const g=$("#updGo");if(g){g.disabled=false;g.textContent="Install again";g.onclick=()=>window.BudgetNative.downloadUpdate(upd.url);}};
+window.onUpdateNeedsPermission=()=>{const m=$("#updMsg");if(m)m.textContent="Turn on “Allow from this source” for Budget, then come back — the install starts by itself.";};
+window.onUpdateError=msg=>{const m=$("#updMsg");if(m)m.innerHTML=`<span class="neg">Couldn't download: ${esc(msg)}. Check your connection and try again.</span>`;const g=$("#updGo");if(g){g.disabled=false;g.textContent="Try again";}};
+
+/* ---------- permission checker ---------- */
+function permStatus(){try{return native("permissionsStatus")?JSON.parse(window.BudgetNative.permissionsStatus()):null;}catch(e){return null;}}
+function permChecks(){
+  const st=permStatus();if(!st)return [];const BN=window.BudgetNative;
+  const notifUse=settings.reminders||settings.bankCheck||settings.shopAlerts||settings.who==="Sev";
+  const loansLive=state.loans.some(l=>loanBills(l).some(x=>!x.e.done));
+  return [
+    {id:"notif",icon:"🔔",name:"Notifications",why:"Payday reminders, the daily bank check"+(settings.shopAlerts?" and shop alerts":""),need:notifUse,ok:!!st.notif,
+      fix:()=>{BN.askNotifications();setTimeout(()=>{const s2=permStatus();if(s2&&!s2.notif)BN.openNotificationSettings();},1200);}},
+    {id:"loc",icon:"📍",name:"Location — all the time",why:"Asking what you spent after leaving a shop",need:!!settings.shopAlerts,ok:st.loc==="background",
+      fix:()=>{if(st.loc==="foreground")BN.openAppSettings();else BN.askLocation();}},
+    {id:"sms",icon:"💬",name:"Send texts",why:"Texting the person you borrowed from when a repayment goes",need:loansLive,ok:!!st.sms,
+      fix:()=>{BN.askSms();setTimeout(()=>{const s2=permStatus();if(s2&&!s2.sms)BN.openAppSettings();},1200);}},
+    {id:"install",icon:"⬆️",name:"Install updates",why:"Installing the update that's waiting",need:!!upd,ok:!!st.install,fix:()=>BN.openInstallSettings()},
+    {id:"battery",icon:"🔋",name:"Unrestricted battery",why:"Stops the phone delaying reminders and shop alerts",need:notifUse,ok:!!st.battery,soft:true,fix:()=>BN.openBatterySettings()}
+  ].filter(x=>x.need);
+}
+function permProblems(){return permChecks().filter(x=>!x.ok&&!x.soft);}
+function permSheet(){
+  const checks=permChecks();const bad=checks.filter(x=>!x.ok);
+  const b=openSheet(`<h3>${bad.some(x=>!x.soft)?"Fix permissions":"Permissions"}</h3><p class="sub">${bad.length?"Some things the app needs are switched off. Tap Fix, allow it, then come back.":"Everything the app needs is switched on."}</p>
+    <div style="margin-top:12px">${checks.map(x=>`<div class="ncard" style="align-items:center"><span class="nic">${x.icon}</span><div class="nbody"><div class="ntext"><strong>${x.name}</strong>${x.soft&&!x.ok?' <span class="tag">recommended</span>':""}</div><div class="nmeta">${x.why}</div></div>${x.ok?'<span class="pos" style="font-weight:800;padding:0 8px">✓</span>':`<button class="btn sm ${x.soft?"":"gold"}" data-fix="${x.id}">Fix</button>`}</div>`).join("")}</div>
+    <div class="sheet-foot"><button class="btn ghost" id="pmOpen">Open notifications</button></div>`);
+  b.querySelectorAll("[data-fix]").forEach(x=>x.onclick=()=>{const c=checks.find(y=>y.id===x.dataset.fix);if(c){buzz(8);c.fix();}});
+  b.querySelector("#pmOpen").onclick=openCentre;
+}
+window.onPermsChanged=function(){updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();};
+
 /* ---------- notification centre ---------- */
 function localLog(){try{return JSON.parse(lsGet("budget_notif_log")||"[]");}catch(e){return [];}}
 function addLocal(text,kind){const l=localLog();l.push({id:uid("n"),at:Date.now(),text,kind});lsSet("budget_notif_log",JSON.stringify(l.slice(-120)));updateBell();}
@@ -843,7 +909,9 @@ function feed(){
   return [...a,...localLog()].filter(x=>x.id&&!gone.has(x.id)).sort((x,y)=>y.at-x.at).slice(0,120);
 }
 function unreadCount(){const seen=+(lsGet("budget_notif_seen")||0);return feed().filter(x=>x.at>seen&&!(x.kind==="change"&&x.who&&x.who===settings.who)).length;}
-function updateBell(){const n=unreadCount(),b=$("#bellBadge");if(!b)return;b.textContent=n>9?"9+":String(n);b.classList.toggle("hidden",!n);}
+function updateBell(){const b=$("#bellBadge");if(!b)return;const probs=permProblems().length;
+  if(probs){b.textContent="!";b.classList.remove("hidden");b.classList.add("warn");return;}
+  b.classList.remove("warn");const n=unreadCount()+(upd?1:0);b.textContent=n>9?"9+":String(n);b.classList.toggle("hidden",!n);}
 let ncat="all";
 function openCentre(){
   const seen=+(lsGet("budget_notif_seen")||0);
@@ -858,9 +926,13 @@ function openCentre(){
     const groups=[["Today",items.filter(x=>day(x.at)===t)],["Yesterday",items.filter(x=>day(x.at)===y)],["Earlier",items.filter(x=>day(x.at)<y)]].filter(g=>g[1].length);
     const icon=k=>(NCATS.find(c=>c.id===k)||{}).icon||"•";
     const time=ms=>new Date(ms).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
-    $("#nList").innerHTML=groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
-      :`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`;
-    $("#nList").querySelectorAll(".ncard").forEach(card=>{
+    const pin=upd&&(ncat==="all")?`<button class="ncard pinned" id="updCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">⬆️</span><div class="nbody"><div class="ntext"><strong>Update available</strong> — ${esc(upd.name)}</div><div class="nmeta">${updSkips()>=3?"Required now":"Tap to update · "+(3-updSkips())+" skip"+(3-updSkips()===1?"":"s")+" left"}</div></div></button>`:"";
+    const pbad=permChecks().filter(x=>!x.ok);
+    const ppin=pbad.length&&ncat==="all"?`<button class="ncard pinned perm" id="permCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--bad-soft)">⚠️</span><div class="nbody"><div class="ntext"><strong>${pbad.length} permission${pbad.length===1?"":"s"} to check</strong></div><div class="nmeta">${pbad.map(x=>x.name).join(", ")} · tap to fix</div></div></button>`:"";
+    $("#nList").innerHTML=ppin+pin+(groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
+      :(pin||ppin?"":`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`));
+    const uc=$("#updCard");if(uc)uc.onclick=()=>updatePrompt();const pc=$("#permCard");if(pc)pc.onclick=permSheet;
+    $("#nList").querySelectorAll(".ncard:not(.pinned)").forEach(card=>{
       const go=()=>{card.classList.add("gone");buzz(6);setTimeout(()=>{dismiss([card.dataset.id]);updateBell();draw();},180);};
       card.querySelector(".nx").onclick=go;
       let x0=null,dx=0;card.addEventListener("touchstart",e=>{x0=e.touches[0].clientX;dx=0;},{passive:true});
@@ -871,7 +943,7 @@ function openCentre(){
   $("#nClear").onclick=()=>{const ids=feed().filter(x=>ncat==="all"||x.kind===ncat).map(x=>x.id);dismiss(ids);updateBell();draw();toast(`Cleared ${ids.length} notification${ids.length===1?"":"s"} on this phone`);};
   draw();lsSet("budget_notif_seen",String(Date.now()));updateBell();
 }
-$("#bellBtn").onclick=()=>{buzz(6);openCentre();};
+$("#bellBtn").onclick=()=>{buzz(6);if(permProblems().length)permSheet();else openCentre();};
 
 /* ---------- reminders (Android app only) ---------- */
 let remTimer=null;
@@ -937,14 +1009,15 @@ function updateFab(){
 }
 $("#fab").onclick=()=>{buzz(8);if(currentView==="goals")goalForm(null);else billForm(null,null);};
 
-let sheetOnClose=null;
-function openSheet(html,{tall=false,onClose=null}={}){
+let sheetOnClose=null,sheetLocked=false;
+function openSheet(html,{tall=false,onClose=null,locked=false}={}){
+  sheetLocked=locked;
   $("#snack").classList.remove("on");openMore=null;document.body.classList.add("sheet-open");
   $("#sheetBody").innerHTML=html;$("#sheet").classList.toggle("tall",tall);
   $("#sheet").scrollTop=0;$("#sheet").classList.add("on");$("#scrim").classList.add("on");sheetOnClose=onClose;
   return $("#sheetBody");
 }
-function closeSheet(){if(!$("#sheet").classList.contains("on"))return false;document.body.classList.remove("sheet-open");$("#sheet").classList.remove("on");$("#scrim").classList.remove("on");document.activeElement&&document.activeElement.blur&&document.activeElement.blur();const f=sheetOnClose;sheetOnClose=null;if(f)f();return true;}
+function closeSheet(force){if(!$("#sheet").classList.contains("on"))return false;if(sheetLocked&&!force)return true;sheetLocked=false;document.body.classList.remove("sheet-open");$("#sheet").classList.remove("on");$("#scrim").classList.remove("on");document.activeElement&&document.activeElement.blur&&document.activeElement.blur();const f=sheetOnClose;sheetOnClose=null;if(f)f();return true;}
 $("#scrim").onclick=closeSheet;
 // swipe the sheet down to close
 (()=>{let y0=null;const sh=$("#sheet");
@@ -952,7 +1025,7 @@ $("#scrim").onclick=closeSheet;
   sh.addEventListener("touchmove",e=>{if(y0==null)return;const dy=e.touches[0].clientY-y0;if(dy>0){sh.style.transition="none";sh.style.transform=`translateY(${dy}px)`;}},{passive:true});
   sh.addEventListener("touchend",e=>{if(y0==null)return;const dy=e.changedTouches[0].clientY-y0;sh.style.transition="";sh.style.transform="";if(dy>110)closeSheet();y0=null;});
 })();
-window.handleBack=function(){if(closeSheet())return true;if(currentView!=="home"){go("home");return true;}return false;};
+window.handleBack=function(){if(sheetLocked)return true;if(closeSheet())return true;if(currentView!=="home"){go("home");return true;}return false;};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet();});
 
 /* =====================================================================
@@ -2406,7 +2479,7 @@ function beginGithubDeviceFlow(){
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;copyText(code);if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;if(native("saveToken"))window.BudgetNative.saveToken(token);updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;updateSyncDot();renderMore();toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){recordDelivered();updateBell();if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -2427,6 +2500,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
+checkUpdate(true).then(()=>setTimeout(maybePromptUpdate,1800));
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing

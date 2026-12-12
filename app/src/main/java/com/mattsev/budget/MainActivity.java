@@ -68,6 +68,8 @@ public class MainActivity extends Activity {
     private volatile boolean expectReturn = false;  // we opened another screen ourselves (file picker, browser, share…)
     private volatile String pendingSpend = null;
     private volatile String pendingOpen = null;
+    private java.io.File pendingInstall = null;
+    private volatile boolean downloading = false;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -192,6 +194,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         expectReturn = false;
+        if (pendingInstall != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            java.io.File f = pendingInstall; pendingInstall = null; installUpdate(f);
+        }
         if (webView == null) return;
         if (locked && needPrompt) { needPrompt = false; main.postDelayed(() -> authenticate(false), 150); }
         if (webView != null) webView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
@@ -226,6 +231,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        js("window.onPermsChanged && window.onPermsChanged()");
         if (code == 88 && Shops.hasFine(this) && Build.VERSION.SDK_INT >= 29 && !Shops.hasBackground(this)) {
             requestPermissions(new String[]{android.Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 89);
             return;
@@ -335,6 +341,26 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         return cred;
+    }
+
+    // ---------- app updates from GitHub Releases ----------
+    private void installUpdate(java.io.File f) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                pendingInstall = f;
+                js("window.onUpdateNeedsPermission && window.onUpdateNeedsPermission()");
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                return;
+            }
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(this, "com.mattsev.budget.files", f);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            BudgetApplication.record(this, "Starting the update install failed (app kept running)", t);
+            js("window.onUpdateError && window.onUpdateError(" + JSONObject.quote("Couldn't open the installer") + ")");
+        }
     }
 
     private void js(String code) { main.post(() -> { if (webView != null) webView.evaluateJavascript(code, null); }); }
@@ -629,7 +655,100 @@ public class MainActivity extends Activity {
             return "error";
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 7; }
+        @JavascriptInterface public String getAppVersion() {
+            try {
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                return new JSONObject().put("name", pi.versionName).put("code", code).toString();
+            } catch (Exception e) { return "{}"; }
+        }
+
+        @JavascriptInterface public void downloadUpdate(String url) {
+            if (downloading) return;
+            downloading = true;
+            new Thread(() -> {
+                try {
+                    java.io.File dir = new java.io.File(getCacheDir(), "updates");
+                    dir.mkdirs();
+                    java.io.File f = new java.io.File(dir, "Budget.apk");
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setInstanceFollowRedirects(true);
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(30000);
+                    int status = c.getResponseCode();
+                    if (status >= 300 && status < 400) {   // follow a cross-host redirect by hand
+                        String loc = c.getHeaderField("Location");
+                        c.disconnect();
+                        c = (HttpURLConnection) new URL(loc).openConnection();
+                        c.setConnectTimeout(20000);
+                        c.setReadTimeout(30000);
+                    }
+                    long total = c.getContentLengthLong();
+                    try (InputStream in = c.getInputStream(); OutputStream out = new java.io.FileOutputStream(f)) {
+                        byte[] buf = new byte[65536];
+                        int n; long got = 0; int last = -1;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n); got += n;
+                            if (total > 0) { int pct = (int) (got * 100 / total); if (pct != last) { last = pct; js("window.onUpdateProgress && window.onUpdateProgress(" + pct + ")"); } }
+                        }
+                    }
+                    c.disconnect();
+                    js("window.onUpdateReady && window.onUpdateReady()");
+                    main.post(() -> installUpdate(f));
+                } catch (Throwable t) {
+                    js("window.onUpdateError && window.onUpdateError(" + JSONObject.quote(t.getMessage() == null ? "Download failed" : t.getMessage()) + ")");
+                } finally {
+                    downloading = false;
+                }
+            }).start();
+        }
+
+        // ---------- permission checker ----------
+        @JavascriptInterface public String permissionsStatus() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("notif", Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED);
+                if (Build.VERSION.SDK_INT >= 24) {
+                    android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null && !nm.areNotificationsEnabled()) o.put("notif", false);
+                }
+                o.put("sms", checkSelfPermission(android.Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED);
+                o.put("loc", MainActivity.this.locationStatus());
+                o.put("install", Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls());
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                o.put("battery", pm == null || pm.isIgnoringBatteryOptimizations(getPackageName()));
+                return o.toString();
+            } catch (Exception e) { return "{}"; }
+        }
+
+        @JavascriptInterface public void openNotificationSettings() {
+            main.post(() -> {
+                try {
+                    Intent i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                    i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+                    startActivity(i);
+                } catch (Exception e) {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface public void openInstallSettings() {
+            main.post(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface public void openBatterySettings() {
+            main.post(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+                catch (Exception e) {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface public int bridgeVersion() { return 9; }
     }
 
     private void runDeviceFlow() {
