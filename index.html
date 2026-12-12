@@ -1063,7 +1063,7 @@ function goalContributions(goal){
   (Array.isArray(goal.keywords)?goal.keywords:[]).forEach(k=>{const c=String(k||"").trim().toLowerCase();if(c)kws.add(c);});
   const g=String(goal.name||"").trim().toLowerCase();
   if(g){kws.add(g);g.split(/[^a-z0-9]+/).forEach(w=>{if(w&&w.length>=3&&!stop.has(w))kws.add(w);});}
-  const kw=[...kws];const ids=Array.isArray(goal.expenseIds)?new Set(goal.expenseIds):null;const excl=new Set(goal.excludeIds||[]);
+  const kw=goal.exact?[]:[...kws];const ids=Array.isArray(goal.expenseIds)?new Set(goal.expenseIds):null;const excl=new Set(goal.excludeIds||[]);
   const out=[];
   sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(excl.has(e.id))return;const l=(e.label||"").toLowerCase();
     if((ids&&ids.has(e.id))||(kw.length&&kw.some(k=>l.includes(k))))out.push({p,e,date:p.date,amount:effAmt(e),done:!!e.done});}));
@@ -1193,85 +1193,56 @@ function getZilchBoostFee(price) {
   return price > 75 ? 3.75 : 2.75;
 }
 
-function getClearpayOrZilchClearDate(method, price) {
-  if (!price || price <= 0) return null;
-  if (method === "zilch" && price > 240) return null;
-  if (method === "clearpay" && price > 550) return null;
+/* Shared 4-payment planner (Clearpay, Zilch, Zilch Boost).
+   The 1st payment is on the purchase payday; every payment must be done within 6 weeks of it,
+   and a plan cleared within 1 month is preferred. Later payments go on the earliest payday with room. */
+function fourWayPlan(parts) {
   const today = getTodayISO();
-  const upcoming = [...state.paydays]
-    .filter(p => (p.date || "") >= today)
-    .sort((a, b) => a.date.localeCompare(b.date));
-
-  const isZilch = method === "zilch";
-  const baseParts = splitFourWays(price);
-  const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
-  const parts = baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
-
-  for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
-    const startPd = upcoming[startIdx];
-    const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
-    const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
-    const allocs = [];
-    let ok = true;
-
-    for (let i = 0; i < 4; i++) {
-      const need = parts[i];
-      const slot = remSpare.find(s => s.spare >= need - 0.001);
-      if (!slot) {
-        ok = false;
-        break;
+  const up = sortedPaydays().filter(p => (p.date || "") >= today);
+  for (let si = 0; si < up.length; si++) {
+    const st = up[si];
+    if (getPaydaySpare(st) < parts[0] - 0.001) continue;
+    for (const limit of [addMonthsISO(st.date, 1), addDaysISO(st.date, 42)]) {
+      const pool = up.filter((p, i) => i >= si && p.date <= limit).map(p => ({ payday: p, spare: getPaydaySpare(p) }));
+      const out = [];
+      let ok = true;
+      for (let i = 0; i < 4; i++) {
+        const slot = i === 0 ? pool[0] : pool.find(x => x.spare >= parts[i] - 0.001);
+        if (!slot || slot.spare < parts[i] - 0.001) { ok = false; break; }
+        slot.spare = Math.round((slot.spare - parts[i]) * 100) / 100;
+        out.push({ payday: slot.payday, amount: parts[i], spareAfter: slot.spare, i });
       }
-      slot.spare = Math.round((slot.spare - need) * 100) / 100;
-      allocs.push(slot.payday.date);
-    }
-
-    if (ok && allocs.length === 4) {
-      return allocs.slice().sort().pop();
+      if (ok) {
+        const end = out.map(o => o.payday.date).sort().pop();
+        return { allocs: out, start: st.date, end, span: daysBetweenISO(st.date, end), withinMonth: end <= addMonthsISO(st.date, 1) };
+      }
     }
   }
   return null;
 }
-
-function isSameDayFourWayOption(method, price) {
-  if (method !== "clearpay" && method !== "zilch") return false;
-  const clearDate = getClearpayOrZilchClearDate(method, price);
-  if (!clearDate) return false;
-  const today = getTodayISO();
-  const upcoming = [...state.paydays]
-    .filter(p => (p.date || "") >= today)
-    .sort((a, b) => a.date.localeCompare(b.date));
-
+function clearText(plan) {
+  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}`;
+}
+function fourParts(method, price) {
   const isZilch = method === "zilch";
   const baseParts = splitFourWays(price);
   const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
-  const parts = baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
+  return baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
+}
 
-  for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
-    const startPd = upcoming[startIdx];
-    const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
-    const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
-    const allocs = [];
-    let ok = true;
+function getClearpayOrZilchClearDate(method, price) {
+  if (!price || price <= 0) return null;
+  if (method === "zilch" && price > 240) return null;
+  if (method === "clearpay" && price > 550) return null;
+  const plan = fourWayPlan(fourParts(method, price));
+  return plan ? plan.end : null;
+}
 
-    for (let i = 0; i < 4; i++) {
-      const need = parts[i];
-      const slot = remSpare.find(s => s.spare >= need - 0.001);
-      if (!slot) {
-        ok = false;
-        break;
-      }
-      slot.spare = Math.round((slot.spare - need) * 100) / 100;
-      allocs.push(slot.payday.date);
-    }
-
-    if (ok && allocs.length === 4) {
-      const lastDate = allocs.slice().sort().pop();
-      if (lastDate === clearDate && allocs.every(d => d === clearDate)) {
-        return true;
-      }
-    }
-  }
-  return false;
+function isSameDayFourWayOption(method, price) {
+  if (method !== "clearpay" && method !== "zilch") return false;
+  if (!getClearpayOrZilchClearDate(method, price)) return false;
+  const plan = fourWayPlan(fourParts(method, price));
+  return !!plan && plan.span === 0;
 }
 
 function evaluatePlanMethod(method, itemName, price) {
@@ -1369,47 +1340,26 @@ function evaluatePlanMethod(method, itemName, price) {
     firstParts.push(`${fmtMoney(fee)} fee`);
     const partStrBoost = `1st ${fmtMoney(firstInstalment)} (${firstParts.join(" + ")}) + 3 × ${fmtMoney(laterInstalment)} · Fee: ${fmtMoney(fee)}`;
 
-    for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
-      const startPd = upcoming[startIdx];
-      const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
-      const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
-      const allocs = [];
-      let ok = true;
-
-      for (let i = 0; i < 4; i++) {
-        const need = parts[i];
-        const slot = remSpare.find(s => s.spare >= need - 0.001);
-        if (!slot) {
-          ok = false;
-          break;
-        }
-        slot.spare = Math.round((slot.spare - need) * 100) / 100;
-        const lbl = i === 0
-          ? `${cleanName} - Zilch Boost 1/4 (${firstParts.join(" + ")})`
-          : `${cleanName} - Zilch Boost ${i + 1}/4`;
-        allocs.push({
-          payday: slot.payday,
-          label: lbl,
-          amount: need,
-          spareAfter: slot.spare
-        });
-      }
-
-      if (ok) {
-        const firstDate = fmtShortDate(allocs[0].payday.date);
-        const lastDate = fmtShortDate(allocs[3].payday.date);
-        return {
-          method,
-          available: true,
-          blankInactive: false,
-          title: "Zilch Boost",
-          badge: "BOOST READY",
-          desc: `${fmtMoney(totalWithFee)} total (incl. ${fmtMoney(fee)} Zilch Boost fee) · ${partStrBoost} · clears by ${lastDate}`,
-          rightText: `From ${firstDate}`,
-          summaryText: `Zilch Boost (${fmtMoney(fee)} fee on 1st instalment; £240.00 max Zilch split; ${fmtMoney(totalWithFee)} total): ${partStrBoost}, starting ${firstDate}, clearing by ${lastDate}.`,
-          allocations: allocs
-        };
-      }
+    const plan = fourWayPlan(parts);
+    if (plan) {
+      const allocs = plan.allocs.map(o => ({
+        payday: o.payday,
+        label: o.i === 0 ? `${cleanName} - Zilch Boost 1/4 (${firstParts.join(" + ")})` : `${cleanName} - Zilch Boost ${o.i + 1}/4`,
+        amount: o.amount,
+        spareAfter: o.spareAfter
+      }));
+      const firstDate = fmtShortDate(plan.start), lastDate = fmtShortDate(plan.end);
+      return {
+        method,
+        available: true,
+        blankInactive: false,
+        title: "Zilch Boost",
+        badge: "BOOST READY",
+        desc: `${fmtMoney(totalWithFee)} total (incl. ${fmtMoney(fee)} Zilch Boost fee) · ${partStrBoost} · clears by ${lastDate}`,
+        rightText: `From ${fmtDayMonth(plan.start)}`,
+        summaryText: `Zilch Boost (${fmtMoney(fee)} fee; ${fmtMoney(totalWithFee)} total): ${partStrBoost}. Buy on ${firstDate}, ${clearText(plan)} — last payment ${lastDate}.`,
+        allocations: allocs
+      };
     }
 
     return {
@@ -1418,9 +1368,9 @@ function evaluatePlanMethod(method, itemName, price) {
       blankInactive: false,
       title: "Zilch Boost",
       badge: "UNAVAILABLE",
-      desc: `Zilch Boost fee ${fmtMoney(fee)} · Not enough spare cash across paydays within 1 month for ${partStrBoost}.`,
-      rightText: "Unavailable",
-      summaryText: `Zilch Boost (${fmtMoney(fee)} fee on 1st instalment): not enough spare cash within a 1-month window to cover ${partStrBoost}.`,
+      desc: `Zilch Boost fee ${fmtMoney(fee)} · can't be paid off within 6 weeks.`,
+      rightText: "Not advised",
+      summaryText: `Zilch Boost isn't advised: your spare cash can't cover ${partStrBoost} with everything paid off within 6 weeks of buying.`,
       allocations: []
     };
   }
@@ -1466,45 +1416,26 @@ function evaluatePlanMethod(method, itemName, price) {
     };
   }
 
-  for (let startIdx = 0; startIdx < upcoming.length; startIdx++) {
-    const startPd = upcoming[startIdx];
-    const windowPaydays = upcoming.filter((p, idx) => idx >= startIdx && daysBetweenISO(startPd.date, p.date) <= 31);
-    const remSpare = windowPaydays.map(p => ({ payday: p, spare: getPaydaySpare(p) }));
-    const allocs = [];
-    let ok = true;
-
-    for (let i = 0; i < 4; i++) {
-      const need = parts[i];
-      const slot = remSpare.find(s => s.spare >= need - 0.001);
-      if (!slot) {
-        ok = false;
-        break;
-      }
-      slot.spare = Math.round((slot.spare - need) * 100) / 100;
-      const feeSuffix = (isZilch && i === 0) ? ` (incl. ${fmtMoney(zilchFee)} fee)` : "";
-      allocs.push({
-        payday: slot.payday,
-        label: `${cleanName} - ${providerName} ${i + 1}/4${feeSuffix}`,
-        amount: need,
-        spareAfter: slot.spare
-      });
-    }
-
-    if (ok) {
-      const firstDate = fmtShortDate(allocs[0].payday.date);
-      const lastDate = fmtShortDate(allocs[3].payday.date);
-      const feeNote = isZilch ? ` (${fmtMoney(zilchFee)} upfront fee on 1/4 only · ${fmtMoney(totalWithFee)} total)` : "";
-      return {
-        method,
-        available: true,
-        title: labelTitle,
-        badge: "AVAILABLE",
-        desc: `${fmtMoney(totalWithFee)} · ${partStr} · clears by ${lastDate}`,
-        rightText: `From ${firstDate}`,
-        summaryText: `Split ${fmtMoney(price)} via ${providerName}${feeNote}: ${partStr}, starting ${firstDate}, clearing by ${lastDate}.`,
-        allocations: allocs
-      };
-    }
+  const plan = fourWayPlan(parts);
+  if (plan) {
+    const allocs = plan.allocs.map(o => ({
+      payday: o.payday,
+      label: `${cleanName} - ${providerName} ${o.i + 1}/4${(isZilch && o.i === 0) ? ` (incl. ${fmtMoney(zilchFee)} fee)` : ""}`,
+      amount: o.amount,
+      spareAfter: o.spareAfter
+    }));
+    const firstDate = fmtShortDate(plan.start), lastDate = fmtShortDate(plan.end);
+    const feeNote = isZilch ? ` (${fmtMoney(zilchFee)} fee on the 1st payment · ${fmtMoney(totalWithFee)} total)` : "";
+    return {
+      method,
+      available: true,
+      title: labelTitle,
+      badge: "AVAILABLE",
+      desc: `${fmtMoney(totalWithFee)} · ${partStr} · clears by ${lastDate}`,
+      rightText: `From ${fmtDayMonth(plan.start)}`,
+      summaryText: `Split ${fmtMoney(price)} via ${providerName}${feeNote}: ${partStr}. Buy on ${firstDate}, ${clearText(plan)} — last payment ${lastDate}.`,
+      allocations: allocs
+    };
   }
 
   return {
@@ -1512,9 +1443,9 @@ function evaluatePlanMethod(method, itemName, price) {
     available: false,
     title: labelTitle,
     badge: "UNAVAILABLE",
-    desc: `Not enough spare cash across paydays within 1 month for ${partStr}.`,
-    rightText: "Unavailable",
-    summaryText: `Not enough spare cash within a 1-month window to cover ${partStr} on ${providerName}.`,
+    desc: `Can't be paid off within 6 weeks: ${partStr}.`,
+    rightText: "Not advised",
+    summaryText: `${providerName} isn't advised: your spare cash can't cover ${partStr} with everything paid off within 6 weeks of buying.`,
     allocations: []
   };
 }
@@ -1529,18 +1460,43 @@ function renderPlanner(){
       <div id="planOpts" style="margin-top:14px"></div><div id="planResult"></div>
       <button class="btn gold wide" id="planAdd" style="margin-top:16px" disabled>Add to paydays</button></div>
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
-    $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><p class="note">The planner picks the earliest paydays that have enough spare for each payment.</p>`);
+    $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Paying it off</span><span style="text-align:right">splits are only suggested if they're paid off within 6 weeks of buying — within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
     $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=drawPlanner;
     $("#planAdd").onclick=()=>{const plan=currentActivePlan;if(!plan||!plan.available||!plan.allocations.length)return;
       const first=plan.allocations[0].payday;buzz(16);
-      commit(()=>{plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){t.expenses.push({id:uid("ex"),label:a.label,amount:a.amount,done:false});openPaydays.add(t.id);}});},`Added ${plan.allocations.length} payment${plan.allocations.length===1?"":"s"}`);
-      $("#planItemName").value="";$("#planItemPrice").value="";selectedMonth=ymOf(first);go("paydays");scrollToPayday(first.id);};
+      const saving=plan.method==="save";const ids=[];
+      commit(()=>{plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){const e={id:uid("ex"),label:a.label,amount:a.amount,done:false};if(saving)e.cat="save";ids.push(e.id);t.expenses.push(e);openPaydays.add(t.id);}});
+        if(saving)state.goals.push({id:uid("g"),name:plan.name,target:r2(plan.allocations.reduce((x,a)=>x+a.amount,0)),keywords:[],expenseIds:ids,exact:true,custom:true,deadline:plan.readyBy});},
+        saving?`Saving for ${plan.name} — ready by ${fmtDayMonth(plan.readyBy)}`:`Added ${plan.allocations.length} payment${plan.allocations.length===1?"":"s"}`,true,
+        saving?`Started saving for ${plan.name} (${fmtMoney(plan.allocations.reduce((x,a)=>x+a.amount,0))}, ready ${fmtDayMonth(plan.readyBy)})`:undefined);
+      $("#planItemName").value="";$("#planItemPrice").value="";delete $("#planOpts").dataset.manual;
+      if(saving)go("goals");else{selectedMonth=ymOf(first);go("paydays");scrollToPayday(first.id);}};
   }
   drawPlanner();
+}
+/* Save for it: put each upcoming payday's spare aside until the price is covered. */
+function evaluateSavePlan(itemName,price){
+  const name=itemName.trim()||"Big purchase";const t=getTodayISO();
+  const base={method:"save",title:"Save for it",badge:"",blankInactive:false,allocations:[]};
+  if(!price||price<=0)return {...base,available:false,rightText:"—",desc:"",summaryText:""};
+  let left=r2(price);const allocs=[];
+  for(const p of sortedPaydays().filter(x=>x.date>=t)){
+    const spare=Math.floor(getPaydaySpare(p));if(spare<5)continue;   // whole pounds, skip paydays with under £5 spare
+    const put=Math.min(spare,Math.ceil(left));const amt=left<=put?left:put;
+    allocs.push({payday:p,label:`Save for ${name}`,amount:r2(amt),spareAfter:r2(getPaydaySpare(p)-amt)});
+    left=r2(left-amt);if(left<=0)break;
+  }
+  if(left>0){const got=r2(price-left);
+    return {...base,available:false,rightText:"Not yet",desc:"",summaryText:`Even saving every spare pound, you'd have ${fmtMoney(got)} of ${fmtMoney(price)} by ${allocs.length?fmtShortDate(allocs[allocs.length-1].payday.date):"the last payday planned"}. Add more paydays or lower the price.`};}
+  const by=allocs[allocs.length-1].payday.date;
+  return {...base,available:true,readyBy:by,name,rightText:`By ${fmtDayMonth(by)}`,desc:"",
+    summaryText:`Put aside ${fmtMoney(price)} over ${allocs.length} payday${allocs.length===1?"":"s"} and you can buy it on ${fmtShortDate(by)} — no fees. A “${name}” goal is created to track it.`,allocations:allocs};
 }
 function drawPlanner(){
   const name=$("#planItemName").value||"";const price=parseFloat($("#planItemPrice").value)||0;
   const methods=["outright","clearpay","zilch","zilch_boost"];const evals=methods.map(m=>evaluatePlanMethod(m,name,price));
+  if(price>0&&(price>550||!evals[0].available)){methods.push("save");evals.push(evaluateSavePlan(name,price));}
+  if(!methods.includes(selectedPlanMethod))selectedPlanMethod="outright";
   if(price>0){const cur=evals[methods.indexOf(selectedPlanMethod)];if(!cur.available){const firstOk=evals.find(e=>e.available);if(firstOk&&!cur.blankInactive&&!$("#planOpts").dataset.manual)selectedPlanMethod=firstOk.method;}}
   $("#planOpts").classList.toggle("hidden",!price);
   $("#planOpts").innerHTML=evals.map(r=>{const st=price>0?(r.available?"pos":"neg"):"";
@@ -1552,7 +1508,7 @@ function drawPlanner(){
   let sched="";
   if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
   res.innerHTML=`<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
-  $("#planAdd").disabled=!act.available;$("#planAdd").textContent=act.available?`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`:"Add to paydays";
+  $("#planAdd").disabled=!act.available;$("#planAdd").textContent=!act.available?"Add to paydays":act.method==="save"?`Save for it — ready by ${fmtDayMonth(act.readyBy)}`:`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`;
 }
 
 /* ---------- MORE ---------- */
