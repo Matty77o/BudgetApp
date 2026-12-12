@@ -2019,7 +2019,7 @@ function loanOptions(amt,mode){
   return {fast,plans,mode,plan,end,over:!!(end&&end>addMonthsISO(getTodayISO(),3)),moves:mode==="fast"&&fast?fast.moves:[]};
 }
 const LOAN_MODES=[["fast","Fastest"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];
-function getQuote(){try{const q=JSON.parse(localStorage.getItem("budget_loan_quote")||"null");return q&&Date.now()-q.at<30*864e5?q:null;}catch(e){return null;}}
+function getQuote(){try{const q=JSON.parse(localStorage.getItem("budget_loan_quote")||"null");return q&&Date.now()-q.at<6*36e5?q:(q&&setQuote(null),null);}catch(e){return null;}}
 function setQuote(q){try{if(q)localStorage.setItem("budget_loan_quote",JSON.stringify(q));else localStorage.removeItem("budget_loan_quote");}catch(e){}}
 function loanQuote(){
   const q0=getQuote();
@@ -2051,7 +2051,7 @@ function loanQuote(){
     toast(`Quote saved — back by ${fmtDayMonth(o.end)}. Use Emergency if you borrow it`);drawQuoteChip();};
 }
 function drawQuoteChip(){const el=$("#quoteChip");if(!el)return;const q=getQuote();
-  el.innerHTML=q?`<button class="panel" id="qChipBtn" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px"><span><strong>Borrowing quote: ${fmtMoney(q.amount)}${q.name?" from "+esc(q.name):""}</strong><br><span class="faint" style="font-size:13px">Back by ${fmtDayMonth(q.end)} · tap to check or change</span></span><span class="link" style="padding:0" id="qChipX">Clear</span></button>`
+  el.innerHTML=q?`<button class="panel" id="qChipBtn" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px"><span><strong>Borrowing quote: ${fmtMoney(q.amount)}${q.name?" from "+esc(q.name):""}</strong><br><span class="faint" style="font-size:13px">Back by ${fmtDayMonth(q.end)} · clears ${new Date(q.at+6*36e5).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} · tap to change</span></span><span class="link" style="padding:0" id="qChipX">Clear</span></button>`
     :`<button class="link" id="qChipBtn" style="margin-top:6px">Thinking of borrowing? Get a pay-back date</button>`;
   $("#qChipBtn").onclick=ev=>{if(ev.target.id==="qChipX"){setQuote(null);drawQuoteChip();toast("Quote cleared");return;}loanQuote();};}
 
