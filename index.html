@@ -332,6 +332,18 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .minus-warn{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;margin-top:14px;padding:12px 14px;border-radius:20px;background:var(--bad-soft);color:var(--text);font-size:13.5px;line-height:1.4}
 .minus-warn svg{width:22px;height:22px;fill:var(--bad);flex:0 0 22px;margin-top:1px}
 .minus-warn strong{color:var(--bad)}
+/* ---------- emergency + letter ---------- */
+.emerg{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin-top:6px;padding:8px 14px 8px 11px;border-radius:999px;background:var(--bad-soft);color:var(--bad);font-weight:800;font-size:13.5px}
+.emerg svg{width:18px;height:18px;fill:currentColor}
+.letter{margin-top:14px;border-radius:18px;overflow:hidden;background:#fff;color:#1B1F3B;box-shadow:var(--shadow)}
+.letter-h{background:#1B1F3B;color:#fff;padding:18px 18px 16px;font-family:var(--display);font-weight:800;font-size:22px;display:flex;justify-content:space-between;align-items:baseline;border-bottom:4px solid #FFB547}
+.letter-h small{font-family:var(--body);font-weight:500;font-size:12px;color:#C9C5EE}
+.letter-b{padding:16px 18px 18px;font-size:13.5px;line-height:1.55}
+.letter-b p{margin-bottom:10px}
+.letter-b table{width:100%;border-collapse:collapse;margin:6px 0 12px;font-size:13px}
+.letter-b td{padding:7px 6px;border-bottom:1px solid #ECEAF7}
+.letter-b tr.tot td{font-weight:800;border-top:2px solid #1B1F3B;border-bottom:0}
+.letter-b .big{background:#FFF4DF;color:#7A4A00;padding:10px 12px;border-radius:10px}
 /* ---------- money cards ---------- */
 .mcard{display:block;width:100%;text-align:left;background:var(--surface);border-radius:28px;padding:16px 16px 14px;margin-top:10px;transition:transform .35s var(--spring)}
 .mcard:active{transform:scale(.98)}
@@ -490,14 +502,14 @@ function loadState(){
   }catch(e){}
   return fillState({});
 }
-function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[]};}
+function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[]};}
 let state = loadState();
 normaliseState();
 let settings = Object.assign({colours:"phone",theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false,shopAlerts:false,bankCheck:true,bankHour:18},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
 function saveSettings(){lsSet(SETTINGS_KEY,JSON.stringify(settings));}
 
 function normaliseState(){
-  ["recurring","activity","shops","bank","bnplLimits"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});if(state.balance===undefined)state.balance=null;
+  ["recurring","activity","shops","bank","bnplLimits","loans"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});if(state.balance===undefined)state.balance=null;
   state.paydays.forEach(p=>{
     if(!Array.isArray(p.expenses))p.expenses=[];
     if(p.date)p.month=p.date.slice(0,7);
@@ -881,7 +893,7 @@ function toggleBill(pdId,exId,btn){
   const p=state.paydays.find(x=>x.id===pdId);const e=p&&p.expenses.find(x=>x.id===exId);if(!e)return;
   buzz(e.done?6:14);if(btn){btn.classList.toggle("on");}
   const wasDone=e.done;const inBills=$("#sheet").classList.contains("on")&&$("#dueRows");
-  setTimeout(()=>{commit(()=>{e.done=!wasDone;if(e.done)e.paidAt=Date.now();else{delete e.paidAt;delete e.actual;}},wasDone?null:`${e.label} marked paid`,true,`${wasDone?"Unticked":"Ticked"} ${e.label}`);if(inBills&&btn){const sw=btn.closest(".swp");if(sw&&!wasDone){sw.style.transition="opacity .25s";sw.style.opacity=".35";}}},btn?140:0);
+  setTimeout(()=>{commit(()=>{e.done=!wasDone;if(e.done){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}},wasDone?null:`${e.label} marked paid`,true,`${wasDone?"Unticked":"Ticked"} ${e.label}`);if(inBills&&btn){const sw=btn.closest(".swp");if(sw&&!wasDone){sw.style.transition="opacity .25s";sw.style.opacity=".35";}}},btn?140:0);
 }
 
 /* ---------- HOME ---------- */
@@ -1051,7 +1063,7 @@ function paydayMenu(id){
     <button class="menu-item" data-m="repeat"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Repeat this payday</button>
     <button class="menu-item" data-m="copy"><svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>Copy bills from another payday</button>
     <button class="menu-item bad" data-m="del"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>Delete payday</button></div>`);
-  const ma=b.querySelector('[data-m="all"]');if(ma)ma.onclick=()=>{const anyUnpaid=p.expenses.some(e=>!e.done);closeSheet();buzz(16);commit(()=>p.expenses.forEach(e=>{if(e.done!==anyUnpaid){e.done=anyUnpaid;if(anyUnpaid)e.paidAt=Date.now();else{delete e.paidAt;delete e.actual;}}}),anyUnpaid?`All ${p.name} bills marked paid`:`${p.name} bills marked unpaid`);};
+  const ma=b.querySelector('[data-m="all"]');if(ma)ma.onclick=()=>{const anyUnpaid=p.expenses.some(e=>!e.done);closeSheet();buzz(16);commit(()=>p.expenses.forEach(e=>{if(e.done!==anyUnpaid){e.done=anyUnpaid;if(anyUnpaid){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}}}),anyUnpaid?`All ${p.name} bills marked paid`:`${p.name} bills marked unpaid`);};
   b.querySelector('[data-m="edit"]').onclick=()=>paydayForm(id);
   b.querySelector('[data-m="repeat"]').onclick=()=>repeatForm(id);
   b.querySelector('[data-m="copy"]').onclick=()=>copyBillsForm(id);
@@ -1116,7 +1128,7 @@ function billForm(pdId,exId,preset){
       let ex=e;
       if(isNew){ex={id:uid("ex"),label,amount,done};target.expenses.push(ex);}
       else{if(target.id!==p.id){p.expenses=p.expenses.filter(x=>x.id!==e.id);target.expenses.push(e);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}}}
-      if(ex.done!==done){if(done)ex.paidAt=Date.now();else delete ex.paidAt;}
+      if(ex.done!==done){if(done){ex.paidAt=Date.now();ex.done=true;loanPaidText(ex);}else delete ex.paidAt;}
       ex.label=label;ex.amount=amount;ex.done=done;
       if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
@@ -1647,7 +1659,7 @@ function renderPlanner(){
   const el=$("#v-plan");
   if(!el.dataset.built){
     el.dataset.built="1";
-    el.innerHTML=`<div class="lead"><h1>Can we afford it?</h1><p class="lead-sub">Finds when your spare money covers it — outright or split.</p></div>
+    el.innerHTML=`<div class="lead" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><h1>Can we afford it?</h1><p class="lead-sub">Finds when your spare money covers it — outright or split.</p></div><button class="emerg" id="emBtn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>Emergency</button></div><div id="loanList"></div>
     <div class="panel block" style="margin-top:18px">
       <div class="field" style="margin-top:0"><label for="planItemName">What do you want?</label><input class="inp" id="planItemName" placeholder="e.g. Sofa, TV, Desk" autocomplete="off"></div>
       <div class="field"><label for="planItemPrice">Price</label><div class="money-inp"><span>£</span><input class="inp num" id="planItemPrice" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div></div>
@@ -1655,6 +1667,7 @@ function renderPlanner(){
       <button class="btn gold wide" id="planAdd" style="margin-top:16px" disabled>Add to paydays</button></div>
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
     $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
+    $("#emBtn").onclick=emergencyStart;
     $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=drawPlanner;
     $("#planAdd").onclick=()=>{const plan=currentActivePlan;if(!plan||!plan.available||!plan.allocations.length)return;
       const first=plan.allocations[0].payday;buzz(16);
@@ -1686,7 +1699,8 @@ function evaluateSavePlan(itemName,price){
   return {...base,available:true,readyBy:by,name,rightText:`By ${fmtDayMonth(by)}`,desc:"",
     summaryText:`Put aside ${fmtMoney(price)} over ${allocs.length} payday${allocs.length===1?"":"s"} and you can buy it on ${fmtShortDate(by)} — no fees. A “${name}” goal is created to track it.`,allocations:allocs};
 }
-function drawPlanner(){
+function drawLoans(){const l=$("#loanList");if(!l)return;l.innerHTML=loansSection();l.querySelectorAll("[data-loan]").forEach(x=>x.onclick=()=>loanLetter(x.dataset.loan));}
+function drawPlanner(){drawLoans();
   const name=$("#planItemName").value||"";const price=parseFloat($("#planItemPrice").value)||0;
   const methods=["outright","clearpay","zilch","zilch_boost"];const evals=methods.map(m=>evaluatePlanMethod(m,name,price));
   if(price>0&&(price>550||!evals[0].available)){methods.push("save");evals.push(evaluateSavePlan(name,price));}
@@ -1703,6 +1717,163 @@ function drawPlanner(){
   if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
   res.innerHTML=`<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
   $("#planAdd").disabled=!act.available;$("#planAdd").textContent=!act.available?"Add to paydays":act.method==="save"?`Save for it — ready by ${fmtDayMonth(act.readyBy)}`:`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`;
+}
+
+/* =====================================================================
+   Emergency: money we borrowed from someone
+   ===================================================================== */
+const EMERGENCY_HASH="6ea3a8b100cf21b9fa330bbb4506826f497207d6c48e4a713a0f35124ccdcca4";   // SHA-256 of the code, so it isn't readable in the public source
+async function sha256Hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
+function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);}
+function loanBills(loan){const out=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(e.loanId===loan.id)out.push({p,e});}));return out.sort((a,b)=>(a.e.loanN||0)-(b.e.loanN||0));}
+
+function emergencyStart(){
+  const b=openSheet(`<h3>Emergency</h3><p class="sub">Please enter the emergency code.</p>
+    <div class="field"><input class="inp num" id="emCode" type="password" inputmode="numeric" autocomplete="off" placeholder="Emergency code" style="letter-spacing:.3em;text-align:center;font-size:20px"></div>
+    <p class="note hidden" id="emErr" style="color:var(--bad);font-weight:600">That code isn't right.</p>
+    <div class="sheet-foot"><button class="btn ghost" id="emCancel">Cancel</button><button class="btn danger" id="emGo" style="background:var(--bad);color:#fff">Continue</button></div>`);
+  setTimeout(()=>b.querySelector("#emCode").focus(),280);b.querySelector("#emCancel").onclick=closeSheet;
+  const go=async()=>{const ok=(await sha256Hex(b.querySelector("#emCode").value.trim()))===EMERGENCY_HASH;
+    if(!ok){b.querySelector("#emErr").classList.remove("hidden");buzz(40);return;}buzz(20);borrowForm();};
+  b.querySelector("#emGo").onclick=go;b.querySelector("#emCode").onkeydown=e=>{if(e.key==="Enter")go();};
+}
+
+function borrowForm(){
+  const b=openSheet(`<h3 style="color:var(--bad)">HOW MUCH DID YOU BORROW 😡</h3>
+    <div class="field"><label for="lnAmt">Amount borrowed</label><div class="money-inp"><span>£</span><input class="inp num" id="lnAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div></div>
+    <div class="field"><label for="lnName">Who from?</label><input class="inp" id="lnName" autocomplete="off" placeholder="Their name"></div>
+    <div class="field"><label for="lnPhone">Their phone number</label><input class="inp" id="lnPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="07…"></div>
+    <div class="field"><label>Pay it back</label><div class="seg" id="lnMode"></div></div>
+    <div id="lnPlan"></div>
+    <div class="sheet-foot"><button class="btn ghost" id="lnCancel">Cancel</button><button class="btn gold" id="lnSave" disabled>Add repayments</button></div>`,{tall:true});
+  setTimeout(()=>b.querySelector("#lnAmt").focus(),280);b.querySelector("#lnCancel").onclick=closeSheet;
+  const MODES=[["asap","ASAP"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];let mode=null,plan=null;
+  const draw=()=>{
+    const amt=r2(parseFloat(b.querySelector("#lnAmt").value)||0);
+    const plans=Object.fromEntries(MODES.map(([m])=>[m,amt>0?loanPlan(amt,m):null]));
+    if(mode===null||!plans[mode])mode=[1,2,3,6,"asap"].find(m=>plans[m])||1;   // shortest even plan that fits; ASAP if nothing else does
+    b.querySelector("#lnMode").innerHTML=MODES.map(([m,l])=>`<button type="button" data-m="${m}" class="${String(m)===String(mode)?"on":""}" ${amt>0&&!plans[m]?'style="opacity:.4"':""}>${l}</button>`).join("");
+    b.querySelectorAll("#lnMode button").forEach(x=>x.onclick=()=>{const m=x.dataset.m==="asap"?"asap":+x.dataset.m;if(!plans[m]){toast("Not enough spare for that — try a longer time");return;}mode=m;draw();});
+    plan=plans[mode];
+    b.querySelector("#lnPlan").innerHTML=!amt?"":plan?`<div class="verdict ok">Paid back in ${plan.length} payment${plan.length===1?"":"s"} — all done by <strong>${fmtShortDate(plan[plan.length-1].p.date)}</strong>.
+      <div class="rows sched" style="background:var(--surface)">${plan.map((x,i)=>`<div class="row"><div class="row-main"><div class="row-t">${ordinal(i+1)} payment</div><div class="row-s">${fmtShortDate(x.p.date)} · ${esc(x.p.name)}</div></div><div class="row-amt num">${fmtMoney(x.amount)}</div></div>`).join("")}</div></div>`
+      :`<div class="verdict bad">There isn't enough spare across your upcoming paydays to pay back ${fmtMoney(amt)}. Add more paydays, or move some bills.</div>`;
+    b.querySelector("#lnSave").disabled=!plan;
+  };
+  b.querySelector("#lnAmt").oninput=draw;draw();
+  b.querySelector("#lnSave").onclick=()=>{
+    const amt=r2(parseFloat(b.querySelector("#lnAmt").value)||0),name=b.querySelector("#lnName").value.trim(),phone=b.querySelector("#lnPhone").value.replace(/[^\d+]/g,"");
+    if(!(amt>0)){toast("Enter how much you borrowed");return;}if(!name){toast("Who was it from?");return;}if(phone.length<10){toast("Enter their phone number");return;}
+    if(!plan)return;const loan={id:uid("ln"),name,phone,amount:amt,borrowedOn:getTodayISO(),by:settings.who||""};
+    closeSheet();
+    commit(()=>{state.loans.push(loan);plan.forEach((x,i)=>{const t=state.paydays.find(p=>p.id===x.p.id);t.expenses.push({id:uid("ex"),label:`Pay back ${name} (${i+1}/${plan.length})`,amount:x.amount,done:false,cat:"credit",loanId:loan.id,loanN:i+1,loanOf:plan.length});});},
+      `Added ${plan.length} repayment${plan.length===1?"":"s"} to ${name}`,true,`Borrowed ${fmtMoney(amt)} from ${name} — paying back by ${fmtDayMonth(plan[plan.length-1].p.date)}`);
+    if(native("askSms"))window.BudgetNative.askSms();
+    setTimeout(()=>loanLetter(loan.id),350);
+  };
+}
+
+/* fast = every spare pound from each payday; N months = even payments, one a month, on the earliest payday with room */
+function loanPlan(amount,mode){
+  const t=getTodayISO();const ups=sortedPaydays().filter(p=>p.date>=t);if(!ups.length)return null;
+  if(mode==="asap"){let left=amount;const out=[];
+    for(const p of ups){const sp=Math.floor(getPaydaySpare(p));if(sp<5)continue;const put=Math.min(sp,Math.ceil(left));const a=left<=put?left:put;out.push({p,amount:r2(a)});left=r2(left-a);if(left<=0)return out;}
+    return null;}
+  const n=mode,base=Math.floor(amount/n*100)/100,last=r2(amount-base*(n-1));const out=[];
+  const firstYm=ymOf(ups[0]);
+  for(let i=0;i<n;i++){const ym=addMonthsISO(firstYm+"-01",i).slice(0,7);const amt=i===n-1?last:base;
+    const pick=ups.find(p=>ymOf(p)===ym&&getPaydaySpare(p)>=amt-0.001);if(!pick)return null;out.push({p:pick,amount:amt});}
+  return out;
+}
+
+/* ---------- repayment letter (PDF) ---------- */
+function loanLetterData(loan){
+  const bills=loanBills(loan);const total=r2(bills.reduce((a,x)=>a+(Number(x.e.amount)||0),0));
+  const paid=r2(bills.filter(x=>x.e.done).reduce((a,x)=>a+(Number(x.e.amount)||0),0));
+  return {bills,total,paid,last:bills.length?bills[bills.length-1].p.date:null};
+}
+function loanLetter(id){
+  const loan=state.loans.find(l=>l.id===id);if(!loan)return;const d=loanLetterData(loan);
+  const b=openSheet(`<h3>Repayment letter</h3><p class="sub">This is what ${esc(loan.name)} will get.</p>
+    <div class="letter">
+      <div class="letter-h"><span>Repayment plan</span><small>${fmtShortDate(getTodayISO())}</small></div>
+      <div class="letter-b">
+        <p><strong>Dear ${esc(loan.name)},</strong></p>
+        <p>Thank you so much for lending us ${fmtMoney(loan.amount)}. We're really sorry we had to ask, and we want to make sure you get every penny back as quickly as we can.</p>
+        <p>Here's exactly when the money will reach you:</p>
+        <table>${d.bills.map((x,i)=>`<tr><td>${ordinal(i+1)} payment</td><td>${fmtShortDate(x.p.date)}</td><td class="num">${fmtMoney(x.e.amount)}</td><td>${x.e.done?"✓ paid":""}</td></tr>`).join("")}
+          <tr class="tot"><td>Total</td><td></td><td class="num">${fmtMoney(d.total)}</td><td></td></tr></table>
+        <p class="big">You'll have all your money back by <strong>${d.last?fmtShortDate(d.last):"—"}</strong>.</p>
+        <p>We'll send you a text each time a payment goes out. Thank you again for helping us — it means a lot.</p>
+        <p>With thanks,<br><strong>Matt &amp; Sev</strong></p>
+      </div></div>
+    <div class="sheet-foot"><button class="btn ghost" id="ltSave">Save PDF</button><button class="btn gold" id="ltSend">Send to ${esc(loan.name)}</button></div>`,{tall:true});
+  const pdf=()=>buildLoanPdf(loan,d);
+  b.querySelector("#ltSave").onclick=()=>{const bytes=pdf();downloadBytes(`Repayment plan - ${loan.name}.pdf`,"application/pdf",bytes);};
+  b.querySelector("#ltSend").onclick=()=>{
+    const bytes=pdf();const msg=`Hi ${loan.name}, here's our plan for paying you back the ${fmtMoney(loan.amount)} — all back by ${d.last?fmtShortDate(d.last):"soon"}. Thank you so much. ${settings.who||"Matt & Sev"}`;
+    if(native("sharePdf")){window.BudgetNative.sharePdf(loan.phone,bytesToB64(bytes),`Repayment plan - ${loan.name}.pdf`,msg);toast("Opening Messages — tap Send");}
+    else{downloadBytes(`Repayment plan - ${loan.name}.pdf`,"application/pdf",bytes);toast("PDF saved — attach it in a text to "+loan.name);}
+    commit(()=>{loan.letterSentAt=Date.now();},null,true,`Sent the repayment plan to ${loan.name}`);
+  };
+}
+function bytesToB64(u8){let s="";for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s);}
+function downloadBytes(name,mime,u8){
+  if(native("saveFileBase64")){const r=window.BudgetNative.saveFileBase64(name,mime,bytesToB64(u8));toast(r==="shared"?"Choose where to send it":`Saved to Downloads: ${name}`);return;}
+  const url=URL.createObjectURL(new Blob([u8],{type:mime}));const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);toast(`Downloaded ${name}`);
+}
+
+/* Small PDF writer: one A4 page, Helvetica, WinAnsi (so £ works). */
+function buildLoanPdf(loan,d){
+  const W=595,H=842,M=56;const ops=[];
+  const enc=t=>String(t).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/—/g,"-").replace(/✓/g,"").replace(/[^\x20-\x7E£]/g,"").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)").replace(/£/g,"\\243");
+  const rgb=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255).toFixed(3)).join(" ");
+  const text=(x,y,t,size=11,bold=false,col="#1B1F3B")=>ops.push(`BT ${rgb(col)} rg /${bold?"F2":"F1"} ${size} Tf ${x} ${y} Td (${enc(t)}) Tj ET`);
+  const rect=(x,y,w,h,col)=>ops.push(`${rgb(col)} rg ${x} ${y} ${w} ${h} re f`);
+  const wrap=(t,size,maxW)=>{const words=String(t).split(" ");const lines=[];let cur="";const cw=size*0.5;words.forEach(w=>{const n=cur?cur+" "+w:w;if(n.length*cw>maxW&&cur){lines.push(cur);cur=w;}else cur=n;});if(cur)lines.push(cur);return lines;};
+  let y=H-M;
+  rect(0,H-130,W,130,"#1B1F3B");rect(M,H-118,44,6,"#FFB547");
+  text(M,H-78,"Repayment plan",26,true,"#FFFFFF");text(M,H-102,`For ${loan.name}  -  ${fmtShortDate(getTodayISO())}`,12,false,"#C9C5EE");
+  y=H-170;
+  const para=(t,size=11.5,bold=false,gap=8)=>{wrap(t,size,W-2*M).forEach(l=>{text(M,y,l,size,bold);y-=size*1.45;});y-=gap;};
+  para(`Dear ${loan.name},`,13,true,6);
+  para(`Thank you so much for lending us ${fmtMoney(loan.amount)}. We're really sorry we had to ask, and we want to make sure you get every penny back as quickly as we can.`);
+  para("Here's exactly when the money will reach you:",11.5,false,6);
+  // table
+  const cols=[M,M+150,M+330];rect(M,y-6,W-2*M,24,"#ECEAF7");text(cols[0]+10,y+2,"Payment",10.5,true);text(cols[1],y+2,"Date",10.5,true);text(cols[2],y+2,"Amount",10.5,true);y-=26;
+  d.bills.forEach((x,i)=>{if(i%2)rect(M,y-6,W-2*M,22,"#F7F6FC");text(cols[0]+10,y,`${ordinal(i+1)} payment`,11);text(cols[1],y,fmtShortDate(x.p.date),11);text(cols[2],y,fmtMoney(x.e.amount)+(x.e.done?"   (paid)":""),11);y-=22;});
+  rect(M,y+8,W-2*M,1.2,"#1B1F3B");text(cols[0]+10,y-8,"Total",11.5,true);text(cols[2],y-8,fmtMoney(d.total),11.5,true);y-=40;
+  rect(M,y-14,W-2*M,40,"#FFF4DF");text(M+14,y,`You'll have all your money back by ${d.last?fmtShortDate(d.last):"-"}.`,13,true,"#7A4A00");y-=48;
+  para("We'll send you a text each time a payment goes out. Thank you again for helping us - it really means a lot.");
+  y-=6;text(M,y,"With thanks,",11.5);y-=18;text(M,y,"Matt & Sev",13,true);
+  text(M,40,"Made with our Budget app",8.5,false,"#8A88A8");
+  const stream=ops.join("\n");
+  const objs=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`];
+  let pdf="%PDF-1.4\n";const offs=[];objs.forEach((o,i)=>{offs.push(pdf.length);pdf+=`${i+1} 0 obj\n${o}\nendobj\n`;});
+  const xref=pdf.length;pdf+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")+`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const u8=new Uint8Array(pdf.length);for(let i=0;i<pdf.length;i++)u8[i]=pdf.charCodeAt(i)&255;return u8;
+}
+
+/* ---------- text them when a repayment is ticked off ---------- */
+function loanPaidText(e){
+  if(!e||!e.loanId||e.textedAt)return;const loan=state.loans.find(l=>l.id===e.loanId);if(!loan)return;
+  const bills=loanBills(loan);const next=bills.find(x=>!x.e.done&&x.e.id!==e.id);
+  const who=settings.who||"Matt & Sev";
+  const msg=`💰 BORROWED MONEY 💰\nHello ${loan.name},\nWe are sorry we borrowed money, we did the ${ordinal(e.loanN||1)} payment of ${fmtMoney(e.amount)}, it should be in your bank account now. `+
+    (next?`The next payment will be ${fmtShortDate(next.p.date)}, hope this is okay.`:`That was the last payment, so you've now been paid back in full. Thank you so much.`)+`\nThank you,\n${who}`;
+  e.textedAt=Date.now();
+  let r="";try{if(native("sendSms"))r=window.BudgetNative.sendSms(loan.phone,msg);}catch(err){r="error";}
+  if(r==="sent")toast(`Texted ${loan.name} about the ${ordinal(e.loanN||1)} payment`);
+  else{toast(r==="no-permission"?"Allow Budget to send texts to text "+loan.name:"Couldn't text "+loan.name+" automatically — opening Messages");if(native("composeSms"))window.BudgetNative.composeSms(loan.phone,msg);if(r==="no-permission"&&native("askSms"))window.BudgetNative.askSms();}
+}
+function loansSection(){
+  const live=state.loans.map(l=>({l,d:loanLetterData(l)})).filter(x=>x.d.bills.some(b=>!b.e.done));
+  if(!live.length)return "";
+  return `<div class="block"><div class="block-h"><h2>Money we owe</h2></div><div class="rows">${live.map(({l,d})=>{const nx=d.bills.find(b=>!b.e.done);
+    return `<button class="row" data-loan="${esc(l.id)}" style="width:100%"><span class="row-main"><span class="row-t" style="display:block">${esc(l.name)}</span><span class="row-s" style="display:block">${fmtMoney(r2(d.total-d.paid))} left · next ${nx?fmtDayMonth(nx.p.date):"—"} · all back by ${fmtDayMonth(d.last)}</span></span><span class="row-amt num">${fmtMoney(l.amount)}</span></button>`;}).join("")}</div></div>`;
 }
 
 /* ---------- MORE ---------- */
@@ -1977,7 +2148,7 @@ async function ghApi(path,opts={}){
 async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);gh.sha=f.sha;const d=JSON.parse(b64ToUtf8(f.content));
   if(!Array.isArray(d.paydays))throw new Error("The shared budget file isn't in the expected format.");return fillState(d);}
 async function writeRemote(data){const who=settings.who||"phone";
-  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits},null,2)),sha:gh.sha})});
+  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits,loans:data.loans},null,2)),sha:gh.sha})});
   gh.sha=r.content.sha;}
 async function performGithubSync({manual=false}={}){
   if(!gh.token){if(manual)toast("Sign in under More first");return;}
@@ -1990,13 +2161,13 @@ async function performGithubSync({manual=false}={}){
       const lb=state.balance,rb=remote.balance;
       const merged={paydays:merge3(state.paydays,remote.paydays,base.paydays,{expenses:true}),goals:merge3(state.goals,remote.goals,base.goals,null),
         recurring:merge3(state.recurring,remote.recurring,base.recurring,null),shops:merge3(state.shops,remote.shops,base.shops,null),
-        bank:mergeLatest(state.bank,remote.bank),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),
+        bank:mergeLatest(state.bank,remote.bank),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),
         activity:merge3(state.activity,remote.activity,base.activity,null).sort((a,b)=>a.at-b.at).slice(-160),
         balance:(lb&&rb)?((rb.updatedAt||0)>(lb.updatedAt||0)?rb:lb):(lb||rb||null)};
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
       {const keep=state;state=merged;normaliseState();applyRecurring();state=keep;}
       const known=new Set(state.activity.map(a=>a.id));const incoming=merged.activity.filter(a=>!known.has(a.id)&&a.who!==settings.who);
-      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,bank:state.bank,bnplLimits:state.bnplLimits,activity:state.activity,balance:state.balance});
+      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,bank:state.bank,bnplLimits:state.bnplLimits,loans:state.loans,activity:state.activity,balance:state.balance});
       const remoteChanged=!same(merged,remote);
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));

@@ -6,8 +6,8 @@ android {
         applicationId 'com.mattsev.budget'
         minSdk 24
         targetSdk 35
-        versionCode 13
-        versionName '2.6.0'
+        versionCode 14
+        versionName '2.7.0'
     }
     signingConfigs {
         release {
@@ -25,4 +25,5 @@ android {
 }
 dependencies {
     implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'androidx.core:core:1.13.1'
 }

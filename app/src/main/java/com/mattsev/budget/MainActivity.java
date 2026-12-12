@@ -546,7 +546,90 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 6; }
+        // ---------- texts to the person we borrowed from ----------
+        @JavascriptInterface public boolean smsAllowed() {
+            return checkSelfPermission(android.Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface public void askSms() {
+            main.post(() -> {
+                if (checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.SEND_SMS}, 90);
+            });
+        }
+
+        /** Sends straight away from this phone's own number. Returns "sent", "no-permission" or "error". */
+        @JavascriptInterface public String sendSms(String phone, String text) {
+            if (checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return "no-permission";
+            try {
+                android.telephony.SmsManager sms = Build.VERSION.SDK_INT >= 31
+                    ? getSystemService(android.telephony.SmsManager.class)
+                    : android.telephony.SmsManager.getDefault();
+                java.util.ArrayList<String> parts = sms.divideMessage(text);
+                sms.sendMultipartTextMessage(phone, null, parts, null, null);
+                return "sent";
+            } catch (Throwable t) {
+                BudgetApplication.record(MainActivity.this, "Text to lender failed (app kept running)", t);
+                return "error";
+            }
+        }
+
+        /** Opens Messages with the text filled in (fallback when sending directly isn't possible). */
+        @JavascriptInterface public void composeSms(String phone, String text) {
+            main.post(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(phone)));
+                    i.putExtra("sms_body", text);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        /** Opens Messages with the PDF attached and the number filled in. */
+        @JavascriptInterface public void sharePdf(String phone, String base64, String fileName, String message) {
+            main.post(() -> {
+                try {
+                    java.io.File dir = new java.io.File(getCacheDir(), "shared");
+                    dir.mkdirs();
+                    java.io.File f = new java.io.File(dir, fileName.replaceAll("[^A-Za-z0-9 ._-]", "_"));
+                    try (OutputStream out = new java.io.FileOutputStream(f)) { out.write(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)); }
+                    Uri uri = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, "com.mattsev.budget.files", f);
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("application/pdf");
+                    i.putExtra(Intent.EXTRA_STREAM, uri);
+                    i.putExtra("address", phone);
+                    i.putExtra("sms_body", message);
+                    i.putExtra(Intent.EXTRA_TEXT, message);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    String smsApp = android.provider.Telephony.Sms.getDefaultSmsPackage(MainActivity.this);
+                    if (smsApp != null) i.setPackage(smsApp);
+                    try { startActivity(i); }
+                    catch (Exception noSmsApp) { i.setPackage(null); startActivity(Intent.createChooser(i, "Send repayment plan")); }
+                } catch (Throwable t) {
+                    BudgetApplication.record(MainActivity.this, "Sharing the PDF failed (app kept running)", t);
+                }
+            });
+        }
+
+        @JavascriptInterface public String saveFileBase64(String name, String mime, String base64) {
+            try {
+                byte[] bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri != null) {
+                        try (OutputStream out = getContentResolver().openOutputStream(uri)) { if (out != null) out.write(bytes); }
+                        return "saved";
+                    }
+                }
+            } catch (Throwable ignored) {}
+            return "error";
+        }
+
+        @JavascriptInterface public int bridgeVersion() { return 7; }
     }
 
     private void runDeviceFlow() {
