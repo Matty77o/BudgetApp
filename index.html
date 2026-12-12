@@ -59,12 +59,20 @@ svg{display:block}
 .ibtn:active{background:var(--surface-2)}
 .ibtn svg{width:22px;height:22px;fill:currentColor}
 .badge{position:absolute;right:5px;top:5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid var(--bg)}
-.nitem{display:flex;gap:12px;padding:11px 6px;border-radius:14px}
-.nitem + .nitem{border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
-.nitem.new{background:var(--gold-soft)}
-.nic{width:36px;height:36px;border-radius:12px;flex:0 0 36px;display:grid;place-items:center;font-size:17px;background:var(--surface-2)}
-.ntext{font-size:14px;line-height:1.4}
-.nmeta{font-size:12px;color:var(--faint);margin-top:2px}
+.nchips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px;scrollbar-width:none}
+.nchips .chip{flex:0 0 auto}
+.nc{margin-left:6px;font-size:11.5px;opacity:.7}
+.ngroup{font-size:12.5px;font-weight:700;color:var(--muted);margin:18px 4px 8px;letter-spacing:.01em}
+.ncard{display:flex;align-items:flex-start;gap:12px;padding:12px 8px 12px 12px;border-radius:18px;background:var(--surface-2);margin-bottom:8px;transition:transform .2s var(--ease),opacity .2s}
+.ncard.new{box-shadow:inset 3px 0 0 var(--gold)}
+.ncard.gone{transform:translateX(110%);opacity:0}
+.nbody{flex:1;min-width:0}
+.ntext{font-size:14px;line-height:1.45}
+.nmeta{font-size:12px;color:var(--faint);margin-top:3px}
+.nic{width:36px;height:36px;border-radius:12px;flex:0 0 36px;display:grid;place-items:center;font-size:16px;background:var(--surface-3)}
+.nic.k-text{background:rgba(89,194,255,.16)} .nic.k-reminder{background:var(--gold-soft)} .nic.k-auto{background:var(--good-soft)}
+.nx{width:32px;height:32px;border-radius:50%;flex:0 0 32px;color:var(--faint);font-size:14px}
+.nx:active{background:var(--surface-3)}
 .sync-dot{position:absolute;right:9px;top:9px;width:9px;height:9px;border-radius:50%;background:var(--faint);border:2px solid var(--bg)}
 .sync-dot.ok{background:var(--good)} .sync-dot.busy{background:var(--gold);animation:pulse 1s infinite alternate} .sync-dot.err{background:var(--bad)}
 @keyframes pulse{to{opacity:.35}}
@@ -769,21 +777,42 @@ function recordDelivered(){   // reminders that went off since we last looked
   list.filter(x=>x.at>since&&x.at<=now).forEach(x=>l.push({id:uid("n"),at:x.at,text:`${x.title} — ${x.text}`,kind:"reminder"}));
   lsSet("budget_notif_log",JSON.stringify(l.slice(-120)));lsSet("budget_rem_checked",String(now));
 }
+const NCATS=[{id:"all",label:"All"},{id:"change",label:"Changes",icon:"✏️"},{id:"text",label:"Texts",icon:"💬"},{id:"reminder",label:"Reminders",icon:"🔔"},{id:"auto",label:"Automatic",icon:"🔧"}];
+function dismissed(){try{return new Set(JSON.parse(lsGet("budget_notif_dismissed")||"[]"));}catch(e){return new Set();}}   // this phone only — never synced
+function dismiss(ids){const d=dismissed();ids.forEach(i=>d.add(i));lsSet("budget_notif_dismissed",JSON.stringify([...d].slice(-600)));}
 function feed(){
-  const a=state.activity.map(x=>({at:x.at,text:x.text,who:x.who,kind:/^Texted /.test(x.text)?"text":/^Moved .* so it's paid off in time|^Moved .* sooner/.test(x.text)?"auto":"change"}));
-  return [...a,...localLog()].sort((x,y)=>y.at-x.at).slice(0,80);
+  const gone=dismissed();
+  const a=state.activity.map(x=>({id:x.id,at:x.at,text:x.text,who:x.who,kind:/^Texted /.test(x.text)?"text":/so it's paid off in time|paid back sooner/.test(x.text)?"auto":"change"}));
+  return [...a,...localLog()].filter(x=>x.id&&!gone.has(x.id)).sort((x,y)=>y.at-x.at).slice(0,120);
 }
 function unreadCount(){const seen=+(lsGet("budget_notif_seen")||0);return feed().filter(x=>x.at>seen&&!(x.kind==="change"&&x.who&&x.who===settings.who)).length;}
 function updateBell(){const n=unreadCount(),b=$("#bellBadge");if(!b)return;b.textContent=n>9?"9+":String(n);b.classList.toggle("hidden",!n);}
+let ncat="all";
 function openCentre(){
-  const seen=+(lsGet("budget_notif_seen")||0);const items=feed();
-  const icon=k=>({text:"💬",reminder:"🔔",auto:"🔧",change:"✏️"})[k]||"•";
-  const t=getTodayISO();const day=ms=>toISO(new Date(ms));
-  const groups=[["Today",items.filter(x=>day(x.at)===t)],["Earlier",items.filter(x=>day(x.at)!==t)]].filter(g=>g[1].length);
-  openSheet(`<h3>Notifications</h3><p class="sub">Changes from both phones, texts sent, and reminders that went out.</p>
-    ${groups.length?groups.map(([h,list])=>`<div class="block-h" style="margin-top:16px"><h2 style="font-size:15px">${h}</h2></div><div>${list.map(x=>`<div class="nitem ${x.at>seen?"new":""}"><span class="nic">${icon(x.kind)}</span><div><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${agoText(x.at)}</div></div></div>`).join("")}</div>`).join("")
-      :`<div class="empty" style="margin-top:14px"><b>Nothing yet</b>Changes, texts and reminders will show here.</div>`}`,{tall:true});
-  lsSet("budget_notif_seen",String(Date.now()));updateBell();
+  const seen=+(lsGet("budget_notif_seen")||0);
+  openSheet(`<div class="search-top"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>Notifications</h3><button class="link" id="nClear">Clear all</button></div><div class="nchips" id="nChips"></div></div><div id="nList"></div>`,{tall:true});
+  const draw=()=>{
+    const all=feed();const cnt=id=>id==="all"?all.length:all.filter(x=>x.kind===id).length;
+    $("#nChips").innerHTML=NCATS.filter(c=>c.id==="all"||cnt(c.id)).map(c=>`<button class="chip ${ncat===c.id?"on":""}" data-c="${c.id}">${c.label}<span class="nc">${cnt(c.id)}</span></button>`).join("");
+    $("#nChips").querySelectorAll("[data-c]").forEach(x=>x.onclick=()=>{ncat=x.dataset.c;buzz(4);draw();});
+    const items=all.filter(x=>ncat==="all"||x.kind===ncat);
+    $("#nClear").classList.toggle("hidden",!items.length);
+    const t=getTodayISO(),y=addDaysISO(t,-1),day=ms=>toISO(new Date(ms));
+    const groups=[["Today",items.filter(x=>day(x.at)===t)],["Yesterday",items.filter(x=>day(x.at)===y)],["Earlier",items.filter(x=>day(x.at)<y)]].filter(g=>g[1].length);
+    const icon=k=>(NCATS.find(c=>c.id===k)||{}).icon||"•";
+    const time=ms=>new Date(ms).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+    $("#nList").innerHTML=groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
+      :`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`;
+    $("#nList").querySelectorAll(".ncard").forEach(card=>{
+      const go=()=>{card.classList.add("gone");buzz(6);setTimeout(()=>{dismiss([card.dataset.id]);updateBell();draw();},180);};
+      card.querySelector(".nx").onclick=go;
+      let x0=null,dx=0;card.addEventListener("touchstart",e=>{x0=e.touches[0].clientX;dx=0;},{passive:true});
+      card.addEventListener("touchmove",e=>{if(x0==null)return;dx=e.touches[0].clientX-x0;if(Math.abs(dx)>8){card.style.transition="none";card.style.transform=`translateX(${dx}px)`;card.style.opacity=String(1-Math.min(.7,Math.abs(dx)/300));}},{passive:true});
+      card.addEventListener("touchend",()=>{card.style.transition="";if(Math.abs(dx)>90)go();else{card.style.transform="";card.style.opacity="";}x0=null;});
+    });
+  };
+  $("#nClear").onclick=()=>{const ids=feed().filter(x=>ncat==="all"||x.kind===ncat).map(x=>x.id);dismiss(ids);updateBell();draw();toast(`Cleared ${ids.length} notification${ids.length===1?"":"s"} on this phone`);};
+  draw();lsSet("budget_notif_seen",String(Date.now()));updateBell();
 }
 $("#bellBtn").onclick=()=>{buzz(6);openCentre();};
 
