@@ -347,6 +347,58 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .dots{display:inline-flex;gap:3px;margin-right:6px;vertical-align:1px}
 .dots i{width:7px;height:7px;border-radius:50%;background:var(--surface-3)}
 .dots i.on{background:var(--good)}
+
+/* =================== landscape, tablets and wall screens =================== */
+.home-grid{display:block}
+@media (min-width:700px){
+  body{padding-left:calc(88px + env(safe-area-inset-left))}
+  nav.tabs{top:0;bottom:0;right:auto;left:0;width:calc(88px + env(safe-area-inset-left));padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);display:flex;align-items:center}
+  .tabs-in{height:auto;width:100%;display:flex;flex-direction:column;gap:12px;margin:0}
+  .tab{padding:6px 0}
+  .bar-in,main{max-width:760px}
+  main{padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+  .fab{right:28px;bottom:calc(28px + env(safe-area-inset-bottom))}
+  .snack{left:calc(104px + env(safe-area-inset-left));right:16px;bottom:calc(20px + env(safe-area-inset-bottom))}
+  .sheet{left:calc(88px + env(safe-area-inset-left));bottom:16px;border-radius:32px;max-height:calc(100dvh - 32px)}
+  .sheet.tall{height:calc(100dvh - 32px)}
+}
+@media (min-width:880px){
+  .home-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:24px;align-items:start;margin-top:8px}
+  .home-grid .rail{flex-wrap:wrap;overflow:visible;margin:0;padding:12px 0 0;scroll-snap-type:none}
+  .home-grid .tiles{margin-top:12px}
+}
+@media (min-width:1000px){
+  .bar-in,main{max-width:1120px}
+  #pdList{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;align-items:start}
+  .goal-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;align-items:start}
+  #v-plan,#v-more{max-width:680px;margin:0 auto}
+  .lead h1{font-size:42px}
+}
+@media (min-width:1400px){
+  .bar-in,main{max-width:1480px}
+  .goal-grid{grid-template-columns:repeat(3,1fr)}
+  #pdList{grid-template-columns:repeat(3,1fr)}
+  .home-grid{gap:40px}
+  .home-grid .env{flex-basis:136px}
+  .home-grid .env-pocket{height:156px}
+  .home-grid .env-left{font-size:20px}
+  .tile{padding:22px 22px 20px}
+  .tile-v{font-size:34px}
+  .tile-l,.tile-s{font-size:14.5px}
+  .lead h1{font-size:50px}
+}
+@media (min-width:1700px){ body{zoom:1.3} }        /* wall screens: readable from across the room */
+@media (orientation:landscape) and (max-height:520px){
+  .bar-in{height:52px}
+  .lead{padding-top:4px}
+  .lead h1{font-size:26px}
+  .env-pocket{height:88px}
+  .tiles{gap:8px;grid-template-columns:repeat(4,1fr)}
+  .tile{padding:12px 14px;border-radius:22px}
+  .tile-ic{width:34px;height:34px;margin-bottom:6px}
+  .tile-v{font-size:21px}
+  .sheet{max-height:calc(100dvh - 16px);bottom:8px}
+}
 /* ---------- misc ---------- */
 .code{font-family:var(--display);font-size:30px;font-weight:800;letter-spacing:.12em;text-align:center;padding:14px;background:var(--surface-2);border-radius:16px;margin:12px 0}
 .note{font-size:13px;color:var(--muted);line-height:1.5;margin-top:10px}
@@ -822,7 +874,7 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move a bill</span></button>`:"";
-  el.innerHTML=lead+warn+rail+tiles;
+  el.innerHTML=lead+warn+`<div class="home-grid"><div>${rail}</div><div>${tiles}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink a bill on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
@@ -1148,7 +1200,7 @@ function renderGoals(){
   const all=state.goals.map(g=>({g,s:goalStats(g)}));
   const totSaved=r2(all.reduce((a,x)=>a+x.s.saved,0)),totTarget=r2(all.reduce((a,x)=>a+x.s.target,0));
   el.innerHTML=`<div class="lead"><div class="lead-kicker">Saved towards ${all.length} goal${all.length===1?"":"s"}</div><h1><span class="amt num">${fmtMoney(totSaved)}</span> <span class="when">of ${fmtShort(totTarget)}</span></h1></div>
-  <div class="block">${all.map(({g,s})=>{
+  <div class="block goal-grid">${all.map(({g,s})=>{
     const pct=s.target?Math.min(100,Math.round(s.saved/s.target*100)):0;const ppct=s.target?Math.min(100,s.planned/s.target*100):0;
     return `<button class="goal" data-id="${esc(g.id)}" style="display:block;width:100%;text-align:left"><div class="goal-h"><div class="goal-name">${esc(g.name)}</div><div class="goal-pct num">${pct}%</div></div>
       ${waveBar(pct,ppct)}
@@ -1625,12 +1677,13 @@ const MORE={
     html(){return `${phoneColours()?`<div class="field"><label>Colours</label><div class="seg" id="palSeg"><button data-c="phone" class="${settings.colours==="phone"?"on":""}">From my phone</button><button data-c="budget" class="${settings.colours!=="phone"?"on":""}">Budget gold</button></div></div>`:""}
       <div class="field"><label>Theme</label><div class="seg" id="themeSeg">${["system","dark","light"].map(t=>`<button data-t="${t}" class="${settings.theme===t?"on":""}">${t[0].toUpperCase()+t.slice(1)}</button>`).join("")}</div></div>
       <div class="field"><label>Text size</label><div class="seg" id="sizeSeg">${[[100,"Normal"],[115,"Large"],[130,"Larger"]].map(([v,l])=>`<button data-z="${v}" class="${(settings.textSize||100)===v?"on":""}">${l}</button>`).join("")}</div></div>
-      <div style="margin-top:8px">${sw("hidePaid",settings.hidePaid,"Hide paid bills in paydays")}${sw("haptics",settings.haptics,"Vibrate on taps")}</div>`;},
+      <div style="margin-top:8px">${sw("hidePaid",settings.hidePaid,"Hide paid bills in paydays")}${sw("haptics",settings.haptics,"Vibrate on taps")}${native("setKeepScreenOn")?sw("awake",settings.keepAwake,"Keep screen on","For a tablet on the wall — stays lit and syncs every few minutes"):""}</div>`;},
     wire(r,on){r.querySelectorAll("#palSeg button").forEach(b=>b.onclick=()=>{settings.colours=b.dataset.c;saveSettings();applyTheme();renderAll();renderMore();});
       r.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{settings.theme=b.dataset.t;saveSettings();applyTheme();renderMore();});
       r.querySelectorAll("#sizeSeg button").forEach(b=>b.onclick=()=>{settings.textSize=+b.dataset.z;saveSettings();applyTextSize();renderMore();});
       on("#hidePaid",()=>{settings.hidePaid=!settings.hidePaid;saveSettings();renderMore();});
-      on("#haptics",()=>{settings.haptics=!settings.haptics;saveSettings();renderMore();buzz(12);});}},
+      on("#haptics",()=>{settings.haptics=!settings.haptics;saveSettings();renderMore();buzz(12);});
+      on("#awake",()=>{settings.keepAwake=!settings.keepAwake;saveSettings();applyKeepAwake();renderMore();});}},
   backup:{t:"Backup & export",
     st(){return "Save, restore or export to a spreadsheet";},
     html(){return `<p class="sub">A backup holds every payday, bill and goal. Restoring replaces what's on this phone — you can undo straight after.</p>
@@ -1685,6 +1738,7 @@ function ruleForm(id){
     const stop=rm=>{closeSheet();commit(()=>{state.recurring=state.recurring.filter(x=>x.id!==r.id);state.paydays.forEach(p=>{if(rm)p.expenses=p.expenses.filter(e=>!(e.recurId===r.id&&!e.done&&p.date>=t));p.expenses.forEach(e=>{if(e.recurId===r.id)delete e.recurId;});});},`Stopped repeating ${r.label}`);};
     $("#rd1").onclick=()=>stop(true);$("#rd2").onclick=()=>stop(false);};
 }
+function applyKeepAwake(){try{if(native("setKeepScreenOn"))window.BudgetNative.setKeepScreenOn(!!settings.keepAwake);}catch(e){}}
 function applyTextSize(){const z=settings.textSize||100;if(native("setTextZoom")){window.BudgetNative.setTextZoom(z);document.body.style.zoom="";}else document.body.style.zoom=z===100?"":String(z/100);}
 window.onLockChanged=function(on,msg){toast(msg?msg:on?"App lock is on — it will ask every time you open Budget":"App lock is off");if(currentView==="more")renderMore();};
 function askWhoOnce(){
@@ -1880,7 +1934,7 @@ $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});
 /* =====================================================================
    Boot
    ===================================================================== */
-applyTheme();applyTextSize();
+applyTheme();applyTextSize();applyKeepAwake();
 if(applyRecurring())lsSet(STORAGE_KEY,JSON.stringify(state));
 if(native("getSavedToken")){try{const t=window.BudgetNative.getSavedToken();if(t)gh.token=t;}catch(e){}}
 updateSyncDot();
@@ -1893,6 +1947,8 @@ window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
+// wall display: refresh from the other phone every 5 minutes while the screen is showing
+setInterval(()=>{if(settings.keepAwake&&document.visibilityState==="visible"&&gh.token&&settings.autoSync&&!$("#sheet").classList.contains("on"))performGithubSync();},5*60000);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script>
 </body>

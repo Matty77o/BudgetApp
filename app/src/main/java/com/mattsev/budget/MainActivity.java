@@ -528,7 +528,14 @@ public class MainActivity extends Activity {
             } catch (Throwable t) { return ""; }
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 5; }
+        @JavascriptInterface public void setKeepScreenOn(boolean on) {
+            main.post(() -> {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface public int bridgeVersion() { return 6; }
     }
 
     private void runDeviceFlow() {
