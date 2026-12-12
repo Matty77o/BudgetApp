@@ -384,6 +384,14 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .bamt{font-family:var(--display);font-weight:800;font-size:18px}
 .brow.locked .bamt{color:var(--muted)}
 .brow.locked .chev{width:16px;height:16px}
+.bankcard{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--surface);border-radius:28px;padding:16px 14px 16px 16px;margin-top:10px;transition:transform .35s var(--spring)}
+.bankcard:active{transform:scale(.98)}
+.bankcard .tile-ic{margin:0;flex:0 0 44px;align-self:flex-start}
+.bc-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.bc-split{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bpill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-2);font-size:12px;color:var(--muted);white-space:nowrap}
+.bpill i{width:7px;height:7px;border-radius:50%}
+.bpill strong{color:var(--text);font-weight:700}
 /* ---------- money cards ---------- */
 .mcard{display:block;width:100%;text-align:left;background:var(--surface);border-radius:28px;padding:16px 16px 14px;margin-top:10px;transition:transform .35s var(--spring)}
 .mcard:active{transform:scale(.98)}
@@ -868,6 +876,12 @@ function pushReminders(){
   }
   if(settings.bankCheck&&settings.who){const t=getTodayISO();const h=settings.bankHour||18;
     for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling${settings.who==="Sev"?", Emergency Savings":""} and the joint accounts.`,open:"balance"});}}
+  // Sev's phone only: a gentle evening check-in when there's money in the accounts she looks after
+  if(settings.who==="Sev"&&settings.supportReminder!==false){
+    const mine=ACCOUNTS.filter(a=>a.editors.includes("Sev")).map(a=>bankRec(a.id)).filter(Boolean);
+    if(mine.some(r=>Number(r.amount)>0)){const t=getTodayISO();
+      for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(19,30,0,0);
+        list.push({at:d.getTime(),title:"A gentle reminder 💜",text:"If you feel the urge to gamble, tell Matt and move the money somewhere safe as soon as you can. If you feel okay, still let Matt know so you can keep working on it together. You can also call GamCare free, 24/7: 0808 8020 133."});}}}
   lsSet("budget_rem_list",JSON.stringify(list.filter(x=>x.at>Date.now()).map(x=>({at:x.at,title:x.title,text:x.text}))));
   try{window.BudgetNative.setReminders(JSON.stringify(list.filter(x=>x.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,60)));}catch(e){}
 }
@@ -1028,13 +1042,20 @@ function renderHome(){
   const tile=(id,shape,icon,label,value,sub,cls="")=>`<button class="tile ${cls}" id="${id}"><span class="tile-ic">${shapeSVG(shape)}<svg class="ic" viewBox="0 0 24 24">${icon}</svg></span><span class="tile-l">${label}</span><span class="tile-v num">${value}</span><span class="tile-s">${sub}</span></button>`;
   const tiles=`<div class="tiles">
     ${tile("tBills","cookie",'<path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>',"To pay",due.length?fmtShort(dueSum):"All done",due.length?(overdue?`<span class="neg">${overdue} overdue</span>`:`${due.length} bill${due.length===1?"":"s"} by ${fmtDayMonth(horizon)}`):"nothing unpaid",overdue?"warn":due.length?"":"dim")}
-    ${tile("tFund","square",'<path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>',"Emergency fund",fmtShort(ef.saved),ef.planned?`+${fmtShort(ef.planned)} planned`:ef.count?"all paid in":"no savings bills",ef.count?"":"dim")}
+    ${(()=>{const er=bankRec("acc_umay_revolut");const val=er?fmtShort(er.amount):fmtShort(ef.saved);
+      const sub=er?(ef.planned?`+${fmtShort(ef.planned)} planned · ${agoShort(er.at)}`:`in Revolut · ${agoShort(er.at)}`):(ef.planned?`+${fmtShort(ef.planned)} planned`:"tap to add");
+      return tile("tFund","square",'<path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>',"Emergency fund",val,sub,er||ef.count?"":"dim");})()}
   </div>`;
   // bank accounts card
   const bt=bankTotal();
   const cell=a=>{const r=bankRec(a.id);return `<div class="acct"><span class="acct-b"><i style="background:${BANK_COLOR[a.bank]}"></i>${a.bank}</span><span class="acct-v num ${r&&r.amount<0?"neg":""}">${r?fmtShort(r.amount):"—"}</span><span class="acct-t">${r?agoShort(r.at):"not set"}</span></div>`;};
-  const bankCard=`<button class="mcard" id="cBank"><div class="mcard-h" style="margin-bottom:${fc?"4px":"0"}"><span class="mcard-t">In the bank</span><span class="mcard-v num">${bt?fmtMoney(bt.amount):"Add balances"}</span></div>
-    ${fc?`<div class="mcard-f" style="margin-top:0">${fc.low.bal<0?`<span class="neg">Goes ${fmtMoney(fc.low.bal)} by ${fmtDayMonth(fc.low.date)}</span>`:`After bills <strong class="num">${fmtShort(fc.pts[0].bal)}</strong> · lowest <strong class="num">${fmtShort(fc.low.bal)}</strong>${fc.low.now?"":" on "+fmtDayMonth(fc.low.date)}`} · <span class="link" style="padding:0;font-size:12.5px">See accounts</span></div>`:`<div class="mcard-f" style="margin-top:2px">Tap to see each account</div>`}</button>`;
+  const bankSplit=["Monzo","Starling"].map(k=>{const t=ACCOUNTS.filter(a=>a.bank===k&&!a.savings).map(a=>bankRec(a.id)).filter(Boolean);return t.length?`<span class="bpill"><i style="background:${BANK_COLOR[k]}"></i>${k} <strong class="num">${fmtShort(r2(t.reduce((x,r)=>x+r.amount,0)))}</strong></span>`:"";}).join("")
+;
+  const bankCard=`<button class="bankcard" id="cBank"><span class="tile-ic">${shapeSVG("circle")}<svg class="ic" viewBox="0 0 24 24"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
+    <span class="bc-main"><span class="tile-l">In the bank</span><span class="tile-v num">${bt?fmtMoney(bt.amount):"Add balances"}</span>
+      ${bankSplit?`<span class="bc-split">${bankSplit}</span>`:`<span class="tile-s">Tap to add each account</span>`}
+      ${fc&&fc.low.bal<0?`<span class="tile-s neg">Runs out ${fc.low.now?"now":"by "+fmtDayMonth(fc.low.date)}</span>`:""}</span>
+    <svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;
   // pay later card
   const prov=PROVIDERS.map(pr=>{const L=bnplLimit(pr.id),av=bnplAvailable(pr.id),owed=bnplOwed(pr.id);const pct=L&&L.limit>0?Math.max(0,Math.min(100,av/L.limit*100)):0;
     return `<div class="pl"><span class="pl-n">${pr.name}</span><span class="pl-v num ${av!==null&&av<=0?"neg":""}">${L?fmtShort(Math.max(0,av)):"—"}</span><span class="pl-s">${L?"available":"tap to set"}${owed?` · ${fmtShort(owed)} owed`:""}</span>${L?`<span class="pl-bar"><i style="width:${pct}%"></i></span>`:""}</div>`;}).join("");
@@ -1101,10 +1122,12 @@ function renderBank(){
 }
 function fundSheet(){
   const ef=emergencyFund();const list=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(isFundBill(e))list.push({p,e});}));
-  const b=openSheet(`<h3>Emergency fund</h3><p class="sub">Every bill named “Savings” counts. Ticked ones are saved; the rest are planned.</p>
+  const er=bankRec("acc_umay_revolut");
+  const b=openSheet(`<h3>Emergency fund</h3><p class="sub">${er?`<strong class="num">${fmtMoney(er.amount)}</strong> in Emergency Savings (Revolut), updated ${agoText(er.at)}${er.by?" by "+esc(er.by):""}. `:""}Bills named “Savings” are what's planned to go in.</p>
+    ${canEdit(ACCOUNTS.find(a=>a.id==="acc_umay_revolut"))?`<button class="btn sm" id="fundUpd" style="margin-top:10px">Update Emergency Savings</button>`:""}
     <div class="stats" style="margin-top:14px"><div class="stat"><div class="stat-l">Saved</div><div class="stat-v num pos">${fmtShort(ef.saved)}</div></div><div class="stat"><div class="stat-l">Planned</div><div class="stat-v num">${fmtShort(ef.planned)}</div></div><div class="stat"><div class="stat-l">Total</div><div class="stat-v num">${fmtShort(ef.saved+ef.planned)}</div></div></div>
     <div id="fundRows" style="margin-top:12px">${list.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2)">${list.map(x=>billRowHTML(x.p,x.e,{showPayday:true,swipe:false})).join("")}</div>`:`<p class="note">No bills called “Savings” yet. Add one to a payday to start the fund.</p>`}</div>`,{tall:list.length>5});
-  wireRows(b.querySelector("#fundRows"));
+  wireRows(b.querySelector("#fundRows"));const fu=b.querySelector("#fundUpd");if(fu)fu.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id==="acc_umay_revolut"));
 }
 function bnplSheet(){
   const bp=bnplPurchases();
@@ -2078,11 +2101,13 @@ const MORE={
       return `<div class="field"><label>Whose phone is this?</label><div class="seg" id="whoSeg">${PEOPLE.map(w=>`<button data-w="${w}" class="${settings.who===w?"on":""}">${w}</button>`).join("")}</div></div>
       ${native("setReminders")?sw("remSw",settings.reminders,"Payday reminders",blocked?'<span class="neg">Notifications are blocked — tap to allow</span>':`${settings.reminderHour||8}am on payday, and 6pm the next day if bills are unticked`)+(settings.reminders?`<div class="seg" id="remHour" style="margin-bottom:6px">${[7,8,9,10].map(h=>`<button data-h="${h}" class="${(settings.reminderHour||8)===h?"on":""}">${h}am</button>`).join("")}</div>`:""):""}
       ${native("setReminders")?sw("bankSw",settings.bankCheck,"Daily bank check",settings.who?`A notification at ${fmtHour(settings.bankHour||18)} asking for your bank balances`:"Choose whose phone this is first")+(settings.bankCheck?`<div class="seg" id="bankHour" style="margin-bottom:6px">${[9,12,18,20].map(h=>`<button data-h="${h}" class="${(settings.bankHour||18)===h?"on":""}">${fmtHour(h)}</button>`).join("")}</div>`:""):""}
+      ${native("setReminders")&&settings.who==="Sev"?sw("supSw",settings.supportReminder!==false,"Evening check-in","A gentle reminder at 7:30pm when there's money in your accounts — only on this phone"):""}
       ${lockAvail()?sw("lockSw",lockOn(),"App lock","Fingerprint, face or PIN every time the app is opened"):""}`;},
     wire(r,on){r.querySelectorAll("#whoSeg button").forEach(b=>b.onclick=()=>{settings.who=b.dataset.w;saveSettings();pushReminders();renderMore();});
       on("#remSw",()=>{if(settings.reminders&&native("notificationsAllowed")&&!window.BudgetNative.notificationsAllowed()){window.BudgetNative.askNotifications();return;}
         settings.reminders=!settings.reminders;saveSettings();if(settings.reminders&&native("askNotifications"))window.BudgetNative.askNotifications();pushReminders();renderMore();});
       r.querySelectorAll("#remHour button").forEach(b=>b.onclick=()=>{settings.reminderHour=+b.dataset.h;saveSettings();pushReminders();renderMore();});
+      on("#supSw",()=>{settings.supportReminder=settings.supportReminder===false;saveSettings();pushReminders();renderMore();});
       on("#bankSw",()=>{settings.bankCheck=!settings.bankCheck;saveSettings();pushReminders();renderMore();});
       r.querySelectorAll("#bankHour button").forEach(b=>b.onclick=()=>{settings.bankHour=+b.dataset.h;saveSettings();pushReminders();renderMore();});
       on("#lockSw",()=>{const want=!lockOn();const x=r.querySelector("#lockSw");if(x)x.disabled=true;window.BudgetNative.setLockEnabled(want);});}},
