@@ -1225,6 +1225,7 @@ const SHAPES={
 };
 function shapeSVG(k){return `<svg class="shape" viewBox="0 0 48 48">${SHAPES[k]}</svg>`;}
 function billsSheet(due,horizon){
+  const today=getTodayISO();
   const carried=due.filter(d=>d.p.date<today),upcoming=due.filter(d=>d.p.date>=today);
   const total=items=>fmtMoney(items.reduce((a,d)=>a+effAmt(d.e),0));
   const category=(id,label,items)=>`<details class="due-category"><summary><span>${label} · ${items.length}</span><strong class="num">${total(items)}</strong></summary><div class="rows" id="${id}" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:8px">${items.length?items.map(d=>billRowHTML(d.p,d.e,{showPayday:true})).join(""):`<p class="sub" style="padding:12px 4px">No ${label.toLowerCase()} outgoings.</p>`}</div></details>`;
