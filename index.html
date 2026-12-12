@@ -371,6 +371,19 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .acpick-v{font-family:var(--display);font-weight:800;font-size:20px;margin-top:6px}
 .acpick-t{font-size:11.5px;color:var(--faint);min-height:15px}
 .acpick.done .acpick-t{color:var(--good);font-weight:700}
+.pagebar{display:flex;align-items:center;gap:6px;margin:4px 0 0 -10px;font-weight:700;color:var(--muted);font-size:15px}
+.bgroup{margin-top:18px}
+.bgroup-h{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--muted);margin:0 6px 8px}
+.brow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 10px;border-radius:16px;min-height:60px}
+.brow + .brow{border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.brow:active{background:var(--surface-2)}
+.bdot{width:12px;height:12px;border-radius:50%;flex:0 0 12px}
+.bmain{flex:1;min-width:0;display:flex;flex-direction:column}
+.bname{font-weight:700;font-size:15.5px}
+.bmeta{font-size:12px;color:var(--faint)}
+.bamt{font-family:var(--display);font-weight:800;font-size:18px}
+.brow.locked .bamt{color:var(--muted)}
+.brow.locked .chev{width:16px;height:16px}
 /* ---------- money cards ---------- */
 .mcard{display:block;width:100%;text-align:left;background:var(--surface);border-radius:28px;padding:16px 16px 14px;margin-top:10px;transition:transform .35s var(--spring)}
 .mcard:active{transform:scale(.98)}
@@ -492,6 +505,7 @@ input[type=number]{-moz-appearance:textfield}
   <section class="view" id="v-goals"></section>
   <section class="view" id="v-plan"></section>
   <section class="view" id="v-more"></section>
+  <section class="view" id="v-bank"></section>
 </main>
 
 <button class="fab" id="fab"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span id="fabLabel">Add bill</span></button>
@@ -676,7 +690,7 @@ window.onCurrentPlace=function(lat,lng,acc){
 };
 function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),dn=toR(d-b);const h=Math.sin(dl/2)**2+Math.cos(toR(a))*Math.cos(toR(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
 window.onQuickSpend=function(){
-  if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){if(currentView!=="home")go("home");balanceForm();return;}}
+  if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
   if(currentView!=="home")go("home");billForm(p.id,null,{label:place,done:true,title:`Spent at ${place}?`});};
@@ -736,14 +750,15 @@ function applyRecurring(){
 }
 
 /* ---------- bank accounts (each person reports their own + the joint ones) ---------- */
-const ACCOUNTS=[
-  {id:"acc_matt_monzo",who:"Matt",bank:"Monzo"},{id:"acc_matt_starling",who:"Matt",bank:"Starling"},
-  {id:"acc_sev_monzo",who:"Sev",bank:"Monzo"},{id:"acc_sev_starling",who:"Sev",bank:"Starling"},
-  {id:"acc_joint_monzo",who:"Joint",bank:"Monzo"},{id:"acc_joint_starling",who:"Joint",bank:"Starling"}];
-const BANK_COLOR={Monzo:"#FF6B5E",Starling:"#8B6CF0"};
-function accName(a){return a.who==="Joint"?`Joint ${a.bank}`:`${a.who}'s ${a.bank}`;}
+const ACCOUNTS=[   // order is how the Bank page lists them
+  {id:"acc_sev_monzo",who:"Sev",bank:"Monzo",editors:["Sev"]},{id:"acc_matt_monzo",who:"Matt",bank:"Monzo",editors:["Matt"]},{id:"acc_joint_monzo",who:"Joint",bank:"Monzo",editors:["Matt","Sev"]},
+  {id:"acc_sev_starling",who:"Sev",bank:"Starling",editors:["Sev"]},{id:"acc_matt_starling",who:"Matt",bank:"Starling",editors:["Matt"]},{id:"acc_joint_starling",who:"Joint",bank:"Starling",editors:["Matt","Sev"]},
+  {id:"acc_umay_revolut",who:"Umay",bank:"Revolut",editors:["Sev"],savings:true,title:"Umay's Revolut Savings"}];
+const BANK_COLOR={Monzo:"#FF6B5E",Starling:"#8B6CF0",Revolut:"#4F8CFF"};
+function accName(a){return a.title||(a.who==="Joint"?`Joint ${a.bank}`:`${a.who}'s ${a.bank}`);}
+function canEdit(a){return !!settings.who&&a.editors.includes(settings.who);}
 function bankRec(id){return state.bank.find(x=>x.id===id)||null;}
-function bankTotal(){const recs=ACCOUNTS.map(a=>bankRec(a.id)).filter(Boolean);if(!recs.length)return null;
+function bankTotal(){const recs=ACCOUNTS.filter(a=>!a.savings).map(a=>bankRec(a.id)).filter(Boolean);if(!recs.length)return null;
   return {amount:r2(recs.reduce((x,r)=>x+(Number(r.amount)||0),0)),at:Math.max(...recs.map(r=>r.at||0)),count:recs.length};}
 
 /* ---------- Clearpay / Zilch: what's available to spend ---------- */
@@ -852,7 +867,7 @@ function pushReminders(){
     });
   }
   if(settings.bankCheck&&settings.who){const t=getTodayISO();const h=settings.bankHour||18;
-    for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling balances (and the joint ones if you've checked them).`,open:"balance"});}}
+    for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling${settings.who==="Sev"?", Umay's Revolut":""} and the joint accounts.`,open:"balance"});}}
   lsSet("budget_rem_list",JSON.stringify(list.filter(x=>x.at>Date.now()).map(x=>({at:x.at,title:x.title,text:x.text}))));
   try{window.BudgetNative.setReminders(JSON.stringify(list.filter(x=>x.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,60)));}catch(e){}
 }
@@ -913,7 +928,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet();});
    Rendering
    ===================================================================== */
 function renderAll(){renderView(currentView);updateBell();}
-function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore})[v]();}
+function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank})[v]();}
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
 
 function billRowHTML(p,e,{showPayday=false,swipe=true}={}){
@@ -1018,9 +1033,8 @@ function renderHome(){
   // bank accounts card
   const bt=bankTotal();
   const cell=a=>{const r=bankRec(a.id);return `<div class="acct"><span class="acct-b"><i style="background:${BANK_COLOR[a.bank]}"></i>${a.bank}</span><span class="acct-v num ${r&&r.amount<0?"neg":""}">${r?fmtShort(r.amount):"—"}</span><span class="acct-t">${r?agoShort(r.at):"not set"}</span></div>`;};
-  const bankCard=`<button class="mcard" id="cBank"><div class="mcard-h"><span class="mcard-t">In the bank</span><span class="mcard-v num">${bt?fmtMoney(bt.amount):"Add balances"}</span></div>
-    <div class="acct-grid">${["Matt","Sev","Joint"].map(w=>`<div class="acct-col"><span class="acct-who">${w}</span>${ACCOUNTS.filter(a=>a.who===w).map(cell).join("")}</div>`).join("")}</div>
-    ${fc?`<div class="mcard-f">${fc.low.bal<0?`<span class="neg">Goes ${fmtMoney(fc.low.bal)} by ${fmtDayMonth(fc.low.date)}</span>`:`After bills <strong class="num">${fmtShort(fc.pts[0].bal)}</strong> · lowest <strong class="num">${fmtShort(fc.low.bal)}</strong>${fc.low.now?"":" on "+fmtDayMonth(fc.low.date)}`}</div>`:""}</button>`;
+  const bankCard=`<button class="mcard" id="cBank"><div class="mcard-h" style="margin-bottom:${fc?"4px":"0"}"><span class="mcard-t">In the bank</span><span class="mcard-v num">${bt?fmtMoney(bt.amount):"Add balances"}</span></div>
+    ${fc?`<div class="mcard-f" style="margin-top:0">${fc.low.bal<0?`<span class="neg">Goes ${fmtMoney(fc.low.bal)} by ${fmtDayMonth(fc.low.date)}</span>`:`After bills <strong class="num">${fmtShort(fc.pts[0].bal)}</strong> · lowest <strong class="num">${fmtShort(fc.low.bal)}</strong>${fc.low.now?"":" on "+fmtDayMonth(fc.low.date)}`} · <span class="link" style="padding:0;font-size:12.5px">See accounts</span></div>`:`<div class="mcard-f" style="margin-top:2px">Tap to see each account</div>`}</button>`;
   // pay later card
   const prov=PROVIDERS.map(pr=>{const L=bnplLimit(pr.id),av=bnplAvailable(pr.id),owed=bnplOwed(pr.id);const pct=L&&L.limit>0?Math.max(0,Math.min(100,av/L.limit*100)):0;
     return `<div class="pl"><span class="pl-n">${pr.name}</span><span class="pl-v num ${av!==null&&av<=0?"neg":""}">${L?fmtShort(Math.max(0,av)):"—"}</span><span class="pl-s">${L?"available":"tap to set"}${owed?` · ${fmtShort(owed)} owed`:""}</span>${L?`<span class="pl-bar"><i style="width:${pct}%"></i></span>`:""}</div>`;}).join("");
@@ -1033,7 +1047,7 @@ function renderHome(){
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink a bill on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=bankSheet;$("#cPay").onclick=bnplSheet;
+  $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
 const SHAPES={
@@ -1064,7 +1078,26 @@ function bankSheet(){
   const b=openSheet(`<h3>In the bank</h3><p class="sub num">${bt?`${fmtMoney(bt.amount)} across ${bt.count} account${bt.count===1?"":"s"}`:""}</p>
     <div style="margin-top:10px">${ACCOUNTS.map(a=>{const r=bankRec(a.id);return `<div class="kv"><span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:8px"></i>${accName(a)}</span><span class="num">${r?fmtMoney(r.amount)+` <span class="faint" style="font-size:12px">${agoShort(r.at)}</span>`:'<span class="faint">not set</span>'}</span></div>`;}).join("")}</div>
     ${chart}<div class="sheet-foot"><button class="btn gold" id="bkUpd">Update balances</button></div>`,{tall:true});
-  b.querySelector("#bkUpd").onclick=balanceForm;
+  b.querySelector("#bkUpd").onclick=()=>{closeSheet();go("bank");};
+}
+function renderBank(){
+  const el=$("#v-bank");const bt=bankTotal(),fc=forecast();
+  const row=a=>{const r=bankRec(a.id),ok=canEdit(a);return `<button class="brow ${ok?"":"locked"}" data-acc="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span class="bmain"><span class="bname">${a.who==="Joint"?"Joint":a.who==="Umay"?"Umay":a.who}${a.savings?" — Revolut Savings":""}</span><span class="bmeta">${r?`${agoText(r.at)}${r.by?" · "+esc(r.by):""}`:"not set yet"}</span></span><span class="bamt num ${r&&r.amount<0?"neg":""}">${r?fmtMoney(r.amount):"—"}</span>${ok?'<svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>':'<svg class="chev" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg>'}</button>`;};
+  const group=(title,list)=>`<div class="bgroup"><div class="bgroup-h"><span>${title}</span><span class="num">${fmtShort(r2(list.reduce((x,a)=>x+((bankRec(a.id)||{}).amount||0),0)))}</span></div><div class="rows">${list.map(row).join("")}</div></div>`;
+  let chart="";
+  if(fc){const pts=fc.pts;const W=320,H=90;const vals=pts.map(x=>x.bal);const mn=Math.min(0,...vals),mx=Math.max(1,...vals);
+    const X=i=>pts.length<2?0:i/(pts.length-1)*W,Y=v=>H-6-(v-mn)/(mx-mn||1)*(H-12);
+    chart=`<div class="panel block"><div class="block-h" style="margin-bottom:4px"><h2 style="font-size:16px">Coming up</h2><span class="aside num">lowest ${fmtShort(fc.low.bal)}${fc.low.now?" now":" · "+fmtDayMonth(fc.low.date)}</span></div>
+      <svg class="bal-line" style="height:90px" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${pts.map((x,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(x.bal).toFixed(1)).join(" ")}" fill="none" stroke="var(--gold)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+      <div class="kv"><span>After bills still to go out</span><span class="num ${pts[0].bal<0?"neg":""}">${fmtMoney(pts[0].bal)}</span></div>
+      ${pts.slice(1,5).map(x=>`<div class="kv"><span>After ${esc(x.p.name)}, ${fmtDayMonth(x.date)}</span><span class="num ${x.bal<0?"neg":""}">${fmtMoney(x.bal)}</span></div>`).join("")}</div>`;}
+  el.innerHTML=`<div class="pagebar"><button class="ibtn" id="bkBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><span>Bank accounts</span></div>
+    <div class="lead" style="padding-top:2px"><div class="lead-kicker">Spending money across ${bt?bt.count:0} account${bt&&bt.count===1?"":"s"}</div><h1><span class="amt num">${bt?fmtMoney(bt.amount):"—"}</span></h1>
+    <p class="lead-sub">Tap an account to update it.${settings.who?"":" Set whose phone this is in More → This phone first."}</p></div>
+    ${group("Monzo",ACCOUNTS.filter(a=>a.bank==="Monzo"))}${group("Starling",ACCOUNTS.filter(a=>a.bank==="Starling"))}${group("Savings",ACCOUNTS.filter(a=>a.savings))}
+    <p class="note" style="margin-top:8px">Umay's savings aren't counted in the spending money or the outlook.</p>${chart}`;
+  $("#bkBack").onclick=()=>go("home");
+  el.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id===x.dataset.acc)));
 }
 function fundSheet(){
   const ef=emergencyFund();const list=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(isFundBill(e))list.push({p,e});}));
@@ -1293,28 +1326,18 @@ function copyBillsForm(id){
     closeSheet();commit(()=>{picked.forEach(e=>{const c={id:uid("ex"),label:e.label,amount:e.amount,done:false};if(e.cat)c.cat=e.cat;p.expenses.push(c);});openPaydays.add(p.id);},`Copied ${picked.length} bill${picked.length===1?"":"s"}`);};
 }
 
-function balanceForm(updated){
-  updated=updated||new Set();
-  const me=settings.who;const order=me?[...ACCOUNTS.filter(a=>a.who===me),...ACCOUNTS.filter(a=>a.who==="Joint"),...ACCOUNTS.filter(a=>a.who!==me&&a.who!=="Joint")]:ACCOUNTS;
-  const card=a=>{const r=bankRec(a.id);return `<button class="acpick ${updated.has(a.id)?"done":""}" data-acc="${a.id}"><span class="acpick-b"><i style="background:${BANK_COLOR[a.bank]}"></i>${a.bank}</span><span class="acpick-w">${a.who==="Joint"?"Joint":a.who+"'s"}</span><span class="acpick-v num">${r?fmtMoney(r.amount):"Not set"}</span><span class="acpick-t">${updated.has(a.id)?"✓ updated":r?agoShort(r.at)+(r.by&&r.by!==me?" · "+esc(r.by):""):""}</span></button>`;};
-  const mine=order.filter(a=>!me||a.who===me||a.who==="Joint"),others=order.filter(a=>!mine.includes(a));
-  const b=openSheet(`<h3>Which account?</h3><p class="sub">Pick the account you're checking, then type what's in it.</p>
-    <div class="acgrid">${mine.map(card).join("")}</div>
-    ${others.length?`<div class="ngroup">${me==="Matt"?"Sev's":"Matt's"} accounts</div><div class="acgrid">${others.map(card).join("")}</div>`:""}
-    <div class="sheet-foot"><button class="btn ${updated.size?"gold":"ghost"}" id="acDone">${updated.size?"Done":"Close"}</button></div>`,{tall:true});
-  b.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id===x.dataset.acc),updated));
-  b.querySelector("#acDone").onclick=closeSheet;
-}
-function accountAmount(a,updated){
+function balanceForm(){go("bank");}
+function accountAmount(a){
+  if(!canEdit(a)){toast(settings.who?`Only ${a.editors.join(" or ")} can update ${accName(a)}`:"Set whose phone this is in More → This phone first");return;}
   const r=bankRec(a.id);
   const b=openSheet(`<h3><i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:8px;vertical-align:2px"></i>${accName(a)}</h3><p class="sub">${r?`Last time: ${fmtMoney(r.amount)}, ${agoText(r.at)}${r.by?" by "+esc(r.by):""}.`:"First time for this account."}</p>
     <div class="field"><label for="acAmt">How much is in it right now?</label><div class="money-inp"><span>£</span><input class="inp num" id="acAmt" type="number" inputmode="decimal" step="0.01" placeholder="0.00"></div></div>
     <div class="sheet-foot"><button class="btn ghost" id="acBack">Back</button><button class="btn gold" id="acSave">Save</button></div>`);
   const inp=b.querySelector("#acAmt");setTimeout(()=>inp.focus(),280);
-  b.querySelector("#acBack").onclick=()=>balanceForm(updated);
+  b.querySelector("#acBack").onclick=closeSheet;
   const save=()=>{const v=parseFloat(inp.value);if(isNaN(v)){toast("Type the balance");return;}
     commit(()=>{state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:r2(v),at:Date.now(),by:settings.who||""});},`${accName(a)}: ${fmtMoney(v)}`,true,`Updated ${accName(a)} to ${fmtMoney(v)}`);
-    updated.add(a.id);balanceForm(updated);};
+    closeSheet();};
   b.querySelector("#acSave").onclick=save;inp.onkeydown=e=>{if(e.key==="Enter")save();};
 }
 function limitsForm(intro){
