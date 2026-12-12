@@ -1938,7 +1938,7 @@ function renderPlanner(){
       <button class="btn gold wide" id="planAdd" style="margin-top:16px" disabled>Add to paydays</button></div>
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
     $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
-    $("#emBtn").onclick=emergencyStart;$("#planHow").insertAdjacentHTML("afterend",`<div id="quoteChip"></div>`);drawQuoteChip();
+    $("#emBtn").onclick=emergencyStart;el.querySelector(".lead").insertAdjacentHTML("afterend",`<div id="quoteChip"></div>`);drawQuoteChip();
     $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=drawPlanner;
     $("#planAdd").onclick=()=>{const plan=currentActivePlan;if(!plan||!plan.available||!plan.allocations.length)return;
       const first=plan.allocations[0].payday;buzz(16);
@@ -2021,8 +2021,8 @@ function loanOptions(amt,mode){
 const LOAN_MODES=[["fast","Fastest"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];
 function getQuote(){try{const q=JSON.parse(localStorage.getItem("budget_loan_quote")||"null");return q&&Date.now()-q.at<6*36e5?q:(q&&setQuote(null),null);}catch(e){return null;}}
 function setQuote(q){try{if(q)localStorage.setItem("budget_loan_quote",JSON.stringify(q));else localStorage.removeItem("budget_loan_quote");}catch(e){}}
-function loanQuote(){
-  const q0=getQuote();
+function loanQuote(fresh){
+  if(fresh)setQuote(null);const q0=getQuote();
   const b=openSheet(`<h3>Borrowing quote</h3><p class="sub">Before you ask anyone: see when you could pay them back. Nothing is added to the budget.</p>
     <div class="two"><div class="field"><label for="qAmt">How much?</label><div class="money-inp"><span>£</span><input class="inp num" id="qAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${q0?q0.amount:""}"></div></div>
     <div class="field"><label for="qName">From who? (optional)</label><input class="inp" id="qName" autocomplete="off" placeholder="Their name" value="${q0?esc(q0.name||""):""}"></div></div>
@@ -2051,9 +2051,10 @@ function loanQuote(){
     toast(`Quote saved — back by ${fmtDayMonth(o.end)}. Use Emergency if you borrow it`);drawQuoteChip();};
 }
 function drawQuoteChip(){const el=$("#quoteChip");if(!el)return;const q=getQuote();
-  el.innerHTML=q?`<button class="panel" id="qChipBtn" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px"><span><strong>Borrowing quote: ${fmtMoney(q.amount)}${q.name?" from "+esc(q.name):""}</strong><br><span class="faint" style="font-size:13px">Back by ${fmtDayMonth(q.end)} · clears ${new Date(q.at+6*36e5).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} · tap to change</span></span><span class="link" style="padding:0" id="qChipX">Clear</span></button>`
-    :`<button class="link" id="qChipBtn" style="margin-top:6px">Thinking of borrowing? Get a pay-back date</button>`;
-  $("#qChipBtn").onclick=ev=>{if(ev.target.id==="qChipX"){setQuote(null);drawQuoteChip();toast("Quote cleared");return;}loanQuote();};}
+  el.innerHTML=q?`<div class="panel" style="margin-top:14px"><button id="qChipBtn" style="all:unset;cursor:pointer;display:block;width:100%"><strong>Borrowing quote: ${fmtMoney(q.amount)}${q.name?" from "+esc(q.name):""}</strong><br><span class="faint" style="font-size:13px">Back by ${fmtDayMonth(q.end)} · clears at ${new Date(q.at+6*36e5).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})} · tap to look again</span></button>
+      <button class="btn ghost wide" id="qNew" style="margin-top:12px">Start a new borrowing quote</button><p class="faint" style="font-size:12.5px;margin:6px 2px 0">This replaces the one above.</p></div>`
+    :`<button class="btn ghost wide" id="qNew" style="margin-top:14px">💷 Start a borrowing quote</button>`;
+  const cb=$("#qChipBtn");if(cb)cb.onclick=()=>loanQuote(false);$("#qNew").onclick=()=>{buzz(6);loanQuote(true);};}
 
 function borrowForm(){
   const b=openSheet(`<h3 style="color:var(--bad)">HOW MUCH DID YOU BORROW 😡</h3>
