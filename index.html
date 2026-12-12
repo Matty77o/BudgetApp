@@ -558,6 +558,34 @@ window.onQuickSpend=function(){if(!native("takePendingSpend"))return;const place
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
   if(currentView!=="home")go("home");billForm(p.id,null,{label:place,done:true,title:`Spent at ${place}?`});};
 
+/* ---------- keep Clearpay / Zilch plans paid off within a month (6 weeks at most) ---------- */
+const BNPL_RE=/^(.*?)\s*[-–]\s*(clear ?pay|zilch(?: boost)?)\s*(\d)\s*\/\s*4/i;
+function fixPayLater(){
+  const groups=new Map();
+  sortedPaydays().forEach(p=>p.expenses.forEach(e=>{const m=(e.label||"").match(BNPL_RE);if(!m)return;
+    const key=(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase();if(!groups.has(key))groups.set(key,[]);groups.get(key).push({p,e,n:+m[3]});}));
+  const moves=[];
+  groups.forEach(parts=>{
+    const first=parts.find(x=>x.n===1);if(!first)return;
+    const buy=first.p.date,lim1=addMonthsISO(buy,1),lim6=addDaysISO(buy,42);
+    parts.filter(x=>x.n>1&&!x.e.done&&x.p.date>lim1).sort((a,b)=>b.n-a.n).forEach(x=>{
+      const amt=Number(x.e.amount)||0;
+      const pick=lim=>sortedPaydays().find(q=>q.date>=buy&&q.date<=lim&&q.id!==x.p.id&&getPaydaySpare(q)>=amt-0.001);   // earliest payday with room
+      const to=pick(lim1)||(x.p.date>lim6?pick(lim6):null);
+      if(!to)return;
+      x.p.expenses=x.p.expenses.filter(y=>y.id!==x.e.id);to.expenses.push(x.e);
+      moves.push({label:x.e.label,from:x.p.date,to:to.date});x.p=to;
+    });
+  });
+  return moves;
+}
+function checkPayLater(){
+  const snap=clone(state);const mv=fixPayLater();if(!mv.length)return;
+  normaliseState();mv.forEach(m=>logAct(`Moved ${m.label} from ${fmtDayMonth(m.from)} to ${fmtDayMonth(m.to)} so it's paid off in time`));
+  saveState();renderAll();undoSnapshot=snap;
+  toast(`Moved ${mv.length} pay-later payment${mv.length===1?"":"s"} so ${mv.length===1?"it's":"they're"} paid off within a month`,true);
+}
+
 /* ---------- a colour for each income source ---------- */
 const SOURCE_COLORS=["#FFB547","#6FD3C1","#8AA4FF","#C3A3FF","#9ED97A","#59C2FF","#F5D76E","#FF8FC7"];
 function sourceColor(name){const names=[...new Set(state.paydays.map(p=>p.name))].sort();const i=names.indexOf(name);return SOURCE_COLORS[(i<0?0:i)%SOURCE_COLORS.length];}
@@ -1799,7 +1827,7 @@ async function performGithubSync({manual=false}={}){
       const remoteChanged=!same(merged,remote);
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));
-      if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();pushShops();}
+      if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();pushShops();setTimeout(checkPayLater,400);}
       setSyncMeta({last:Date.now()});
       const from=[...new Set(incoming.map(a=>a.who||"the other phone"))].join(" and ");
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
@@ -1833,6 +1861,7 @@ updateSyncDot();
 go("home");
 if(gh.token&&settings.autoSync)performGithubSync();
 pushReminders();pushShops();
+setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
