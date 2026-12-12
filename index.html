@@ -710,6 +710,19 @@ window.onQuickSpend=function(){
 /* ---------- keep Clearpay / Zilch plans paid off within a month (6 weeks at most) ---------- */
 /* Wedding payments are time sensitive: nothing ever moves them — not borrowing, urgent bills, the pay-later fixer or a manual move. */
 function isLocked(e){return !!e&&(e.locked||/wedding/i.test(e.label||""));}
+let lockOpenUntil=0;const lockOpen=()=>Date.now()<lockOpenUntil;
+function lockGate(then){
+  if(lockOpen()){then();return;}
+  const b=openSheet(`<div style="font-size:40px;line-height:1">🔒</div><h3 style="margin-top:8px">Wedding payments are locked</h3>
+    <p class="sub">The wedding Zilch, Clearpay and outright payments are locked to their dates. They can only be ticked as paid. Please enter the emergency code if you wish to move or change them.</p>
+    <div class="field"><input class="inp num" id="lkCode" type="password" inputmode="numeric" autocomplete="off" placeholder="Emergency code" style="letter-spacing:.3em;text-align:center;font-size:20px"></div>
+    <p class="note hidden" id="lkErr" style="color:var(--bad);font-weight:600">That code isn't right.</p>
+    <div class="sheet-foot"><button class="btn ghost" id="lkCancel">Keep locked</button><button class="btn gold" id="lkGo">Unlock</button></div>`);
+  b.querySelector("#lkCancel").onclick=closeSheet;
+  const go=async()=>{if((await sha256Hex(b.querySelector("#lkCode").value.trim()))!==EMERGENCY_HASH){b.querySelector("#lkErr").classList.remove("hidden");buzz(40);return;}
+    lockOpenUntil=Date.now()+5*60e3;buzz(20);closeSheet();setTimeout(then,220);};
+  b.querySelector("#lkGo").onclick=go;b.querySelector("#lkCode").onkeydown=e=>{if(e.key==="Enter")go();};
+}
 const BNPL_RE=/^(.*?)\s*[-–]\s*(clear ?pay|zilch(?: boost)?)\s*(\d)\s*\/\s*4/i;
 function fixPayLater(){
   const groups=new Map();
@@ -1122,7 +1135,7 @@ function dragEnd(){const d=dragging;dragging=null;if(!d)return;d.sw.style.transf
   commit(()=>{p.expenses=ordered;},null,true,`Reordered bills on ${p.name} (${fmtDayMonth(p.date)})`);}
 function moveSheet(pdId,exId){
   const p=state.paydays.find(x=>x.id===pdId);const e=p&&p.expenses.find(x=>x.id===exId);if(!e)return;
-  if(isLocked(e)){buzz(30);toast("🔒 Wedding payments are time sensitive — they stay on their date");return;}
+  if(isLocked(e)&&!lockOpen()){buzz(20);lockGate(()=>moveSheet(pdId,exId));return;}
   const t=getTodayISO();const opts=sortedPaydays().filter(x=>x.id!==pdId&&x.date>=addDaysISO(t,-14)).slice(0,14);
   const b=openSheet(`<h3>Move ${esc(e.label)}</h3><p class="sub">${fmtMoney(e.amount)} · now on ${esc(p.name)}, ${fmtShortDate(p.date)}</p><div style="margin-top:8px">${opts.map(x=>`<button class="menu-item" data-to="${esc(x.id)}" ${getPaydaySpare(x)-effAmt(e)<-0.005?"disabled style=\"opacity:.45\"":""}><span class="cal-dot" style="background:${sourceColor(x.name)}"></span><span style="flex:1">${fmtShortDate(x.date)} · ${esc(x.name)}</span><span class="num ${getPaydaySpare(x)-e.amount<0?"neg":"pos"}" style="font-size:13px;text-align:right">${getPaydaySpare(x)-e.amount<0?"short "+fmtShort(e.amount-getPaydaySpare(x)):fmtShort(getPaydaySpare(x)-e.amount)+" left"}</span></button>`).join("")}</div>`);
   b.querySelectorAll("[data-to]").forEach(btn=>btn.onclick=()=>{const to=state.paydays.find(x=>x.id===btn.dataset.to);closeSheet();buzz(12);
@@ -1337,7 +1350,7 @@ function paydayMenu(id){
   b.querySelector('[data-m="edit"]').onclick=()=>paydayForm(id);
   b.querySelector('[data-m="repeat"]').onclick=()=>repeatForm(id);
   b.querySelector('[data-m="copy"]').onclick=()=>copyBillsForm(id);
-  b.querySelector('[data-m="del"]').onclick=()=>{closeSheet();buzz(20);commit(()=>{state.paydays=state.paydays.filter(x=>x.id!==id);},`Deleted ${p.name} (${fmtDayMonth(p.date)})`);};
+  b.querySelector('[data-m="del"]').onclick=()=>{if(p.expenses.some(e=>isLocked(e)&&!e.done)&&!lockOpen()){closeSheet();lockGate(()=>paydayMenu(id));return;}closeSheet();buzz(20);commit(()=>{state.paydays=state.paydays.filter(x=>x.id!==id);},`Deleted ${p.name} (${fmtDayMonth(p.date)})`);};
 }
 
 /* ---------- forms ---------- */
@@ -1349,6 +1362,7 @@ function billForm(pdId,exId,preset){
   const isNew=!exId;let p=pdId?state.paydays.find(x=>x.id===pdId):getTrueNextPayday()||currentPayday();
   if(!p){toast("Add a payday first");paydayForm(null);return;}
   const e=isNew?{label:preset?preset.label:"",amount:"",done:!!(preset&&preset.done)}:p.expenses.find(x=>x.id===exId);if(!e)return;
+  if(!isNew&&isLocked(e)&&!lockOpen()){buzz(20);lockGate(()=>billForm(pdId,exId,preset));return;}
   const labels=[];state.paydays.forEach(x=>x.expenses.forEach(y=>labels.push(y.label)));
   const auto=detectCat(e.label);
   const b=openSheet(`<h3>${preset&&preset.title?esc(preset.title):isNew?"Add a bill":"Edit bill"}</h3>${preset?`<p class="sub">Added to ${esc(p.name)} (${fmtShortDate(p.date)}) as already paid. Close this if you spent nothing.</p>`:""}
@@ -1374,13 +1388,13 @@ function billForm(pdId,exId,preset){
     b.querySelectorAll("#fFreq button").forEach(x=>x.onclick=()=>{freq=x.dataset.f;b.querySelectorAll("#fFreq button").forEach(y=>y.classList.toggle("on",y===x));});
     b.querySelector("#fPd").addEventListener("change",ev=>{const tp=state.paydays.find(x=>x.id===ev.target.value);if(tp)b.querySelector("#fRepTxt").textContent="Repeat on every "+tp.name;});}
   if(isNew)setTimeout(()=>(preset?amt:lab).focus(),280);
-  if(!isNew&&isLocked(e)){const sel=b.querySelector("#fPd");sel.disabled=true;sel.insertAdjacentHTML("afterend",`<p class="note" style="margin:4px 0 0">🔒 Wedding payment — locked to this date.</p>`);}
+  if(!isNew&&isLocked(e))b.querySelector("h3").insertAdjacentHTML("afterend",`<p class="note" style="margin:2px 0 0">🔓 Unlocked for 5 minutes — automatic moves (borrowing, urgent bills) still never touch it.</p>`);
   b.querySelector("#fSave").onclick=()=>{
     const label=lab.value.trim();const amount=r2(parseFloat(amt.value));
     if(!label){lab.focus();toast("Give the bill a name");return;}
     if(!(amount>0)){amt.focus();toast("Enter an amount");return;}
     let target=state.paydays.find(x=>x.id===b.querySelector("#fPd").value)||p;
-    if(!isNew&&isLocked(e)&&target.id!==p.id){toast("🔒 Wedding payments stay on their date");b.querySelector("#fPd").value=p.id;return;}
+    if(!isNew&&isLocked(e)&&!lockOpen()){closeSheet();lockGate(()=>billForm(pdId,exId));return;}
     const done=b.querySelector("#fDone").classList.contains("on");const c=cat.value||undefined;
     const actRaw=b.querySelector("#fAct").value;const actual=done&&actRaw!==""&&!isNaN(parseFloat(actRaw))?r2(parseFloat(actRaw)):undefined;
     const repeat=rep&&rep.classList.contains("on");
@@ -1411,7 +1425,7 @@ function billForm(pdId,exId,preset){
     },room?`Added ${label} — moved ${room.moves.map(m=>m.e.label.replace(/\s*[-–]\s*/," ")).join(", ")} to ${room.moves.map(m=>fmtDayMonth(m.to.date)).filter((v,i,a)=>a.indexOf(v)===i).join(" / ")} to make room`:isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
       isNew?`Added ${label} (${fmtMoney(amount)}) to ${target.name}, ${fmtDayMonth(target.date)}`:`Edited ${label}`);
   };
-  const del=b.querySelector("#fDel");if(del)del.onclick=()=>{closeSheet();buzz(20);commit(()=>{p.expenses=p.expenses.filter(x=>x.id!==exId);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}},`Deleted ${e.label}`,true,`Deleted ${e.label} from ${p.name}, ${fmtDayMonth(p.date)}`);};
+  const del=b.querySelector("#fDel");if(del)del.onclick=()=>{if(isLocked(e)&&!lockOpen()){closeSheet();lockGate(()=>billForm(pdId,exId));return;}closeSheet();buzz(20);commit(()=>{p.expenses=p.expenses.filter(x=>x.id!==exId);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}},`Deleted ${e.label}`,true,`Deleted ${e.label} from ${p.name}, ${fmtDayMonth(p.date)}`);};
 }
 
 function paydayForm(id){
@@ -1430,6 +1444,7 @@ function paydayForm(id){
     const name=nm.value.trim(),date=b.querySelector("#pDate").value,income=r2(parseFloat(inc.value));
     if(!name){nm.focus();toast("Give the payday a name");return;}
     if(!date){toast("Pick a date");return;}
+    if(!isNew&&date!==p.date&&p.expenses.some(e=>isLocked(e)&&!e.done)&&!lockOpen()){closeSheet();lockGate(()=>paydayForm(id));return;}
     if(!isNew&&(income||0)<plannedOf(p)-0.005){toast(`Its bills add up to ${fmtMoney(plannedOf(p))} — move some first, there's no overdraft`);buzz(30);return;}
     closeSheet();buzz(10);let newId=null;
     commit(()=>{if(isNew){newId=uid("pd");state.paydays.push({id:newId,month:date.slice(0,7),date,name,income:income||0,expenses:[]});openPaydays.add(newId);}
