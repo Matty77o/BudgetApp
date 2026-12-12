@@ -519,7 +519,7 @@ input[type=number]{-moz-appearance:textfield}
   <section class="view" id="v-bank"></section>
 </main>
 
-<button class="fab" id="fab"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span id="fabLabel">Add bill</span></button>
+<button class="fab" id="fab"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span id="fabLabel">Add outgoing</span></button>
 
 <nav class="tabs"><div class="tabs-in">
   <button class="tab on" data-v="home"><span class="pill"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></span>Home</button>
@@ -667,7 +667,7 @@ function bnplPurchases(){
   return [...groups.values()].map(g=>{
     const left=g.parts.filter(x=>!x.e.done);const nextP=left[0];
     return {...g,paid:g.parts.length-left.length,count:g.parts.length,left:r2(left.reduce((a,x)=>a+(Number(x.e.amount)||0),0)),
-      next:nextP?nextP.p.date:null,ends:g.parts[g.parts.length-1].p.date,overdue:left.some(x=>x.p.date<t)};
+      next:nextP?nextP.p.date:null,ends:g.parts[g.parts.length-1].p.date};
   }).filter(g=>g.left>0).sort((a,b)=>(a.next||"").localeCompare(b.next||""));
 }
 
@@ -1006,9 +1006,9 @@ function pushReminders(){
     sortedPaydays().forEach(p=>{
       const unpaid=p.expenses.filter(e=>!e.done);const sum=r2(unpaid.reduce((a,e)=>a+effAmt(e),0));
       if(p.date>=t&&p.date<=lim)list.push({at:at(p.date,h),title:`${p.name} lands today`,
-        text:`${fmtMoney(p.income)} in. `+(unpaid.length?`${unpaid.length} bill${unpaid.length===1?"":"s"} to pay (${fmtMoney(sum)}).`:"No bills on it yet.")});
+        text:`${fmtMoney(p.income)} in. `+(unpaid.length?`${unpaid.length} outgoing${unpaid.length===1?"":"s"} to pay (${fmtMoney(sum)}).`:"No bills on it yet.")});
       const nudge=addDaysISO(p.date,1);
-      if(unpaid.length&&nudge>=t&&nudge<=lim)list.push({at:at(nudge,18),title:`${unpaid.length} bill${unpaid.length===1?"":"s"} still unticked`,
+      if(unpaid.length&&nudge>=t&&nudge<=lim)list.push({at:at(nudge,18),title:`${unpaid.length} outgoing${unpaid.length===1?"":"s"} still unticked`,
         text:`From ${p.name} (${fmtDayMonth(p.date)}): ${unpaid.slice(0,3).map(e=>e.label).join(", ")}${unpaid.length>3?"…":""}. Tick them off once they're paid.`});
     });
   }
@@ -1153,7 +1153,7 @@ function toggleBill(pdId,exId,btn){
 function renderHome(){
   const el=$("#v-home");const today=getTodayISO();
   if(!state.paydays.length){
-    el.innerHTML=`<div class="lead"><h1>Let's set up your paydays.</h1><p class="lead-sub">Add each payment you get — wages, benefits, anything — then put your bills against them.</p></div>
+    el.innerHTML=`<div class="lead"><h1>Let's set up your paydays.</h1><p class="lead-sub">Add each payment you get — wages, benefits, anything — then plan your outgoings against them.</p></div>
     <div class="block"><div class="empty"><b>No paydays yet</b>If you use sync, sign in under More to load your shared budget.<br><button class="btn gold" id="hAddPd">Add a payday</button></div></div>`;
     $("#hAddPd").onclick=()=>paydayForm(null);return;
   }
@@ -1177,11 +1177,11 @@ function renderHome(){
   // four glance tiles — each opens its detail in a panel
   const fc=forecast(),ef=emergencyFund(),bp=bnplPurchases(),bpLeft=r2(bp.reduce((a,g)=>a+g.left,0));
   const horizon=next?next.date:today;const due=[];
-  sortedPaydays().forEach(p=>{if(p.date<=horizon)p.expenses.forEach(e=>{if(!e.done)due.push({p,e});});});
-  const dueSum=r2(due.reduce((a,d)=>a+effAmt(d.e),0)),overdue=due.filter(d=>d.p.date<today).length;
+  sortedPaydays().forEach(p=>{if(p.date>=today&&p.date<=horizon)p.expenses.forEach(e=>{if(!e.done)due.push({p,e});});});
+  const dueSum=r2(due.reduce((a,d)=>a+effAmt(d.e),0));
   const tile=(id,shape,icon,label,value,sub,cls="")=>`<button class="tile ${cls}" id="${id}"><span class="tile-ic">${shapeSVG(shape)}<svg class="ic" viewBox="0 0 24 24">${icon}</svg></span><span class="tile-l">${label}</span><span class="tile-v num">${value}</span><span class="tile-s">${sub}</span></button>`;
   const tiles=`<div class="tiles">
-    ${tile("tBills","cookie",'<path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>',"To pay",due.length?fmtShort(dueSum):"All done",due.length?(overdue?`<span class="neg">${overdue} overdue</span>`:`${due.length} bill${due.length===1?"":"s"} by ${fmtDayMonth(horizon)}`):"nothing unpaid",overdue?"warn":due.length?"":"dim")}
+    ${tile("tBills","cookie",'<path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>',"Outgoings",due.length?fmtShort(dueSum):"All clear",due.length?`${due.length} outgoing${due.length===1?"":"s"} by ${fmtDayMonth(horizon)}`:"nothing due",due.length?"":"dim")}
     ${(()=>{const er=bankRec("acc_umay_revolut");const val=er?fmtShort(er.amount):fmtShort(ef.saved);
       const sub=er?(ef.planned?`+${fmtShort(ef.planned)} planned · ${agoShort(er.at)}`:`in Revolut · ${agoShort(er.at)}`):(ef.planned?`+${fmtShort(ef.planned)} planned`:"tap to add");
       return tile("tFund","square",'<path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>',"Emergency fund",val,sub,er||ef.count?"":"dim");})()}
@@ -1295,10 +1295,10 @@ function renderPaydays(){
   const catEntries=Object.entries(t.cats).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   const summary=`<button class="panel msum" id="msum" style="margin-top:12px">
     <div class="stats"><div class="stat"><div class="stat-l">Coming in</div><div class="stat-v num">${fmtShort(t.income)}</div></div>
-    <div class="stat"><div class="stat-l">Bills</div><div class="stat-v num">${fmtShort(t.planned)}</div></div>
+    <div class="stat"><div class="stat-l">Outgoings</div><div class="stat-v num">${fmtShort(t.planned)}</div></div>
     <div class="stat"><div class="stat-l">Spare</div><div class="stat-v num ${t.spare<0?"neg":"pos"}">${fmtShort(t.spare)}</div></div></div>
     ${catEntries.length?`<div class="catbar">${catEntries.map(([c,v])=>`<span style="flex:${v};background:${CAT_BY_ID[c].color}"></span>`).join("")}</div>
-    <div class="msum-foot"><span>${t.planned?`${Math.round(t.paid/t.planned*100)}% paid`:"No bills yet"}</span><span class="link" style="padding:0">Breakdown</span></div>`:""}</button>`;
+    <div class="msum-foot"><span>${t.planned?`${Math.round(t.paid/t.planned*100)}% paid`:"No outgoings yet"}</span><span class="link" style="padding:0">Breakdown</span></div>`:""}</button>`;
   const list=ps.length?ps.map(p=>paydayCardHTML(p,next,today)).join(""):`<div class="empty" style="margin-top:10px"><b>Nothing in ${fmtMonthLabel(selectedMonth)}</b>Use + Payday above, or repeat an earlier payday.</div>`;
   el.innerHTML=picker+`<div class="block-h" style="margin-top:14px"><h2>${fmtMonthLabel(selectedMonth)}</h2><button class="link" id="addPdBtn">+ Payday</button></div>${summary}<div id="pdList">${list}</div>`;
   el.querySelectorAll(".mp").forEach(b=>b.onclick=()=>{selectedMonth=b.dataset.ym;buzz(5);renderPaydays();});
@@ -1322,7 +1322,7 @@ function monthBreakdown(ym){
     <div style="height:14px"></div>
     <div class="kv"><span>Paid so far</span><span class="num">${fmtMoney(t.paid)} of ${fmtMoney(t.planned)}</span></div>
     ${t.saved?`<div class="kv"><span>${t.saved>0?"Under budget on paid bills":"Over budget on paid bills"}</span><span class="num ${t.saved>0?"pos":"neg"}">${fmtMoney(Math.abs(t.saved))}</span></div>`:""}
-    ${who.length?who.map(w=>`<div class="kv"><span>${w}'s bills</span><span class="num">${fmtMoney(t.who[w])}</span></div>`).join("")+(t.who.Joint?`<div class="kv"><span>Joint bills</span><span class="num">${fmtMoney(t.who.Joint)}</span></div>`:""):""}`);
+    ${who.length?who.map(w=>`<div class="kv"><span>${w}'s bills</span><span class="num">${fmtMoney(t.who[w])}</span></div>`).join("")+(t.who.Joint?`<div class="kv"><span>Joint outgoings</span><span class="num">${fmtMoney(t.who.Joint)}</span></div>`:""):""}`);
 }
 function paydayCardHTML(p,next,today){
   const inc=Number(p.income)||0,pl=plannedOf(p),sp=r2(inc-pl);const n=p.expenses.length,d=p.expenses.filter(e=>e.done).length;
@@ -1332,10 +1332,10 @@ function paydayCardHTML(p,next,today){
   return `<div class="pd ${isNext?"is-next":""} ${isPast?"is-past":""} ${open?"open":""}" id="pd_${esc(p.id)}" data-id="${esc(p.id)}">
     <button class="pd-h"><span class="cal" style="--src:${sourceColor(p.name)}"><b>${dt.getDate()}</b><small>${dt.toLocaleDateString("en-GB",{weekday:"short"})}</small></span>
       <span class="pd-mid"><span class="pd-name" style="display:block">${esc(p.name)}${isNext?'<span class="tag">Next</span>':""}</span>
-      <span class="pd-meta num" style="display:block">${fmtShort(inc)} in · ${n?`${d}/${n} paid`:"no bills"}</span></span>
+      <span class="pd-meta num" style="display:block">${fmtShort(inc)} in · ${n?`${d}/${n} paid`:"no outgoings"}</span></span>
       <span class="pd-right"><span class="pd-spare num ${sp<0?"neg":""}" style="display:block">${fmtMoney(sp)}</span><span class="pd-spare-l">${sp<0?"short":"spare"}</span></span></button>
     <div class="pd-prog"><span style="width:${n?d/n*100:0}%"></span></div>
-    <div class="pd-body">${bills.map(e=>billRowHTML(p,e)).join("")||`<p class="note" style="padding:8px 8px 4px">${hiddenCount?`${hiddenCount} paid bill${hiddenCount===1?"":"s"} hidden.`:"No bills on this payday yet."}</p>`}
+    <div class="pd-body">${bills.map(e=>billRowHTML(p,e)).join("")||`<p class="note" style="padding:8px 8px 4px">${hiddenCount?`${hiddenCount} paid bill${hiddenCount===1?"":"s"} hidden.`:"No outgoings on this payday yet."}</p>`}
       <div class="pd-actions"><button class="btn sm gold" data-a="add"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>Bill</button>
       <button class="btn sm ghost" data-a="more" aria-label="More options for ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm12 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button></div></div></div>`;
 }
@@ -1345,9 +1345,9 @@ function paydayMenu(id){
     ${p.expenses.length?`<button class="menu-item" data-m="all"><svg viewBox="0 0 24 24"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41 6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>${p.expenses.some(e=>!e.done)?"Mark all paid":"Mark all unpaid"}</button>`:""}
     <button class="menu-item" data-m="edit"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>Edit name, date or amount</button>
     <button class="menu-item" data-m="repeat"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Repeat this payday</button>
-    <button class="menu-item" data-m="copy"><svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>Copy bills from another payday</button>
+    <button class="menu-item" data-m="copy"><svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>Copy outgoings from another payday</button>
     <button class="menu-item bad" data-m="del"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>Delete payday</button></div>`);
-  const ma=b.querySelector('[data-m="all"]');if(ma)ma.onclick=()=>{const anyUnpaid=p.expenses.some(e=>!e.done);closeSheet();buzz(16);commit(()=>p.expenses.forEach(e=>{if(e.done!==anyUnpaid){e.done=anyUnpaid;if(anyUnpaid){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}}}),anyUnpaid?`All ${p.name} bills marked paid`:`${p.name} bills marked unpaid`);};
+  const ma=b.querySelector('[data-m="all"]');if(ma)ma.onclick=()=>{const anyUnpaid=p.expenses.some(e=>!e.done);closeSheet();buzz(16);commit(()=>p.expenses.forEach(e=>{if(e.done!==anyUnpaid){e.done=anyUnpaid;if(anyUnpaid){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}}}),anyUnpaid?`All ${p.name} outgoings marked paid`:`${p.name} outgoings marked unpaid`);};
   b.querySelector('[data-m="edit"]').onclick=()=>paydayForm(id);
   b.querySelector('[data-m="repeat"]').onclick=()=>repeatForm(id);
   b.querySelector('[data-m="copy"]').onclick=()=>copyBillsForm(id);
@@ -1365,18 +1365,18 @@ function billForm(pdId,exId,preset){
   const e=isNew?{label:preset?preset.label:"",amount:"",done:!!(preset&&preset.done)}:p.expenses.find(x=>x.id===exId);if(!e)return;
   const labels=[];state.paydays.forEach(x=>x.expenses.forEach(y=>labels.push(y.label)));
   const auto=detectCat(e.label);
-  const b=openSheet(`<h3>${preset&&preset.title?esc(preset.title):isNew?"Add a bill":"Edit bill"}</h3>${preset?`<p class="sub">Added to ${esc(p.name)} (${fmtShortDate(p.date)}) as already paid. Close this if you spent nothing.</p>`:""}
+  const b=openSheet(`<h3>${preset&&preset.title?esc(preset.title):isNew?"Add an outgoing":"Edit outgoing"}</h3>${preset?`<p class="sub">Added to ${esc(p.name)} (${fmtShortDate(p.date)}) as already paid. Close this if you spent nothing.</p>`:""}
     <div class="field"><label for="fLabel">What is it?</label><input class="inp" id="fLabel" list="dlLabels" autocomplete="off" placeholder="e.g. Electric and Gas" value="${esc(e.label)}">${datalist("dlLabels",labels)}</div>
     <div class="two"><div class="field"><label for="fAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${e.amount===""?"":e.amount}"></div></div>
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
-    <div class="field"><label>Whose bill</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
+    <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
     <div class="field ${e.done&&!isNew?"":"hidden"}" id="fActWrap" style="margin-top:4px"><label for="fAct">Actually cost (leave blank if it was the same)</label><div class="money-inp"><span>£</span><input class="inp num" id="fAct" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${e.amount===""?"0.00":Number(e.amount).toFixed(2)}" value="${e.actual!==undefined?e.actual:""}"></div></div>
-    ${e.recurId&&state.recurring.some(r=>r.id===e.recurId)?`<p class="note">↻ This bill repeats on every ${esc((state.recurring.find(r=>r.id===e.recurId)||{}).paydayName||"")}. Change or stop it under More → Repeating bills.</p>`
+    ${e.recurId&&state.recurring.some(r=>r.id===e.recurId)?`<p class="note">↻ This outgoing repeats on every ${esc((state.recurring.find(r=>r.id===e.recurId)||{}).paydayName||"")}. Change or stop it under More → Repeating outgoings.</p>`
       :`<button class="switch" id="fRep" type="button"><span class="sw"></span><span id="fRepTxt">Repeat on every ${esc(p.name)}</span></button>
     <div class="field hidden" id="fRepWrap" style="margin-top:4px"><div class="seg" id="fFreq"><button type="button" data-f="every" class="on">Every one</button><button type="button" data-f="monthly">First each month</button></div></div>`}
-    <div class="sheet-foot">${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}<button class="btn gold" id="fSave">${preset?"Save what I spent":isNew?"Add bill":"Save"}</button></div>`);
+    <div class="sheet-foot">${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}<button class="btn gold" id="fSave">${preset?"Save what I spent":isNew?"Add outgoing":"Save"}</button></div>`);
   const lab=b.querySelector("#fLabel"),amt=b.querySelector("#fAmt"),cat=b.querySelector("#fCat");
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
@@ -1410,7 +1410,7 @@ function billForm(pdId,exId,preset){
   lab.addEventListener("input",syncLock);syncLock();
   b.querySelector("#fSave").onclick=()=>{
     const label=lab.value.trim();const amount=r2(parseFloat(amt.value));
-    if(!label){lab.focus();toast("Give the bill a name");return;}
+    if(!label){lab.focus();toast("Give the outgoing a name");return;}
     if(!(amount>0)){amt.focus();toast("Enter an amount");return;}
     const lockNow=lockSw.classList.contains("on")||isWedding({label});
     if(wasLocked&&!lockOpen()){const base=Number(e.lockBase||e.amount)||amount;
@@ -1429,7 +1429,7 @@ function billForm(pdId,exId,preset){
       const keep=(!isNew&&e)?e.id:null;
       const alt=sortedPaydays().find(q=>q.date>=getTodayISO()&&q.id!==target.id&&getPaydaySpare(q)-newEff>=-0.005);
       const er=b.querySelector("#fErr");er.classList.remove("hidden");
-      er.innerHTML=`<span class="neg">That would put ${esc(target.name)} (${fmtDayMonth(target.date)}) ${fmtMoney(-after)} into minus — there's no overdraft.</span>${alt?` <button class="link" id="fAlt" type="button" style="padding:0">Use ${fmtShortDate(alt.date)} · ${esc(alt.name)} instead</button>`:" Lower the amount or move another bill first."}`;
+      er.innerHTML=`<span class="neg">That would put ${esc(target.name)} (${fmtDayMonth(target.date)}) ${fmtMoney(-after)} into minus — there's no overdraft.</span>${alt?` <button class="link" id="fAlt" type="button" style="padding:0">Use ${fmtShortDate(alt.date)} · ${esc(alt.name)} instead</button>`:" Lower the amount or move another outgoing first."}`;
       const ab=b.querySelector("#fAlt");if(ab)ab.onclick=()=>{b.querySelector("#fPd").value=alt.id;if(![...b.querySelector("#fPd").options].some(o=>o.value===alt.id)){const o=document.createElement("option");o.value=alt.id;o.textContent=`${fmtShortDate(alt.date)} — ${alt.name}`;b.querySelector("#fPd").appendChild(o);b.querySelector("#fPd").value=alt.id;}er.classList.add("hidden");};
       buzz(30);return;
     }
@@ -1468,7 +1468,7 @@ function paydayForm(id){
     if(!name){nm.focus();toast("Give the payday a name");return;}
     if(!date){toast("Pick a date");return;}
     if(!isNew&&date!==p.date&&p.expenses.some(e=>isLocked(e)&&!e.done)&&!lockOpen()){closeSheet();lockGate(()=>paydayForm(id));return;}
-    if(!isNew&&(income||0)<plannedOf(p)-0.005){toast(`Its bills add up to ${fmtMoney(plannedOf(p))} — move some first, there's no overdraft`);buzz(30);return;}
+    if(!isNew&&(income||0)<plannedOf(p)-0.005){toast(`Its outgoings add up to ${fmtMoney(plannedOf(p))} — move some first, there's no overdraft`);buzz(30);return;}
     closeSheet();buzz(10);let newId=null;
     commit(()=>{if(isNew){newId=uid("pd");state.paydays.push({id:newId,month:date.slice(0,7),date,name,income:income||0,expenses:[]});openPaydays.add(newId);}
       else{p.name=name;p.date=date;p.month=date.slice(0,7);p.income=income||0;}
@@ -1480,10 +1480,10 @@ function paydayForm(id){
 function repeatForm(id){
   const p=state.paydays.find(x=>x.id===id);if(!p)return;
   let freq="month";
-  const b=openSheet(`<h3>Repeat ${esc(p.name)}</h3><p class="sub">Creates future copies. Bills are copied as unpaid. Dates that already have this payday are skipped.</p>
+  const b=openSheet(`<h3>Repeat ${esc(p.name)}</h3><p class="sub">Creates future copies. Outgoings are copied as unpaid. Dates that already have this payday are skipped.</p>
     <div class="field"><label>How often</label><div class="seg" id="rFreq"><button data-f="week">Weekly</button><button data-f="2week">2 weeks</button><button data-f="4week">4 weeks</button><button data-f="month" class="on">Monthly</button></div></div>
     <div class="field"><label for="rTimes">How many copies</label><input class="inp" id="rTimes" type="number" min="1" max="52" value="3" inputmode="numeric"></div>
-    <button class="switch on" id="rBills" type="button"><span class="sw"></span><span>Copy its ${p.expenses.length} bill${p.expenses.length===1?"":"s"} too</span></button>
+    <button class="switch on" id="rBills" type="button"><span class="sw"></span><span>Copy its ${p.expenses.length} outgoing${p.expenses.length===1?"":"s"} too</span></button>
     <p class="note" id="rPreview"></p>
     <div class="sheet-foot"><button class="btn ghost" id="rCancel">Cancel</button><button class="btn gold" id="rGo">Create copies</button></div>`);
   const dates=()=>{const n=Math.max(1,Math.min(52,parseInt(b.querySelector("#rTimes").value)||1));const out=[];
@@ -1550,12 +1550,12 @@ function limitsForm(intro){
 /* ---------- SEARCH ---------- */
 $("#searchBtn").onclick=()=>openSearch("");
 function openSearch(initial){
-  const b=openSheet(`<div class="search-top"><h3>Find a bill</h3><input class="inp" id="sQ" type="search" placeholder="Bill or payday name" autocomplete="off" style="margin-top:12px"><p class="note" id="sSum"></p></div><div id="sRes"></div>`,{tall:true});
+  const b=openSheet(`<div class="search-top"><h3>Find an outgoing</h3><input class="inp" id="sQ" type="search" placeholder="Outgoing or payday name" autocomplete="off" style="margin-top:12px"><p class="note" id="sSum"></p></div><div id="sRes"></div>`,{tall:true});
   const q=b.querySelector("#sQ");
   const run=()=>{const v=q.value.trim().toLowerCase();const res=[];
     if(v.length>=2)sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if((e.label||"").toLowerCase().includes(v)||(p.name||"").toLowerCase().includes(v))res.push({p,e});}));
     const tot=r2(res.reduce((s,x)=>s+x.e.amount,0)),unpaid=r2(res.filter(x=>!x.e.done).reduce((s,x)=>s+x.e.amount,0));
-    b.querySelector("#sSum").innerHTML=v.length<2?"Type at least two letters.":res.length?`${res.length} bill${res.length===1?"":"s"} · <span class="num">${fmtMoney(tot)}</span> total · <span class="num">${fmtMoney(unpaid)}</span> unpaid`:"No bills match.";
+    b.querySelector("#sSum").innerHTML=v.length<2?"Type at least two letters.":res.length?`${res.length} outgoing${res.length===1?"":"s"} · <span class="num">${fmtMoney(tot)}</span> total · <span class="num">${fmtMoney(unpaid)}</span> unpaid`:"No bills match.";
     b.querySelector("#sRes").innerHTML=res.length?`<div class="rows">${res.slice(0,150).map(x=>billRowHTML(x.p,x.e,{showPayday:true})).join("")}</div>`:"";
     wireRows(b.querySelector("#sRes"));};
   q.value=initial||"";q.oninput=run;run();if(!initial)setTimeout(()=>q.focus(),280);
@@ -1592,7 +1592,7 @@ function waveBar(pct,ppct){
 function goalLine(g,s){
   if(s.reach==="done")return `Reached — ${fmtMoney(s.saved)} saved`;
   if(s.reach)return `On track for ${fmtShortDate(s.reach)}`+(g.deadline&&s.reach>g.deadline?` · <span class="neg">after deadline</span>`:"");
-  return s.cs.length?`<span class="neg">${fmtMoney(r2(s.target-s.planned))} short</span> with what's planned`:"No bills linked yet";
+  return s.cs.length?`<span class="neg">${fmtMoney(r2(s.target-s.planned))} short</span> with what's planned`:"No outgoings linked yet";
 }
 function renderGoals(){
   const el=$("#v-goals");
@@ -1613,7 +1613,7 @@ function goalSheet(id){
   const b=openSheet(`<h3>${esc(g.name)}</h3><p class="sub num">${fmtMoney(s.saved)} saved of ${fmtMoney(s.target)}${g.deadline?` · deadline ${fmtShortDate(g.deadline)}`:""}</p>
     ${waveBar(pct,ppct)}
     <p class="goal-meta">${goalLine(g,s)}.${s.next&&s.reach!=="done"?` Next: <span class="num">${fmtMoney(s.next.amount)}</span> on ${fmtDayMonth(s.next.date)}.`:""}</p>
-    <div class="two" style="margin-top:14px"><button class="btn" id="gLink">Choose bills</button><button class="btn ghost" id="gEdit">Edit goal</button></div>
+    <div class="two" style="margin-top:14px"><button class="btn" id="gLink">Choose outgoings</button><button class="btn ghost" id="gEdit">Edit goal</button></div>
     <div id="gRows" style="margin-top:14px">${s.cs.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2)">${s.cs.map(c=>billRowHTML(c.p,c.e,{showPayday:true,swipe:false})).join("")}</div>`:""}</div>`,{tall:s.cs.length>4});
   b.querySelector("#gLink").onclick=()=>linkBillsForm(id);b.querySelector("#gEdit").onclick=()=>goalForm(id);
   wireRows(b.querySelector("#gRows"));
@@ -1624,8 +1624,8 @@ function goalForm(id){
     <div class="field"><label for="gName">Goal</label><input class="inp" id="gName" placeholder="e.g. Wedding" value="${esc(g.name)}"></div>
     <div class="two"><div class="field"><label for="gT">Target</label><div class="money-inp"><span>£</span><input class="inp num" id="gT" type="number" inputmode="decimal" step="0.01" value="${g.target===""?"":g.target}"></div></div>
     <div class="field"><label for="gD">Deadline (optional)</label><input class="inp" id="gD" type="date" value="${esc(g.deadline||"")}"></div></div>
-    <div class="field"><label for="gK">Also count bills containing</label><input class="inp" id="gK" placeholder="comma separated, e.g. ring, registrar" value="${esc((g.keywords||[]).join(", "))}"></div>
-    <p class="note">Bills whose names contain the goal name or any of these words are counted automatically. Ticked (paid) bills count as saved.</p>
+    <div class="field"><label for="gK">Also count outgoings containing</label><input class="inp" id="gK" placeholder="comma separated, e.g. ring, registrar" value="${esc((g.keywords||[]).join(", "))}"></div>
+    <p class="note">Outgoings whose names contain the goal name or any of these words are counted automatically. Ticked (paid) bills count as saved.</p>
     <div class="sheet-foot">${isNew?"":`<button class="btn danger" id="gDel">Delete</button>`}<button class="btn gold" id="gSave">${isNew?"Create goal":"Save"}</button></div>`);
   if(isNew)setTimeout(()=>b.querySelector("#gName").focus(),280);
   b.querySelector("#gSave").onclick=()=>{const name=b.querySelector("#gName").value.trim(),target=r2(parseFloat(b.querySelector("#gT").value));
@@ -1639,7 +1639,7 @@ function linkBillsForm(id){
   const g=state.goals.find(x=>x.id===id);if(!g)return;const t=getTodayISO();
   const inGoal=new Set(goalContributions(g).map(c=>c.e.id));
   const cand=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-120)).flatMap(p=>p.expenses.map(e=>({p,e})));
-  const b=openSheet(`<h3>Bills for ${esc(g.name)}</h3><p class="sub">Tick the bills that count towards this goal.</p><input class="inp" id="lQ" placeholder="Filter" style="margin-top:12px"><div id="lList" style="margin-top:10px"></div>
+  const b=openSheet(`<h3>Outgoings for ${esc(g.name)}</h3><p class="sub">Tick the outgoings that count towards this goal.</p><input class="inp" id="lQ" placeholder="Filter" style="margin-top:12px"><div id="lList" style="margin-top:10px"></div>
     <div class="sheet-foot" style="position:sticky;bottom:-20px;background:var(--surface);padding:12px 0"><button class="btn gold wide" id="lSave">Save</button></div>`,{tall:true});
   const sel=new Set(inGoal);
   const draw=()=>{const v=b.querySelector("#lQ").value.trim().toLowerCase();
@@ -2323,7 +2323,7 @@ const MORE={
     st(){const bits=[settings.who||"Name not set"];if(native("setReminders"))bits.push(settings.reminders?"reminders on":"reminders off");if(native("setReminders")&&settings.bankCheck)bits.push("bank check "+fmtHour(settings.bankHour||18));if(lockOn())bits.push("locked");return bits.join(" · ");},
     html(){const blocked=settings.reminders&&native("notificationsAllowed")&&!window.BudgetNative.notificationsAllowed();
       return `<div class="field"><label>Whose phone is this?</label><div class="seg" id="whoSeg">${PEOPLE.map(w=>`<button data-w="${w}" class="${settings.who===w?"on":""}">${w}</button>`).join("")}</div></div>
-      ${native("setReminders")?sw("remSw",settings.reminders,"Payday reminders",blocked?'<span class="neg">Notifications are blocked — tap to allow</span>':`${settings.reminderHour||8}am on payday, and 6pm the next day if bills are unticked`)+(settings.reminders?`<div class="seg" id="remHour" style="margin-bottom:6px">${[7,8,9,10].map(h=>`<button data-h="${h}" class="${(settings.reminderHour||8)===h?"on":""}">${h}am</button>`).join("")}</div>`:""):""}
+      ${native("setReminders")?sw("remSw",settings.reminders,"Payday reminders",blocked?'<span class="neg">Notifications are blocked — tap to allow</span>':`${settings.reminderHour||8}am on payday, and 6pm the next day if outgoings are unticked`)+(settings.reminders?`<div class="seg" id="remHour" style="margin-bottom:6px">${[7,8,9,10].map(h=>`<button data-h="${h}" class="${(settings.reminderHour||8)===h?"on":""}">${h}am</button>`).join("")}</div>`:""):""}
       ${native("setReminders")?sw("bankSw",settings.bankCheck,"Daily bank check",settings.who?`A notification at ${fmtHour(settings.bankHour||18)} asking for your bank balances`:"Choose whose phone this is first")+(settings.bankCheck?`<div class="seg" id="bankHour" style="margin-bottom:6px">${[9,12,18,20].map(h=>`<button data-h="${h}" class="${(settings.bankHour||18)===h?"on":""}">${fmtHour(h)}</button>`).join("")}</div>`:""):""}
       ${native("setReminders")&&settings.who==="Sev"?sw("supSw",settings.supportReminder!==false,"Evening check-in","A gentle reminder at 7:30pm when there's money in your accounts — only on this phone"):""}
       ${lockAvail()?sw("lockSw",lockOn(),"App lock","Fingerprint, face or PIN every time the app is opened"):""}`;},
@@ -2347,17 +2347,17 @@ const MORE={
       on("#shopSw",()=>{settings.shopAlerts=!settings.shopAlerts;saveSettings();if(settings.shopAlerts&&locStatus()!=="background")window.BudgetNative.askLocation();if(settings.shopAlerts&&native("askNotifications"))window.BudgetNative.askNotifications();pushShops();renderMore();});
       on("#fixLoc",()=>{if(locStatus()==="foreground")window.BudgetNative.openAppSettings();else window.BudgetNative.askLocation();});
       r.querySelectorAll("[data-delshop]").forEach(b=>b.onclick=()=>{const x=state.shops.find(y=>y.id===b.dataset.delshop);commit(()=>{state.shops=state.shops.filter(y=>y!==x);},`Removed ${x.name}`);});}},
-  repeat:{t:"Repeating bills",
+  repeat:{t:"Repeating outgoings",
     st(){return state.recurring.length?`${state.recurring.length} set up`:"None yet";},
     html(){return `<p class="sub">Added to every future payday they're set on.</p>${state.recurring.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:12px">${state.recurring.map(r=>`<button class="row" data-rule="${esc(r.id)}" style="width:100%"><span class="row-main"><span class="row-t" style="display:block">${esc(r.label)}</span><span class="row-s" style="display:block">${r.freq==="monthly"?"First "+esc(r.paydayName)+" each month":"Every "+esc(r.paydayName)}</span></span><span class="row-amt num">${fmtMoney(r.amount)}</span></button>`).join("")}</div>`:`<p class="note">Turn on “Repeat” when adding a bill, or add one here.</p>`}
-      <button class="btn gold wide" id="newRule" style="margin-top:14px">New repeating bill</button>`;},
+      <button class="btn gold wide" id="newRule" style="margin-top:14px">New repeating outgoing</button>`;},
     wire(r,on){on("#newRule",()=>ruleForm(null));r.querySelectorAll("[data-rule]").forEach(b=>b.onclick=()=>ruleForm(b.dataset.rule));}},
   display:{t:"Display",
     st(){return `${phoneColours()?(settings.colours==="phone"?"Phone colours · ":"Budget gold · "):""}${settings.theme[0].toUpperCase()+settings.theme.slice(1)} theme · ${({100:"normal",115:"large",130:"larger"})[settings.textSize||100]} text`;},
     html(){return `${phoneColours()?`<div class="field"><label>Colours</label><div class="seg" id="palSeg"><button data-c="phone" class="${settings.colours==="phone"?"on":""}">From my phone</button><button data-c="budget" class="${settings.colours!=="phone"?"on":""}">Budget gold</button></div></div>`:""}
       <div class="field"><label>Theme</label><div class="seg" id="themeSeg">${["system","dark","light"].map(t=>`<button data-t="${t}" class="${settings.theme===t?"on":""}">${t[0].toUpperCase()+t.slice(1)}</button>`).join("")}</div></div>
       <div class="field"><label>Text size</label><div class="seg" id="sizeSeg">${[[100,"Normal"],[115,"Large"],[130,"Larger"]].map(([v,l])=>`<button data-z="${v}" class="${(settings.textSize||100)===v?"on":""}">${l}</button>`).join("")}</div></div>
-      <div style="margin-top:8px">${sw("hidePaid",settings.hidePaid,"Hide paid bills in paydays")}${sw("haptics",settings.haptics,"Vibrate on taps")}${native("setKeepScreenOn")?sw("awake",settings.keepAwake,"Keep screen on","For a tablet on the wall — stays lit and syncs every few minutes"):""}</div>`;},
+      <div style="margin-top:8px">${sw("hidePaid",settings.hidePaid,"Hide paid outgoings in paydays")}${sw("haptics",settings.haptics,"Vibrate on taps")}${native("setKeepScreenOn")?sw("awake",settings.keepAwake,"Keep screen on","For a tablet on the wall — stays lit and syncs every few minutes"):""}</div>`;},
     wire(r,on){r.querySelectorAll("#palSeg button").forEach(b=>b.onclick=()=>{settings.colours=b.dataset.c;saveSettings();applyTheme();renderAll();renderMore();});
       r.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{settings.theme=b.dataset.t;saveSettings();applyTheme();renderMore();});
       r.querySelectorAll("#sizeSeg button").forEach(b=>b.onclick=()=>{settings.textSize=+b.dataset.z;saveSettings();applyTextSize();renderMore();});
@@ -2368,7 +2368,7 @@ const MORE={
     st(){return "Save, restore or export to a spreadsheet";},
     html(){return `<p class="sub">A backup holds every payday, bill and goal. Restoring replaces what's on this phone — you can undo straight after.</p>
       <div style="display:grid;gap:10px;margin-top:14px"><button class="btn gold" id="expJson">Save backup</button><button class="btn" id="impJson">Restore backup</button><button class="btn ghost" id="expCsv">Export spreadsheet (CSV)</button></div>
-      <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} bills · ${state.goals.length} goals · version 2.4</p>`;},
+      <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} outgoings · ${state.goals.length} goals · version 2.4</p>`;},
     wire(r,on){on("#expJson",()=>downloadFile(`budget-backup-${getTodayISO()}.json`,"application/json",JSON.stringify({schemaVersion:1,exported:new Date().toISOString(),...state},null,2)));
       on("#impJson",()=>$("#importFile").click());
       on("#expCsv",()=>downloadFile(`matt-and-sev-budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state)));}}
@@ -2392,18 +2392,18 @@ $("#importFile").onchange=async ev=>{const f=ev.target.files[0];ev.target.value=
 function ruleForm(id){
   const isNew=!id;const r=isNew?{label:"",amount:"",paydayName:"",freq:"every"}:state.recurring.find(x=>x.id===id);if(!r)return;
   const names=[...new Set(state.paydays.map(p=>p.name))].sort();let freq=r.freq||"every",who=r.who||"";
-  const b=openSheet(`<h3>${isNew?"New repeating bill":"Repeating bill"}</h3><p class="sub">Added automatically to every future payday it's set on.</p>
-    <div class="field"><label for="rLabel">Bill</label><input class="inp" id="rLabel" value="${esc(r.label)}" placeholder="e.g. Rent"></div>
+  const b=openSheet(`<h3>${isNew?"New repeating outgoing":"Repeating bill"}</h3><p class="sub">Added automatically to every future payday it's set on.</p>
+    <div class="field"><label for="rLabel">Outgoing</label><input class="inp" id="rLabel" value="${esc(r.label)}" placeholder="e.g. Rent"></div>
     <div class="two"><div class="field"><label for="rAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="rAmt" type="number" inputmode="decimal" step="0.01" value="${r.amount===""?"":r.amount}"></div></div>
     <div class="field"><label for="rPd">On</label><select class="inp" id="rPd">${names.map(n=>`<option ${n===r.paydayName?"selected":""}>${esc(n)}</option>`).join("")}</select></div></div>
     <div class="field"><label>How often</label><div class="seg" id="rF"><button data-f="every" class="${freq==="every"?"on":""}">Every one</button><button data-f="monthly" class="${freq==="monthly"?"on":""}">First each month</button></div></div>
-    <div class="field"><label>Whose bill</label><div class="seg" id="rW">${["","Matt","Sev"].map(w=>`<button data-w="${w}" class="${who===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
+    <div class="field"><label>Whose outgoing</label><div class="seg" id="rW">${["","Matt","Sev"].map(w=>`<button data-w="${w}" class="${who===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     ${isNew?"":`<p class="note">Saving updates the unpaid copies from today onwards.</p>`}
     <div class="sheet-foot">${isNew?"":'<button class="btn danger" id="rDel">Stop</button>'}<button class="btn gold" id="rSave">${isNew?"Create":"Save"}</button></div>`);
   const seg=(sel,set)=>b.querySelectorAll(sel+" button").forEach(x=>x.onclick=()=>{set(x);b.querySelectorAll(sel+" button").forEach(y=>y.classList.toggle("on",y===x));});
   seg("#rF",x=>freq=x.dataset.f);seg("#rW",x=>who=x.dataset.w);
   b.querySelector("#rSave").onclick=()=>{const label=b.querySelector("#rLabel").value.trim(),amount=r2(parseFloat(b.querySelector("#rAmt").value)),pn=b.querySelector("#rPd").value;
-    if(!label||!(amount>0)||!pn){toast("Fill in the bill, amount and payday");return;}closeSheet();
+    if(!label||!(amount>0)||!pn){toast("Fill in the outgoing, amount and payday");return;}closeSheet();
     commit(()=>{if(isNew){const nr={id:uid("rb"),label,amount,paydayName:pn,freq,from:getTodayISO()};if(who)nr.who=who;state.recurring.push(nr);}
       else{const t=getTodayISO();Object.assign(r,{label,amount,paydayName:pn,freq});if(who)r.who=who;else delete r.who;
         state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.recurId===r.id&&!e.done&&p.date>=t){e.label=label;e.amount=amount;if(who)e.who=who;else delete e.who;}}));}},
@@ -2446,8 +2446,8 @@ function buildBudgetCsv(st) {
       "Payday Income (£)",
       "Payday Total Budgeted (£)",
       "Payday Spare (£)",
-      "Bill Name",
-      "Bill Amount (£)",
+      "Outgoing Name",
+      "Outgoing Amount (£)",
       "Paid Status"
     ].map(csvCell).join(",")
   ];
