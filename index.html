@@ -58,6 +58,13 @@ svg{display:block}
 .ibtn{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:var(--muted);position:relative}
 .ibtn:active{background:var(--surface-2)}
 .ibtn svg{width:22px;height:22px;fill:currentColor}
+.badge{position:absolute;right:5px;top:5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;border:2px solid var(--bg)}
+.nitem{display:flex;gap:12px;padding:11px 6px;border-radius:14px}
+.nitem + .nitem{border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.nitem.new{background:var(--gold-soft)}
+.nic{width:36px;height:36px;border-radius:12px;flex:0 0 36px;display:grid;place-items:center;font-size:17px;background:var(--surface-2)}
+.ntext{font-size:14px;line-height:1.4}
+.nmeta{font-size:12px;color:var(--faint);margin-top:2px}
 .sync-dot{position:absolute;right:9px;top:9px;width:9px;height:9px;border-radius:50%;background:var(--faint);border:2px solid var(--bg)}
 .sync-dot.ok{background:var(--good)} .sync-dot.busy{background:var(--gold);animation:pulse 1s infinite alternate} .sync-dot.err{background:var(--bad)}
 @keyframes pulse{to{opacity:.35}}
@@ -286,7 +293,9 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .opt-r{font-weight:700;font-size:13.5px;white-space:nowrap}
 .sched{margin-top:12px}
 .verdict{padding:14px;border-radius:16px;margin-top:14px;font-size:14px;line-height:1.5}
-.verdict.ok{background:var(--good-soft)} .verdict.bad{background:var(--bad-soft)}
+.verdict.ok{background:var(--good-soft)}
+.moves{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--gold-soft);display:flex;flex-direction:column;gap:6px;font-size:13px}
+.mv{display:flex;justify-content:space-between;gap:10px}.mv span:last-child{white-space:nowrap;color:var(--muted)} .verdict.bad{background:var(--bad-soft)}
 
 /* ---------- chart ---------- */
 .bars{display:flex;align-items:flex-end;gap:5px;height:130px;padding-top:18px;position:relative}
@@ -454,6 +463,7 @@ input[type=number]{-moz-appearance:textfield}
 <header class="bar"><div class="bar-in">
   <div class="brand"><img src="./icon.svg" alt="">Budget</div>
   <div class="bar-sp"></div>
+  <button class="ibtn" id="bellBtn" aria-label="Notifications"><svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span class="badge hidden" id="bellBadge"></span></button>
   <button class="ibtn" id="searchBtn" aria-label="Search bills"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>
   <button class="ibtn" id="syncBtn" aria-label="Sync"><svg viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg><span class="sync-dot" id="syncDot"></span></button>
 </div></header>
@@ -750,6 +760,33 @@ function fmtHour(h){return h===12?"12pm":h>12?(h-12)+"pm":h+"am";}
 function agoShort(ms){const m=Math.round((Date.now()-ms)/60000);if(m<60)return m<2?"now":m+"m ago";const h=Math.round(m/60);if(h<24)return h+"h ago";return Math.round(h/24)+"d ago";}
 function agoText(ms){const m=Math.round((Date.now()-ms)/60000);if(m<1)return "just now";if(m<60)return m+" min ago";const h=Math.round(m/60);if(h<24)return h+(h===1?" hour ago":" hours ago");const d=Math.round(h/24);return d===1?"yesterday":d+" days ago";}
 
+/* ---------- notification centre ---------- */
+function localLog(){try{return JSON.parse(lsGet("budget_notif_log")||"[]");}catch(e){return [];}}
+function addLocal(text,kind){const l=localLog();l.push({id:uid("n"),at:Date.now(),text,kind});lsSet("budget_notif_log",JSON.stringify(l.slice(-120)));updateBell();}
+function recordDelivered(){   // reminders that went off since we last looked
+  let list=[];try{list=JSON.parse(lsGet("budget_rem_list")||"[]");}catch(e){}
+  const since=+(lsGet("budget_rem_checked")||Date.now()),now=Date.now();const l=localLog();
+  list.filter(x=>x.at>since&&x.at<=now).forEach(x=>l.push({id:uid("n"),at:x.at,text:`${x.title} — ${x.text}`,kind:"reminder"}));
+  lsSet("budget_notif_log",JSON.stringify(l.slice(-120)));lsSet("budget_rem_checked",String(now));
+}
+function feed(){
+  const a=state.activity.map(x=>({at:x.at,text:x.text,who:x.who,kind:/^Texted /.test(x.text)?"text":/^Moved .* so it's paid off in time|^Moved .* sooner/.test(x.text)?"auto":"change"}));
+  return [...a,...localLog()].sort((x,y)=>y.at-x.at).slice(0,80);
+}
+function unreadCount(){const seen=+(lsGet("budget_notif_seen")||0);return feed().filter(x=>x.at>seen&&!(x.kind==="change"&&x.who&&x.who===settings.who)).length;}
+function updateBell(){const n=unreadCount(),b=$("#bellBadge");if(!b)return;b.textContent=n>9?"9+":String(n);b.classList.toggle("hidden",!n);}
+function openCentre(){
+  const seen=+(lsGet("budget_notif_seen")||0);const items=feed();
+  const icon=k=>({text:"💬",reminder:"🔔",auto:"🔧",change:"✏️"})[k]||"•";
+  const t=getTodayISO();const day=ms=>toISO(new Date(ms));
+  const groups=[["Today",items.filter(x=>day(x.at)===t)],["Earlier",items.filter(x=>day(x.at)!==t)]].filter(g=>g[1].length);
+  openSheet(`<h3>Notifications</h3><p class="sub">Changes from both phones, texts sent, and reminders that went out.</p>
+    ${groups.length?groups.map(([h,list])=>`<div class="block-h" style="margin-top:16px"><h2 style="font-size:15px">${h}</h2></div><div>${list.map(x=>`<div class="nitem ${x.at>seen?"new":""}"><span class="nic">${icon(x.kind)}</span><div><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${agoText(x.at)}</div></div></div>`).join("")}</div>`).join("")
+      :`<div class="empty" style="margin-top:14px"><b>Nothing yet</b>Changes, texts and reminders will show here.</div>`}`,{tall:true});
+  lsSet("budget_notif_seen",String(Date.now()));updateBell();
+}
+$("#bellBtn").onclick=()=>{buzz(6);openCentre();};
+
 /* ---------- reminders (Android app only) ---------- */
 let remTimer=null;
 function scheduleReminders(){clearTimeout(remTimer);remTimer=setTimeout(pushReminders,800);}
@@ -770,6 +807,7 @@ function pushReminders(){
   }
   if(settings.bankCheck&&settings.who){const t=getTodayISO();const h=settings.bankHour||18;
     for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling balances (and the joint ones if you've checked them).`,open:"balance"});}}
+  lsSet("budget_rem_list",JSON.stringify(list.filter(x=>x.at>Date.now()).map(x=>({at:x.at,title:x.title,text:x.text}))));
   try{window.BudgetNative.setReminders(JSON.stringify(list.filter(x=>x.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,60)));}catch(e){}
 }
 
@@ -828,7 +866,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet();});
 /* =====================================================================
    Rendering
    ===================================================================== */
-function renderAll(){renderView(currentView);}
+function renderAll(){renderView(currentView);updateBell();}
 function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore})[v]();}
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
 
@@ -1747,18 +1785,23 @@ function borrowForm(){
     <div id="lnPlan"></div>
     <div class="sheet-foot"><button class="btn ghost" id="lnCancel">Cancel</button><button class="btn gold" id="lnSave" disabled>Add repayments</button></div>`,{tall:true});
   setTimeout(()=>b.querySelector("#lnAmt").focus(),280);b.querySelector("#lnCancel").onclick=closeSheet;
-  const MODES=[["asap","ASAP"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];let mode=null,plan=null;
+  const MODES=[["fast","Fastest"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];let mode=null,plan=null,fast=null;
   const draw=()=>{
     const amt=r2(parseFloat(b.querySelector("#lnAmt").value)||0);
-    const plans=Object.fromEntries(MODES.map(([m])=>[m,amt>0?loanPlan(amt,m):null]));
-    if(mode===null||!plans[mode])mode=[1,2,3,6,"asap"].find(m=>plans[m])||1;   // shortest even plan that fits; ASAP if nothing else does
+    fast=amt>0?fastestLoanPlan(amt):null;
+    const plans={fast:fast?fast.plan.map(x=>({p:state.paydays.find(q=>q.id===x.pid),amount:x.amount})):null};
+    [1,2,3,6].forEach(m=>plans[m]=amt>0?loanPlan(amt,m):null);
+    if(mode===null||!plans[mode])mode=(fast&&fast.withinCap)?"fast":[1,2,3].find(m=>plans[m])||(fast?"fast":6);
     b.querySelector("#lnMode").innerHTML=MODES.map(([m,l])=>`<button type="button" data-m="${m}" class="${String(m)===String(mode)?"on":""}" ${amt>0&&!plans[m]?'style="opacity:.4"':""}>${l}</button>`).join("");
-    b.querySelectorAll("#lnMode button").forEach(x=>x.onclick=()=>{const m=x.dataset.m==="asap"?"asap":+x.dataset.m;if(!plans[m]){toast("Not enough spare for that — try a longer time");return;}mode=m;draw();});
+    b.querySelectorAll("#lnMode button").forEach(x=>x.onclick=()=>{const m=x.dataset.m==="fast"?"fast":+x.dataset.m;if(!plans[m]){toast("Not enough spare for that — try another option");return;}mode=m;draw();});
     plan=plans[mode];
-    b.querySelector("#lnPlan").innerHTML=!amt?"":plan?`<div class="verdict ok">Paid back in ${plan.length} payment${plan.length===1?"":"s"} — all done by <strong>${fmtShortDate(plan[plan.length-1].p.date)}</strong>.
+    const end=plan&&plan[plan.length-1].p.date,over=end&&end>addMonthsISO(getTodayISO(),3);
+    const moves=mode==="fast"&&fast?fast.moves:[];
+    b.querySelector("#lnPlan").innerHTML=!amt?"":plan?`<div class="verdict ${over?"bad":"ok"}">Paid back in ${plan.length} payment${plan.length===1?"":"s"} — all done by <strong>${fmtShortDate(end)}</strong>.${over?" That's longer than 3 months — pick Fastest if you can.":""}
+      ${moves.length?`<div class="moves"><strong>To pay it back this fast, we'll move:</strong>${moves.map(m=>`<div class="mv"><span>${esc(m.kind==="bnpl"?m.label+" — all 4 payments":m.label)}</span><span class="num">${fmtShort(m.amount)} · ${fmtDayMonth(m.fromDate)} → ${fmtDayMonth(m.toDate)}</span></div>`).join("")}<span class="faint" style="font-size:12px">Rent, council tax, food, bills and pay-later plans already started stay where they are.</span></div>`:""}
       <div class="rows sched" style="background:var(--surface)">${plan.map((x,i)=>`<div class="row"><div class="row-main"><div class="row-t">${ordinal(i+1)} payment</div><div class="row-s">${fmtShortDate(x.p.date)} · ${esc(x.p.name)}</div></div><div class="row-amt num">${fmtMoney(x.amount)}</div></div>`).join("")}</div></div>`
-      :`<div class="verdict bad">There isn't enough spare across your upcoming paydays to pay back ${fmtMoney(amt)}. Add more paydays, or move some bills.</div>`;
-    b.querySelector("#lnSave").disabled=!plan;
+      :`<div class="verdict bad">There isn't enough spare to pay back ${fmtMoney(amt)}, even after moving savings and pay-later plans that haven't started. Add more paydays, or move some bills.</div>`;
+    b.querySelector("#lnSave").disabled=!plan;b.querySelector("#lnSave").textContent=moves.length?"Confirm plan":"Add repayments";
   };
   b.querySelector("#lnAmt").oninput=draw;draw();
   b.querySelector("#lnSave").onclick=()=>{
@@ -1766,7 +1809,13 @@ function borrowForm(){
     if(!(amt>0)){toast("Enter how much you borrowed");return;}if(!name){toast("Who was it from?");return;}if(phone.length<10){toast("Enter their phone number");return;}
     if(!plan)return;const loan={id:uid("ln"),name,phone,amount:amt,borrowedOn:getTodayISO(),by:settings.who||""};
     closeSheet();
-    commit(()=>{state.loans.push(loan);plan.forEach((x,i)=>{const t=state.paydays.find(p=>p.id===x.p.id);t.expenses.push({id:uid("ex"),label:`Pay back ${name} (${i+1}/${plan.length})`,amount:x.amount,done:false,cat:"credit",loanId:loan.id,loanN:i+1,loanOf:plan.length});});},
+    const moves=mode==="fast"&&fast?fast.moves:[];
+    commit(()=>{
+      // move flexible payments first
+      moves.forEach(m=>{const legs=m.kind==="bnpl"?m.parts:[{id:m.id,from:m.from,to:m.to}];
+        legs.forEach(l=>{const from=state.paydays.find(p=>p.id===l.from),to=state.paydays.find(p=>p.id===l.to);const e=from&&from.expenses.find(x=>x.id===l.id);if(!e||!to)return;from.expenses=from.expenses.filter(x=>x!==e);to.expenses.push(e);});
+        logAct(`Moved ${m.kind==="bnpl"?m.label+" (all 4 payments)":m.label} from ${fmtDayMonth(m.fromDate)} to ${fmtDayMonth(m.toDate)} so ${name} gets paid back sooner`);});
+      state.loans.push(loan);plan.forEach((x,i)=>{const t=state.paydays.find(p=>p.id===x.p.id);t.expenses.push({id:uid("ex"),label:`Pay back ${name} (${i+1}/${plan.length})`,amount:x.amount,done:false,cat:"credit",loanId:loan.id,loanN:i+1,loanOf:plan.length});});},
       `Added ${plan.length} repayment${plan.length===1?"":"s"} to ${name}`,true,`Borrowed ${fmtMoney(amt)} from ${name} — paying back by ${fmtDayMonth(plan[plan.length-1].p.date)}`);
     if(native("askSms"))window.BudgetNative.askSms();
     setTimeout(()=>loanLetter(loan.id),350);
@@ -1784,6 +1833,46 @@ function loanPlan(amount,mode){
   for(let i=0;i<n;i++){const ym=addMonthsISO(firstYm+"-01",i).slice(0,7);const amt=i===n-1?last:base;
     const pick=ups.find(p=>ymOf(p)===ym&&getPaydaySpare(p)>=amt-0.001);if(!pick)return null;out.push({p:pick,amount:amt});}
   return out;
+}
+
+/* ---------- borrowing comes first: free up room by moving flexible payments later ---------- */
+function isMovableBill(e){
+  if(e.done||e.loanId)return false;if(BNPL_RE.test(e.label||""))return false;
+  const l=(e.label||"").toLowerCase();return e.cat==="save"||/\bsavings?\b|save for/.test(l);
+}
+function bnplGroupsFrom(t){   // pay-later purchases that haven't started yet (nothing paid, first payment today or later)
+  const g=new Map();
+  sortedPaydays().forEach(p=>p.expenses.forEach(e=>{const m=(e.label||"").match(BNPL_RE);if(!m)return;const k=(/clear/i.test(m[2])?"Clearpay":"Zilch")+"|"+m[1].trim();if(!g.has(k))g.set(k,[]);g.get(k).push({p,e,n:+m[3]});}));
+  return [...g.entries()].map(([k,parts])=>({key:k,name:k.split("|")[1],prov:k.split("|")[0],parts:parts.sort((a,b)=>a.n-b.n)}))
+    .filter(x=>x.parts.length===4&&x.parts.every(y=>!y.e.done)&&x.parts[0].p.date>=t);
+}
+function fastestLoanPlan(amount){
+  const t=getTodayISO(),cap=addMonthsISO(t,3);const saved=state;state=clone(state);
+  try{
+    const removed=[];
+    state.paydays.forEach(p=>{if(p.date<t||p.date>cap)return;p.expenses=p.expenses.filter(e=>{if(isMovableBill(e)){removed.push({kind:"bill",e,from:p.id,fromDate:p.date});return false;}return true;});});
+    bnplGroupsFrom(t).filter(g=>g.parts[0].p.date<=cap).forEach(g=>{
+      removed.push({kind:"bnpl",name:g.name,prov:g.prov,parts:g.parts.map(x=>({e:x.e,from:x.p.id,fromDate:x.p.date}))});
+      g.parts.forEach(x=>{x.p.expenses=x.p.expenses.filter(y=>y.id!==x.e.id);});});
+    const plan=loanPlan(amount,"asap");if(!plan)return null;
+    const end=plan[plan.length-1].p.date;
+    plan.forEach((x,i)=>state.paydays.find(p=>p.id===x.p.id).expenses.push({id:"__loan"+i,label:"loan",amount:x.amount,done:false}));
+    const moves=[];
+    // put back anything that falls after the loan is paid off — it doesn't need to move
+    removed.forEach(r=>{const first=r.kind==="bill"?r.fromDate:r.parts[0].fromDate;if(first>end){(r.kind==="bill"?[r]:r.parts).forEach(x=>state.paydays.find(p=>p.id===x.from).expenses.push(x.e));r.stay=true;}});
+    for(const r of removed.filter(x=>!x.stay&&x.kind==="bill")){
+      const amt=effAmt(r.e);const to=sortedPaydays().find(q=>q.date>end&&getPaydaySpare(q)>=amt-0.001);
+      if(!to)return null;to.expenses.push(r.e);moves.push({kind:"bill",id:r.e.id,label:r.e.label,amount:amt,from:r.from,fromDate:r.fromDate,to:to.id,toDate:to.date});
+    }
+    for(const r of removed.filter(x=>!x.stay&&x.kind==="bnpl")){
+      const amts=r.parts.map(x=>Number(x.e.amount)||0);const fp=fourWayPlan(amts,d=>d>end);if(!fp)return null;
+      const order=[...fp.allocs].sort((a,b)=>a.i-b.i);
+      r.parts.forEach((x,i)=>{const to=state.paydays.find(p=>p.id===order[i].payday.id);to.expenses.push(x.e);});
+      moves.push({kind:"bnpl",label:`${r.name} (${r.prov})`,amount:r2(amts.reduce((a,b)=>a+b,0)),fromDate:r.parts[0].fromDate,toDate:order[0].payday.date,
+        parts:r.parts.map((x,i)=>({id:x.e.id,from:x.from,to:order[i].payday.id}))});
+    }
+    return {plan:plan.map(x=>({pid:x.p.id,date:x.p.date,name:x.p.name,amount:x.amount})),moves,end,withinCap:end<=cap};
+  }finally{state=saved;}
 }
 
 /* ---------- repayment letter (PDF) ---------- */
@@ -1866,6 +1955,7 @@ function loanPaidText(e){
     (next?`The next payment will be ${fmtShortDate(next.p.date)}, hope this is okay.`:`That was the last payment, so you've now been paid back in full. Thank you so much.`)+`\nThank you,\n${who}`;
   e.textedAt=Date.now();
   let r="";try{if(native("sendSms"))r=window.BudgetNative.sendSms(loan.phone,msg);}catch(err){r="error";}
+  logAct(`Texted ${loan.name}: ${ordinal(e.loanN||1)} repayment of ${fmtMoney(e.amount)}${r==="sent"?"":" (opened Messages to send)"}`);
   if(r==="sent")toast(`Texted ${loan.name} about the ${ordinal(e.loanN||1)} payment`);
   else{toast(r==="no-permission"?"Allow Budget to send texts to text "+loan.name:"Couldn't text "+loan.name+" automatically — opening Messages");if(native("composeSms"))window.BudgetNative.composeSms(loan.phone,msg);if(r==="no-permission"&&native("askSms"))window.BudgetNative.askSms();}
 }
@@ -1952,11 +2042,8 @@ const MORE={
       <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} bills · ${state.goals.length} goals · version 2.4</p>`;},
     wire(r,on){on("#expJson",()=>downloadFile(`budget-backup-${getTodayISO()}.json`,"application/json",JSON.stringify({schemaVersion:1,exported:new Date().toISOString(),...state},null,2)));
       on("#impJson",()=>$("#importFile").click());
-      on("#expCsv",()=>downloadFile(`matt-and-sev-budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state)));}},
-  activity:{t:"Recent changes",tall:true,
-    st(){const a=state.activity[state.activity.length-1];return a?`${esc(a.who||"Someone")}: ${esc(a.text)}`:"Nothing yet";},
-    html(){return state.activity.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:12px">${state.activity.slice(-30).reverse().map(a=>`<div class="row" style="min-height:48px"><div class="row-main"><div class="row-t" style="white-space:normal;font-weight:500;font-size:14px">${esc(a.text)}</div><div class="row-s">${esc(a.who||"Unknown phone")} · ${agoText(a.at)}</div></div></div>`).join("")}</div>`:`<p class="note">Changes from both phones will show here.</p>`;},
-    wire(){}}
+      on("#expCsv",()=>downloadFile(`matt-and-sev-budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state)));}}
+
 };
 function lockAvail(){try{return native("lockAvailable")&&window.BudgetNative.lockAvailable();}catch(e){return false;}}
 function lockOn(){try{return native("isLockEnabled")&&window.BudgetNative.isLockEnabled();}catch(e){return false;}}
@@ -2189,7 +2276,7 @@ function beginGithubDeviceFlow(){
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;copyText(code);if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;if(native("saveToken"))window.BudgetNative.saveToken(token);updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;updateSyncDot();renderMore();toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){recordDelivered();updateBell();if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -2204,7 +2291,7 @@ updateSyncDot();
 {const n=getTrueNextPayday();if(n){selectedMonth=ymOf(n);openPaydays.add(n.id);}}
 go("home");
 if(gh.token&&settings.autoSync)performGithubSync();
-pushReminders();pushShops();
+recordDelivered();pushReminders();pushShops();updateBell();
 setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
