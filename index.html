@@ -559,7 +559,8 @@ let settings = Object.assign({colours:"phone",theme:"system",autoSync:true,hapti
 function saveSettings(){lsSet(SETTINGS_KEY,JSON.stringify(settings));}
 
 function normaliseState(){
-  ["recurring","activity","shops","bank","bnplLimits","loans"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});if(state.balance===undefined)state.balance=null;
+  ["recurring","activity","shops","bank","bnplLimits","loans"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
+  try{migrateLimits();}catch(e){}   // runs again at start-up once everything is definedif(state.balance===undefined)state.balance=null;
   state.paydays.forEach(p=>{
     if(!Array.isArray(p.expenses))p.expenses=[];
     if(p.date)p.month=p.date.slice(0,7);
@@ -771,8 +772,24 @@ function bankTotal(){const recs=ACCOUNTS.filter(a=>!a.savings).map(a=>bankRec(a.
 
 /* ---------- Clearpay / Zilch: what's available to spend ---------- */
 const PROVIDERS=[{id:"clearpay",name:"Clearpay",re:/clear ?pay/i,cap:550},{id:"zilch",name:"Zilch",re:/zilch/i,cap:240}];
-function bnplOwed(pid,afterDate){const pr=PROVIDERS.find(x=>x.id===pid);let t=0;
-  sortedPaydays().forEach(p=>{if(afterDate&&p.date<=afterDate)return;p.expenses.forEach(e=>{if(!e.done&&pr.re.test(e.label||""))t+=Number(e.amount)||0;});});return r2(t);}
+/* Every unpaid instalment for a provider, with the date its purchase is made (1st payment's payday).
+   start=null means it isn't part of a numbered plan, so it's treated as already bought. */
+function bnplItems(pid){
+  const pr=PROVIDERS.find(x=>x.id===pid);const starts=new Map(),out=[];
+  sortedPaydays().forEach(p=>p.expenses.forEach(e=>{const m=(e.label||"").match(BNPL_RE);if(m&&+m[3]===1){const k=m[1].trim().toLowerCase()+"|"+(/clear/i.test(m[2])?"cp":"z");if(!starts.has(k))starts.set(k,p.date);}}));
+  sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(e.done||!pr.re.test(e.label||""))return;const m=(e.label||"").match(BNPL_RE);
+    const start=m?(starts.get(m[1].trim().toLowerCase()+"|"+(/clear/i.test(m[2])?"cp":"z"))||p.date):null;out.push({date:p.date,start,amount:Number(e.amount)||0});}));
+  return out;
+}
+/* What's owed: today = every unpaid instalment of purchases already made; on a future day = instalments of purchases made by then that are still to come. */
+function bnplOwed(pid,onDate){const t=getTodayISO(),D=onDate&&onDate>t?onDate:null;
+  return r2(bnplItems(pid).filter(x=>(x.start===null||x.start<=(D||t))&&(!D||x.date>D)).reduce((a,x)=>a+x.amount,0));}
+function bnplPlanned(pid){const t=getTodayISO();return r2(bnplItems(pid).filter(x=>x.start!==null&&x.start>t).reduce((a,x)=>a+x.amount,0));}
+function migrateLimits(){
+  state.bnplLimits.forEach(L=>{if(L.v===2)return;const pr=PROVIDERS.find(x=>x.id===L.id);if(!pr)return;
+    let oldOwed=0;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!e.done&&pr.re.test(e.label||""))oldOwed+=Number(e.amount)||0;}));
+    L.available=r2(L.limit-oldOwed);L.limit=r2(L.available+bnplOwed(L.id));L.v=2;});
+}
 function bnplLimit(pid){return state.bnplLimits.find(x=>x.id===pid)||null;}
 function bnplAvailable(pid,onDate){const L=bnplLimit(pid);if(!L)return null;return r2(L.limit-bnplOwed(pid,onDate||null));}
 
@@ -1057,9 +1074,9 @@ function renderHome(){
       ${fc&&fc.low.bal<0?`<span class="tile-s neg">Runs out ${fc.low.now?"now":"by "+fmtDayMonth(fc.low.date)}</span>`:""}</span>
     <svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;
   // pay later card
-  const prov=PROVIDERS.map(pr=>{const L=bnplLimit(pr.id),av=bnplAvailable(pr.id),owed=bnplOwed(pr.id);const pct=L&&L.limit>0?Math.max(0,Math.min(100,av/L.limit*100)):0;
-    return `<div class="pl"><span class="pl-n">${pr.name}</span><span class="pl-v num ${av!==null&&av<=0?"neg":""}">${L?fmtShort(Math.max(0,av)):"—"}</span><span class="pl-s">${L?"available":"tap to set"}${owed?` · ${fmtShort(owed)} owed`:""}</span>${L?`<span class="pl-bar"><i style="width:${pct}%"></i></span>`:""}</div>`;}).join("");
-  const payCard=`<button class="mcard" id="cPay"><div class="mcard-h"><span class="mcard-t">Pay later</span><span class="mcard-s">${bp.length?`${bp.length} purchase${bp.length===1?"":"s"} on the go`:"nothing owed"}</span></div><div class="pl-grid">${prov}</div></button>`;
+  const prov=PROVIDERS.map(pr=>{const L=bnplLimit(pr.id),av=bnplAvailable(pr.id),owed=bnplOwed(pr.id),planned=bnplPlanned(pr.id);const pct=L&&L.limit>0?Math.max(0,Math.min(100,av/L.limit*100)):0;
+    return `<div class="pl"><span class="pl-n">${pr.name}</span><span class="pl-v num ${av!==null&&av<=0?"neg":""}">${L?fmtShort(Math.max(0,av)):"—"}</span><span class="pl-s">${L?"available":"tap to set"} · ${owed?`${fmtShort(owed)} owed`:"nothing owed"}</span>${planned?`<span class="pl-s">${fmtShort(planned)} planned</span>`:""}${L?`<span class="pl-bar"><i style="width:${pct}%"></i></span>`:""}</div>`;}).join("");
+  const payCard=`<button class="mcard" id="cPay"><div class="mcard-h"><span class="mcard-t">Pay later</span><span class="mcard-s">${(()=>{const t=getTodayISO(),now=bp.filter(g=>!g.parts.length||g.parts[0].p.date<=t||!g.item).length,later=bp.length-now;return [now?`${now} bought`:"",later?`${later} planned`:""].filter(Boolean).join(" · ")||"nothing owed";})()}</span></div><div class="pl-grid">${prov}</div></button>`;
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move a bill</span></button>`:"";
@@ -1130,11 +1147,15 @@ function fundSheet(){
   wireRows(b.querySelector("#fundRows"));const fu=b.querySelector("#fundUpd");if(fu)fu.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id==="acc_umay_revolut"));
 }
 function bnplSheet(){
-  const bp=bnplPurchases();
-  const b=openSheet(`<h3>Buy now, pay later</h3><p class="sub">${bp.length?`${fmtMoney(bp.reduce((a,g)=>a+g.left,0))} still to pay across ${bp.length} purchase${bp.length===1?"":"s"}.`:"Nothing owed on Clearpay or Zilch."}</p>
-    <div class="stats" style="margin-top:12px;grid-template-columns:1fr 1fr">${PROVIDERS.map(pr=>{const av=bnplAvailable(pr.id);return `<div class="stat"><div class="stat-l">${pr.name} available</div><div class="stat-v num">${av===null?"—":fmtMoney(Math.max(0,av))}</div></div>`;}).join("")}</div>
+  const bp=bnplPurchases(),t=getTodayISO();
+  const bought=bp.filter(g=>!g.item||g.parts[0].p.date<=t),planned=bp.filter(g=>g.item&&g.parts[0].p.date>t);
+  const row=g=>`<button class="row" data-q="${esc(g.item||g.prov)}" style="width:100%"><span class="row-main"><span class="row-t" style="display:block">${g.item?esc(g.item):"Other "+g.prov+" payments"} <span class="faint" style="font-weight:500">· ${g.prov}</span></span><span class="row-s" style="display:block">${g.item&&g.count<=4?`<span class="dots">${Array.from({length:g.count},(_,i)=>`<i class="${i<g.paid?"on":""}"></i>`).join("")}</span>`:""}${g.item&&g.parts[0].p.date>t?`buying ${fmtDayMonth(g.parts[0].p.date)}`:g.next?`next ${fmtDayMonth(g.next)}`:""}${g.item?` · ends ${fmtDayMonth(g.ends)}`:""}</span></span><span class="row-amt num">${fmtMoney(g.left)}</span></button>`;
+  const owedAll=r2(PROVIDERS.reduce((a,pr)=>a+bnplOwed(pr.id),0)),planAll=r2(PROVIDERS.reduce((a,pr)=>a+bnplPlanned(pr.id),0));
+  const b=openSheet(`<h3>Buy now, pay later</h3><p class="sub num">${fmtMoney(owedAll)} owed now${planAll?` · ${fmtMoney(planAll)} planned`:""}</p>
+    <div class="stats" style="margin-top:12px;grid-template-columns:1fr 1fr">${PROVIDERS.map(pr=>{const av=bnplAvailable(pr.id);return `<div class="stat"><div class="stat-l">${pr.name} available</div><div class="stat-v num">${av===null?"—":fmtMoney(Math.max(0,av))}</div><div class="stat-l" style="margin-top:2px">${fmtMoney(bnplOwed(pr.id))} owed</div></div>`;}).join("")}</div>
     <button class="link" id="limUpd" style="margin-top:6px">Update what's available</button>
-    <div style="margin-top:12px">${bp.length?`<div class="rows" style="background:var(--surface-2)">${bp.map(g=>`<button class="row" data-q="${esc(g.item||g.prov)}" style="width:100%"><span class="row-main"><span class="row-t" style="display:block">${g.item?esc(g.item):"Other "+g.prov+" payments"} <span class="faint" style="font-weight:500">· ${g.prov}</span></span><span class="row-s" style="display:block">${g.item&&g.count<=4?`<span class="dots">${Array.from({length:g.count},(_,i)=>`<i class="${i<g.paid?"on":""}"></i>`).join("")}</span>`:""}${g.next?`next ${fmtDayMonth(g.next)}`:""}${g.item?` · ends ${fmtDayMonth(g.ends)}`:""}</span></span><span class="row-amt num">${fmtMoney(g.left)}</span></button>`).join("")}</div>`:""}</div>`,{tall:bp.length>6});
+    ${bought.length?`<div class="ngroup">Owed now</div><div class="rows" style="background:var(--surface-2)">${bought.map(row).join("")}</div>`:""}
+    ${planned.length?`<div class="ngroup">Planned — not bought yet</div><div class="rows" style="background:var(--surface-2)">${planned.map(row).join("")}</div>`:""}`,{tall:bp.length>4});
   b.querySelectorAll("[data-q]").forEach(x=>x.onclick=()=>openSearch(x.dataset.q));b.querySelector("#limUpd").onclick=()=>limitsForm(false);
 }
 function scrollToPayday(id){requestAnimationFrame(()=>{const c=document.getElementById("pd_"+id);if(c)c.scrollIntoView({behavior:"smooth",block:"start"});});}
@@ -1370,7 +1391,7 @@ function limitsForm(intro){
   if(intro)b.querySelector("#limSkip").onclick=closeSheet;
   b.querySelector("#limSave").onclick=()=>{const ups=[];PROVIDERS.forEach(pr=>{const v=b.querySelector("#lim_"+pr.id).value.trim();if(v!==""&&!isNaN(parseFloat(v)))ups.push({pr,av:r2(parseFloat(v))});});
     if(!ups.length){toast("Type at least one amount");return;}
-    closeSheet();commit(()=>{const now=Date.now();ups.forEach(({pr,av})=>{state.bnplLimits=state.bnplLimits.filter(x=>x.id!==pr.id);state.bnplLimits.push({id:pr.id,limit:r2(av+bnplOwed(pr.id)),at:now,by:settings.who||""});});},
+    closeSheet();commit(()=>{const now=Date.now();ups.forEach(({pr,av})=>{state.bnplLimits=state.bnplLimits.filter(x=>x.id!==pr.id);state.bnplLimits.push({id:pr.id,available:av,limit:r2(av+bnplOwed(pr.id)),at:now,by:settings.who||"",v:2});});},
       "Saved what's available",true,`Updated pay later available: ${ups.map(u=>u.pr.name+" "+fmtMoney(u.av)).join(", ")}`);};
 }
 
@@ -2394,6 +2415,7 @@ $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});
    Boot
    ===================================================================== */
 applyTheme();applyTextSize();applyKeepAwake();
+{const before=JSON.stringify(state.bnplLimits);migrateLimits();if(JSON.stringify(state.bnplLimits)!==before)lsSet(STORAGE_KEY,JSON.stringify(state));}
 if(applyRecurring())lsSet(STORAGE_KEY,JSON.stringify(state));
 if(native("getSavedToken")){try{const t=window.BudgetNative.getSavedToken();if(t)gh.token=t;}catch(e){}}
 updateSyncDot();
