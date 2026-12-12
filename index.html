@@ -829,7 +829,13 @@ function applyRecurring(){
 const ACCOUNTS=[   // order is how the Bank page lists them
   {id:"acc_sev_monzo",who:"Sev",bank:"Monzo",editors:["Sev"]},{id:"acc_matt_monzo",who:"Matt",bank:"Monzo",editors:["Matt"]},{id:"acc_joint_monzo",who:"Joint",bank:"Monzo",editors:["Matt","Sev"]},
   {id:"acc_sev_starling",who:"Sev",bank:"Starling",editors:["Sev"]},{id:"acc_matt_starling",who:"Matt",bank:"Starling",editors:["Matt"]},{id:"acc_joint_starling",who:"Joint",bank:"Starling",editors:["Matt","Sev"]},
-  {id:"acc_umay_revolut",who:"Emergency",bank:"Revolut",editors:["Sev"],savings:true,title:"Emergency Savings"}];
+  {id:"acc_umay_revolut",who:"Emergency",bank:"Revolut",editors:["Sev"],savings:true,title:"Emergency Savings"},
+  {id:"acc_baby_revolut",who:"Baby",bank:"Revolut",editors:["Sev"],savings:true,title:"Baby Savings",covers:/umay|baby/i},
+  {id:"acc_bday_starling",who:"Birthdays",bank:"Starling",editors:["Matt"],savings:true,title:"Birthday Savings",covers:/\b(matt|sev)('?s)?\s+b(irth)?day/i}];
+/* Outgoings still to go into a savings pot (e.g. Umay Birthday → Baby Savings). */
+function potPlanned(a){if(!a.covers)return null;const t=getTodayISO();const items=[];
+  sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!e.done&&a.covers.test(e.label||"")&&p.date>=addDaysISO(t,-31))items.push({p,e});}));
+  return {items,sum:r2(items.reduce((x,i)=>x+effAmt(i.e),0))};}
 const BANK_COLOR={Monzo:"#FF6B5E",Starling:"#8B6CF0",Revolut:"#4F8CFF"};
 function accName(a){return a.title||(a.who==="Joint"?`Joint ${a.bank}`:`${a.who}'s ${a.bank}`);}
 function canEdit(a){return !!settings.who&&a.editors.includes(settings.who);}
@@ -1028,7 +1034,7 @@ function pushReminders(){
     });
   }
   if(settings.bankCheck&&settings.who){const t=getTodayISO();const h=settings.bankHour||18;
-    for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling${settings.who==="Sev"?", Emergency Savings":""} and the joint accounts.`,open:"balance"});}}
+    for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling${settings.who==="Sev"?", Emergency and Baby Savings":settings.who==="Matt"?", Birthday Savings":""} and the joint accounts.`,open:"balance"});}}
   // Sev's phone only: a gentle evening check-in when there's money in the accounts she looks after
   if(settings.who==="Sev"&&settings.supportReminder!==false){
     const mine=ACCOUNTS.filter(a=>a.editors.includes("Sev")).map(a=>bankRec(a.id)).filter(Boolean);
@@ -1265,7 +1271,7 @@ function bankSheet(){
 }
 function renderBank(){
   const el=$("#v-bank");const bt=bankTotal(),fc=forecast();
-  const row=a=>{const r=bankRec(a.id),ok=canEdit(a);return `<button class="brow ${ok?"":"locked"}" data-acc="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span class="bmain"><span class="bname">${a.savings?accName(a):a.who}${a.savings?` <span class="faint" style="font-weight:500;font-size:13px">· ${a.bank}</span>`:""}</span><span class="bmeta">${r?`${agoText(r.at)}${r.by?" · "+esc(r.by):""}`:"not set yet"}</span></span><span class="bamt num ${r&&r.amount<0?"neg":""}">${r?fmtMoney(r.amount):"—"}</span>${ok?'<svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>':'<svg class="chev" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg>'}</button>`;};
+  const row=a=>{const r=bankRec(a.id),ok=canEdit(a);return `<button class="brow ${ok?"":"locked"}" data-acc="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span class="bmain"><span class="bname">${a.savings?accName(a):a.who}${a.savings?` <span class="faint" style="font-weight:500;font-size:13px">· ${a.bank}</span>`:""}</span><span class="bmeta">${r?`${agoText(r.at)}${r.by?" · "+esc(r.by):""}`:"not set yet"}${(()=>{const pp=potPlanned(a);return pp&&pp.items.length?`<br>+${fmtMoney(pp.sum)} planned · ${esc((()=>{const m=new Map();pp.items.forEach(i=>{const l=i.e.label.replace(/\s*\(.*\)$/,"");const k=l.toLowerCase().replace(/'s\b/g,"");if(!m.has(k))m.set(k,l);});return [...m.values()].slice(0,3).join(", ");})())}`:a.covers?`<br>${a.id==="acc_baby_revolut"?"Umay's birthday, Umay savings…":"Matt's and Sev's birthdays"}`:"";})()}</span></span><span class="bamt num ${r&&r.amount<0?"neg":""}">${r?fmtMoney(r.amount):"—"}</span>${ok?'<svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>':'<svg class="chev" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg>'}</button>`;};
   const group=(title,list)=>`<div class="bgroup"><div class="bgroup-h"><span>${title}</span><span class="num">${fmtShort(r2(list.reduce((x,a)=>x+((bankRec(a.id)||{}).amount||0),0)))}</span></div><div class="rows">${list.map(row).join("")}</div></div>`;
   let chart="";
   if(fc){const pts=fc.pts;const W=320,H=90;const vals=pts.map(x=>x.bal);const mn=Math.min(0,...vals),mx=Math.max(1,...vals);
@@ -1277,8 +1283,8 @@ function renderBank(){
   el.innerHTML=`<div class="pagebar"><button class="ibtn" id="bkBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><span>Bank accounts</span></div>
     <div class="lead" style="padding-top:2px"><div class="lead-kicker">Spending money across ${bt?bt.count:0} account${bt&&bt.count===1?"":"s"}</div><h1><span class="amt num">${bt?fmtMoney(bt.amount):"—"}</span></h1>
     <p class="lead-sub">Tap an account to update it.${settings.who?"":" Set whose phone this is in More → This phone first."}</p></div>
-    ${group("Monzo",ACCOUNTS.filter(a=>a.bank==="Monzo"))}${group("Starling",ACCOUNTS.filter(a=>a.bank==="Starling"))}${group("Savings",ACCOUNTS.filter(a=>a.savings))}
-    <p class="note" style="margin-top:8px">Emergency Savings isn't counted in the spending money or the outlook.</p>${chart}`;
+    ${group("Monzo",ACCOUNTS.filter(a=>a.bank==="Monzo"&&!a.savings))}${group("Starling",ACCOUNTS.filter(a=>a.bank==="Starling"&&!a.savings))}${group("Savings",ACCOUNTS.filter(a=>a.savings))}
+    <p class="note" style="margin-top:8px">Savings accounts aren't counted in the spending money or the outlook. Only Sev can update the Revolut pots; only Matt can update Birthday Savings.</p>${chart}`;
   $("#bkBack").onclick=()=>go("home");
   el.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id===x.dataset.acc)));
 }
