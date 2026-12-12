@@ -1027,6 +1027,7 @@ function pushReminders(){
       for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(19,30,0,0);
         list.push({at:d.getTime(),title:"A gentle reminder 💜",text:"If you feel the urge to gamble, tell Matt and move the money somewhere safe as soon as you can. If you feel okay, still let Matt know so you can keep working on it together. You can also call GamCare free, 24/7: 0808 8020 133."});}}}
   lsSet("budget_rem_list",JSON.stringify(list.filter(x=>x.at>Date.now()).map(x=>({at:x.at,title:x.title,text:x.text}))));
+  cpChecks().filter(x=>!x.done).forEach(x=>list.push({at:x.at,title:"Check Clearpay",text:`Check Clearpay and adjust the payments if needed for ${x.item}.`}));
   try{window.BudgetNative.setReminders(JSON.stringify(list.filter(x=>x.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,60)));}catch(e){}
 }
 
@@ -1997,14 +1998,19 @@ function renderPlanner(){
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
     $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
     $("#emBtn").onclick=emergencyStart;el.querySelector(".lead").insertAdjacentHTML("afterend",`<div id="quoteChip"></div>`);drawQuoteChip();
-    $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=drawPlanner;
+    $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=()=>{if(cpRounded&&parseFloat($("#planItemPrice").value)!==cpRounded.rounded)cpRounded=null;drawPlanner();};
+    $("#planItemPrice").onchange=()=>{if(selectedPlanMethod==="clearpay")cpRoundPrompt();};
     $("#planAdd").onclick=()=>{const plan=currentActivePlan;if(!plan||!plan.available||!plan.allocations.length)return;
+      if(plan.method==="clearpay"&&cpNeedsRound(parseFloat($("#planItemPrice").value)||0)&&cpAnswered!==$("#planItemPrice").value&&cpAnswered!==String(parseFloat($("#planItemPrice").value))){cpRoundPrompt(()=>$("#planAdd").click());return;}
+      const cpCheck=plan.method==="clearpay"&&cpRounded&&cpRounded.rounded===(parseFloat($("#planItemPrice").value)||0)?($("#planItemName").value.trim()||"your Clearpay purchase"):null;
       const first=plan.allocations[0].payday;buzz(16);
       const saving=plan.method==="save";const ids=[];
       commit(()=>{plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){const e={id:uid("ex"),label:a.label,amount:a.amount,done:false};if(saving)e.cat="save";ids.push(e.id);t.expenses.push(e);openPaydays.add(t.id);}});
         if(saving)state.goals.push({id:uid("g"),name:plan.name,target:r2(plan.allocations.reduce((x,a)=>x+a.amount,0)),keywords:[],expenseIds:ids,exact:true,custom:true,deadline:plan.readyBy});},
         saving?`Saving for ${plan.name} — ready by ${fmtDayMonth(plan.readyBy)}`:`Added ${plan.allocations.length} payment${plan.allocations.length===1?"":"s"}`,true,
         saving?`Started saving for ${plan.name} (${fmtMoney(plan.allocations.reduce((x,a)=>x+a.amount,0))}, ready ${fmtDayMonth(plan.readyBy)})`:undefined);
+      if(cpCheck){const d=addCpCheck(cpCheck);setTimeout(()=>toast(`Reminder set for ${d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})} to check Clearpay`),2600);}
+      cpRounded=null;cpAnswered=null;
       $("#planItemName").value="";$("#planItemPrice").value="";delete $("#planOpts").dataset.manual;
       if(saving)go("goals");else{selectedMonth=ymOf(first);go("paydays");scrollToPayday(first.id);}};
   }
@@ -2028,6 +2034,36 @@ function evaluateSavePlan(itemName,price){
   return {...base,available:true,readyBy:by,name,rightText:`By ${fmtDayMonth(by)}`,desc:"",
     summaryText:`Put aside ${fmtMoney(price)} over ${allocs.length} payday${allocs.length===1?"":"s"} and you can buy it on ${fmtShortDate(by)} — no fees. A “${name}” goal is created to track it.`,allocations:allocs};
 }
+/* ---------- Clearpay whole-pound rounding ---------- */
+let cpAnswered=null,cpRounded=null;
+function cpNeedsRound(price){return price>0&&Math.abs(price-Math.round(price))>0.004;}
+function addWorkingDays(d,n){const x=new Date(d);while(n>0){x.setDate(x.getDate()+1);const w=x.getDay();if(w!==0&&w!==6)n--;}return x;}
+function cpRoundPrompt(then){
+  const inp=$("#planItemPrice");const price=parseFloat(inp.value)||0;
+  if(selectedPlanMethod!=="clearpay"||!cpNeedsRound(price)||cpAnswered===String(price)){if(then)then();return;}
+  const up=Math.ceil(price);
+  const b=openSheet(`<h3>Round up for Clearpay?</h3><p class="sub">Amazon Clearpay rounds the first payment up to the next whole pound — for example £100.01 becomes £101.</p>
+    <div class="kv" style="margin-top:12px"><span>Price now</span><span class="num">${fmtMoney(price)}</span></div><div class="kv"><span>Rounded up</span><span class="num"><strong>${fmtMoney(up)}</strong></span></div>
+    <p class="note">If this purchase is through Amazon Clearpay, adjust it so the plan covers the extra ${fmtMoney(r2(up-price))}.</p>
+    <div class="sheet-foot"><button class="btn ghost" id="cpNo">Not needed</button><button class="btn gold" id="cpAdj">Adjust</button></div>`);
+  b.querySelector("#cpNo").onclick=()=>{cpAnswered=String(price);cpRounded=null;closeSheet();drawPlanner();if(then)setTimeout(then,200);};
+  b.querySelector("#cpAdj").onclick=()=>{buzz(10);inp.value=up.toFixed(2);cpAnswered=String(up);cpRounded={orig:price,rounded:up};drawPlanner();
+    const b2=openSheet(`<h3>Rounded up to ${fmtMoney(up)}</h3><p class="sub">We've rounded it up to the nearest pound. Clearpay will refund the difference (${fmtMoney(r2(up-price))}), so please amend the payments if needed.</p>
+      <p class="note">When you add it, you'll get a reminder 3 working days later to check Clearpay and adjust the payments.</p>
+      <div class="sheet-foot"><button class="btn gold" id="cpOk">OK</button></div>`);
+    b2.querySelector("#cpOk").onclick=()=>{closeSheet();if(then)setTimeout(then,200);};};
+}
+function cpChecks(){try{return JSON.parse(localStorage.getItem("budget_cp_checks")||"[]");}catch(e){return [];}}
+function setCpChecks(a){try{localStorage.setItem("budget_cp_checks",JSON.stringify(a));}catch(e){}}
+function addCpCheck(item){const d=addWorkingDays(new Date(),3);d.setHours(10,0,0,0);
+  setCpChecks([...cpChecks().filter(x=>!x.done),{id:uid("cp"),item,at:d.getTime()}]);pushReminders();return d;}
+function dueCpCheck(){const now=Date.now();const list=cpChecks();const due=list.filter(x=>!x.done&&x.at<=now);if(!due.length||$("#sheet").classList.contains("on"))return;
+  const latest=due[due.length-1];
+  const b=openSheet(`<h3>Check Clearpay</h3><p class="sub">Check the Clearpay app and adjust the payments if needed for <strong>${esc(latest.item)}</strong> — the rounding difference should have been refunded by now.</p>
+    <div class="sheet-foot"><button class="btn ghost" id="cpcLater">Later</button><button class="btn gold" id="cpcDone">Done</button></div>`);
+  b.querySelector("#cpcLater").onclick=()=>{setCpChecks(list.map(x=>due.includes(x)?{...x,at:now+3*36e5}:x));pushReminders();closeSheet();};
+  b.querySelector("#cpcDone").onclick=()=>{const ids=due.map(x=>x.id);setCpChecks(list.filter(x=>!ids.includes(x.id)));pushReminders();closeSheet();go("paydays");};}
+
 function drawLoans(){const l=$("#loanList");if(!l)return;l.innerHTML=loansSection();l.querySelectorAll("[data-loan]").forEach(x=>x.onclick=()=>loanLetter(x.dataset.loan));}
 function drawPlanner(){drawLoans();
   const name=$("#planItemName").value||"";const price=parseFloat($("#planItemPrice").value)||0;
@@ -2038,13 +2074,13 @@ function drawPlanner(){drawLoans();
   $("#planOpts").classList.toggle("hidden",!price);
   $("#planOpts").innerHTML=evals.map(r=>{const st=price>0?(r.available?"pos":"neg"):"";
     return `<button class="opt ${r.method===selectedPlanMethod?"sel":""} ${price>0&&!r.available?"na":""}" data-m="${r.method}"><div style="flex:1;min-width:0"><div class="opt-t">${esc(r.title)}</div></div><div class="opt-r ${st}">${esc(r.rightText)}</div></button>`;}).join("");
-  document.querySelectorAll("#planOpts .opt").forEach(b=>b.onclick=()=>{selectedPlanMethod=b.dataset.m;$("#planOpts").dataset.manual="1";buzz(5);drawPlanner();});
+  document.querySelectorAll("#planOpts .opt").forEach(b=>b.onclick=()=>{selectedPlanMethod=b.dataset.m;$("#planOpts").dataset.manual="1";buzz(5);drawPlanner();if(b.dataset.m==="clearpay")cpRoundPrompt();});
   const act=evals[methods.indexOf(selectedPlanMethod)];currentActivePlan=act;
   const res=$("#planResult");
   if(!price){res.innerHTML="";$("#planAdd").disabled=true;delete $("#planOpts").dataset.manual;return;}
   let sched="";
   if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
-  const clearpayWarning=act.method==="clearpay"?(()=>{const extra=Math.max(0,Math.round((Math.ceil(price-0.000001)-price)*100)/100);return `<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px"><strong>Amazon Clearpay rounds the first payment UP to the next whole pound.</strong> Make sure you have an extra ${fmtMoney(extra)} available to cover that rounding (for example, £100.01 rounds up to £101). Refunds may reduce the final payment.</div>`;})():"";
+  const clearpayWarning=act.method==="clearpay"&&cpNeedsRound(price)&&cpAnswered===String(price)&&!cpRounded?"":act.method==="clearpay"&&cpRounded&&cpRounded.rounded===price?`<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px">Rounded up from ${fmtMoney(cpRounded.orig)} to ${fmtMoney(price)} for Clearpay. Clearpay will refund the ${fmtMoney(r2(price-cpRounded.orig))} difference, so amend the payments if needed.</div>`:act.method==="clearpay"&&cpNeedsRound(price)?(()=>{const extra=Math.max(0,Math.round((Math.ceil(price-0.000001)-price)*100)/100);return `<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px"><strong>Amazon Clearpay rounds the first payment UP to the next whole pound.</strong> Make sure you have an extra ${fmtMoney(extra)} available to cover that rounding (for example, £100.01 rounds up to £101). Refunds may reduce the final payment.</div>`;})():"";
   res.innerHTML=`${clearpayWarning}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
   $("#planAdd").disabled=!act.available;$("#planAdd").textContent=!act.available?"Add to paydays":act.method==="save"?`Save for it — ready by ${fmtDayMonth(act.readyBy)}`:`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`;
 }
@@ -2622,7 +2658,7 @@ function beginGithubDeviceFlow(){
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;copyText(code);if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;if(native("saveToken"))window.BudgetNative.saveToken(token);updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;updateSyncDot();renderMore();toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){setTimeout(dueCpCheck,900);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -2643,7 +2679,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(maybePromptUpdate,1800));
+checkUpdate(true).then(()=>setTimeout(maybePromptUpdate,1800));setTimeout(dueCpCheck,2600);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
