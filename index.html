@@ -731,6 +731,39 @@ function fixPayLater(){
   });
   return moves;
 }
+/* Making room for an urgent bill: Clearpay/Zilch instalments (not the upfront one) can move to another payday
+   as long as everything is still paid off within 6 weeks of buying. */
+function bnplMovable(p){
+  const starts=new Map();
+  sortedPaydays().forEach(q=>q.expenses.forEach(e=>{const m=(e.label||"").match(BNPL_RE);if(m&&+m[3]===1){const k=(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase();if(!starts.has(k))starts.set(k,q.date);}}));
+  return p.expenses.filter(e=>!e.done).map(e=>{const m=(e.label||"").match(BNPL_RE);if(!m||+m[3]===1)return null;
+    const buy=starts.get((/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase());if(!buy)return null;
+    return {e,buy,deadline:addDaysISO(buy,42),amount:Number(e.amount)||0};}).filter(Boolean);
+}
+function roomPlan(p,need){   // need = how much room to free on payday p (Infinity = as much as possible)
+  const t=getTodayISO();const spare=new Map(sortedPaydays().map(q=>[q.id,getPaydaySpare(q)]));
+  const moves=[];let freed=0;
+  bnplMovable(p).sort((a,b)=>b.amount-a.amount).forEach(c=>{
+    if(freed>=need-0.005)return;
+    const to=sortedPaydays().find(q=>q.id!==p.id&&q.date>=t&&q.date>=c.buy&&q.date<=c.deadline&&spare.get(q.id)>=c.amount-0.005);
+    if(!to)return;spare.set(to.id,spare.get(to.id)-c.amount);freed+=c.amount;moves.push({e:c.e,to,amount:c.amount});});
+  return {moves,freed:r2(freed)};
+}
+function applyRoom(p,moves){moves.forEach(m=>{const from=state.paydays.find(x=>x.id===p.id),to=state.paydays.find(x=>x.id===m.to.id);if(!from||!to)return;
+  const ex=from.expenses.find(x=>x.id===m.e.id);if(!ex)return;from.expenses=from.expenses.filter(x=>x.id!==ex.id);to.expenses.push(ex);
+  logAct(`Moved ${ex.label} from ${fmtDayMonth(from.date)} to ${fmtDayMonth(to.date)} to make room — still paid off within 6 weeks`);});}
+let roomHintShown=new Set();
+function roomHint(p){
+  if(!p||p.date<getTodayISO()||roomHintShown.has(p.id))return;const plan=roomPlan(p,Infinity);if(!plan.moves.length)return;
+  roomHintShown.add(p.id);const spare=Math.max(0,getPaydaySpare(p));
+  const b=openSheet(`<h3>Room for an urgent bill</h3><p class="sub">${esc(p.name)}, ${fmtDayMonth(p.date)}</p>
+    <div class="hero-num num pos" style="font-size:40px;font-weight:800;margin:14px 0 4px">${fmtMoney(r2(spare+plan.freed))}</div>
+    <p style="margin:0 0 12px">If an urgent bill comes up, you'd still have this much${spare>0.005?` — ${fmtMoney(spare)} spare now, plus ${fmtMoney(plan.freed)}`:""} if you move:</p>
+    ${plan.moves.map(m=>`<div class="kv"><span>${esc(m.e.label)}<br><small style="opacity:.7">to ${fmtShortDate(m.to.date)} · ${esc(m.to.name)}</small></span><span class="num">${fmtMoney(m.amount)}</span></div>`).join("")}
+    <p class="note">Everything still gets paid off within 6 weeks of buying. Nothing moves unless you add a bill that needs the room.</p>
+    <div class="sheet-foot"><button class="btn ghost" id="rhOk">Got it</button><button class="btn gold" id="rhAdd">Add urgent bill</button></div>`);
+  b.querySelector("#rhOk").onclick=closeSheet;b.querySelector("#rhAdd").onclick=()=>{closeSheet();setTimeout(()=>billForm(p.id,null),200);};
+}
 function checkPayLater(){
   const snap=clone(state);const mv=fixPayLater();if(!mv.length)return;
   normaliseState();mv.forEach(m=>logAct(`Moved ${m.label} from ${fmtDayMonth(m.from)} to ${fmtDayMonth(m.to)} so it's paid off in time`));
@@ -1154,7 +1187,7 @@ function renderHome(){
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move a bill</span></button>`:"";
   el.innerHTML=lead+warn+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
-  el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});
+  el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink a bill on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
@@ -1257,7 +1290,7 @@ function renderPaydays(){
   const mb=$("#msum");if(mb)mb.onclick=()=>monthBreakdown(selectedMonth);
   el.querySelectorAll(".pd").forEach(card=>{
     const id=card.dataset.id;
-    card.querySelector(".pd-h").onclick=()=>{if(openPaydays.has(id))openPaydays.delete(id);else openPaydays.add(id);card.classList.toggle("open");buzz(4);};
+    card.querySelector(".pd-h").onclick=()=>{if(openPaydays.has(id))openPaydays.delete(id);else{openPaydays.add(id);setTimeout(()=>roomHint(state.paydays.find(x=>x.id===id)),250);}card.classList.toggle("open");buzz(4);};
     card.querySelector('[data-a="add"]').onclick=()=>billForm(id,null);
     card.querySelector('[data-a="more"]').onclick=()=>paydayMenu(id);
   });
@@ -1349,7 +1382,9 @@ function billForm(pdId,exId,preset){
     // no overdraft: this payday must not go below £0
     const newEff=(done&&actual!==undefined)?actual:amount;
     let after=getPaydaySpare(target)-newEff;if(!isNew&&target.id===p.id)after+=effAmt(e);
-    if(after<-0.005){
+    let room=null;
+    if(after<-0.005){const rp=roomPlan(target,-after);if(rp.freed>=-after-0.005)room=rp;}
+    if(after<-0.005&&!room){
       const keep=(!isNew&&e)?e.id:null;
       const alt=sortedPaydays().find(q=>q.date>=getTodayISO()&&q.id!==target.id&&getPaydaySpare(q)-newEff>=-0.005);
       const er=b.querySelector("#fErr");er.classList.remove("hidden");
@@ -1366,8 +1401,9 @@ function billForm(pdId,exId,preset){
       ex.label=label;ex.amount=amount;ex.done=done;
       if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
+      if(room)applyRoom(target,room.moves);
       openPaydays.add(target.id);
-    },isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
+    },room?`Added ${label} — moved ${room.moves.map(m=>m.e.label.replace(/\s*[-–]\s*/," ")).join(", ")} to ${room.moves.map(m=>fmtDayMonth(m.to.date)).filter((v,i,a)=>a.indexOf(v)===i).join(" / ")} to make room`:isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
       isNew?`Added ${label} (${fmtMoney(amount)}) to ${target.name}, ${fmtDayMonth(target.date)}`:`Edited ${label}`);
   };
   const del=b.querySelector("#fDel");if(del)del.onclick=()=>{closeSheet();buzz(20);commit(()=>{p.expenses=p.expenses.filter(x=>x.id!==exId);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}},`Deleted ${e.label}`,true,`Deleted ${e.label} from ${p.name}, ${fmtDayMonth(p.date)}`);};
