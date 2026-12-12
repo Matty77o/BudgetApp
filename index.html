@@ -1927,7 +1927,7 @@ function evaluatePlanMethod(method, itemName, price) {
   };
 }
 function renderPlanner(){
-  const el=$("#v-plan");
+  const el=$("#v-plan");setTimeout(drawQuoteChip,0);
   if(!el.dataset.built){
     el.dataset.built="1";
     el.innerHTML=`<div class="lead" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><h1>Can we afford it?</h1><p class="lead-sub">Finds when your spare money covers it — outright or split.</p></div><button class="emerg" id="emBtn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>Emergency</button></div><div id="loanList"></div>
@@ -1938,7 +1938,7 @@ function renderPlanner(){
       <button class="btn gold wide" id="planAdd" style="margin-top:16px" disabled>Add to paydays</button></div>
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
     $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
-    $("#emBtn").onclick=emergencyStart;
+    $("#emBtn").onclick=emergencyStart;$("#planHow").insertAdjacentHTML("afterend",`<div id="quoteChip"></div>`);drawQuoteChip();
     $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=drawPlanner;
     $("#planAdd").onclick=()=>{const plan=currentActivePlan;if(!plan||!plan.available||!plan.allocations.length)return;
       const first=plan.allocations[0].payday;buzz(16);
@@ -2009,6 +2009,52 @@ function emergencyStart(){
   b.querySelector("#emGo").onclick=go;b.querySelector("#emCode").onkeydown=e=>{if(e.key==="Enter")go();};
 }
 
+/* ---------- borrowing quote: what can we promise before asking anyone? ---------- */
+function loanOptions(amt,mode){
+  const fast=amt>0?fastestLoanPlan(amt):null;
+  const plans={fast:fast?fast.plan.map(x=>({p:state.paydays.find(q=>q.id===x.pid),amount:x.amount})):null};
+  [1,2,3,6].forEach(m=>plans[m]=amt>0?loanPlan(amt,m):null);
+  if(amt>0&&(mode===null||mode===undefined||!plans[mode]))mode=(fast&&fast.withinCap)?"fast":[1,2,3].find(m=>plans[m])||(fast?"fast":6);
+  const plan=plans[mode]||null;const end=plan&&plan[plan.length-1].p.date;
+  return {fast,plans,mode,plan,end,over:!!(end&&end>addMonthsISO(getTodayISO(),3)),moves:mode==="fast"&&fast?fast.moves:[]};
+}
+const LOAN_MODES=[["fast","Fastest"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];
+function getQuote(){try{const q=JSON.parse(localStorage.getItem("budget_loan_quote")||"null");return q&&Date.now()-q.at<30*864e5?q:null;}catch(e){return null;}}
+function setQuote(q){try{if(q)localStorage.setItem("budget_loan_quote",JSON.stringify(q));else localStorage.removeItem("budget_loan_quote");}catch(e){}}
+function loanQuote(){
+  const q0=getQuote();
+  const b=openSheet(`<h3>Borrowing quote</h3><p class="sub">Before you ask anyone: see when you could pay them back. Nothing is added to the budget.</p>
+    <div class="two"><div class="field"><label for="qAmt">How much?</label><div class="money-inp"><span>£</span><input class="inp num" id="qAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${q0?q0.amount:""}"></div></div>
+    <div class="field"><label for="qName">From who? (optional)</label><input class="inp" id="qName" autocomplete="off" placeholder="Their name" value="${q0?esc(q0.name||""):""}"></div></div>
+    <div class="field"><label>Pay it back</label><div class="seg" id="qMode"></div></div>
+    <div id="qOut"></div>
+    <div class="sheet-foot"><button class="btn ghost" id="qCopy" disabled>Copy message</button><button class="btn gold" id="qSave" disabled>Save quote</button></div>`,{tall:true});
+  let mode=q0?q0.mode:null,o=null;
+  const draw=()=>{const amt=r2(parseFloat(b.querySelector("#qAmt").value)||0);o=loanOptions(amt,mode);mode=o.mode;
+    b.querySelector("#qMode").innerHTML=LOAN_MODES.map(([m,l])=>`<button type="button" data-m="${m}" class="${String(m)===String(mode)?"on":""}" ${amt>0&&!o.plans[m]?'style="opacity:.4"':""}>${l}</button>`).join("");
+    b.querySelectorAll("#qMode button").forEach(x=>x.onclick=()=>{const m=x.dataset.m==="fast"?"fast":+x.dataset.m;if(!o.plans[m]){toast("Not enough spare for that — try another option");return;}mode=m;draw();});
+    const name=b.querySelector("#qName").value.trim()||"them";
+    b.querySelector("#qOut").innerHTML=!amt?"":o.plan?`<div class="verdict ${o.over?"bad":"ok"}">You can tell ${esc(name)} they'll have all ${fmtMoney(amt)} back by<div class="num" style="font-size:30px;font-weight:800;margin:6px 0">${fmtShortDate(o.end)}</div>
+      ${o.plan.length} payment${o.plan.length===1?"":"s"}: ${o.plan.map(x=>`${fmtMoney(x.amount)} on ${fmtDayMonth(x.p.date)}`).join(", ")}.
+      ${o.moves.length?`<div class="moves"><strong>This would mean moving:</strong>${o.moves.map(m=>`<div class="mv"><span>${esc(m.kind==="bnpl"?m.label+" — all 4 payments":m.label)}</span><span class="num">${fmtDayMonth(m.fromDate)} → ${fmtDayMonth(m.toDate)}</span></div>`).join("")}</div>`:""}
+      ${o.over?`<p class="note">That's longer than 3 months.</p>`:""}</div>
+      <p class="note">If you do borrow it, go to Emergency — it'll start from this quote and make it official.</p>`
+      :`<div class="verdict bad">There isn't enough spare to pay back ${fmtMoney(amt)} — even after moving savings and pay-later plans that haven't started. Try a smaller amount.</div>`;
+    b.querySelector("#qSave").disabled=b.querySelector("#qCopy").disabled=!o.plan;};
+  b.querySelector("#qAmt").oninput=draw;b.querySelector("#qName").oninput=draw;draw();
+  setTimeout(()=>b.querySelector("#qAmt").focus(),280);
+  b.querySelector("#qCopy").onclick=()=>{if(!o.plan)return;const amt=r2(parseFloat(b.querySelector("#qAmt").value));
+    const txt=`I can pay you back the ${fmtMoney(amt)} by ${fmtShortDate(o.end)} — ${o.plan.map(x=>`${fmtMoney(x.amount)} on ${fmtDayMonth(x.p.date)}`).join(", ")}.`;
+    (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast("Message copied")).catch(()=>toast(txt));};
+  b.querySelector("#qSave").onclick=()=>{const amt=r2(parseFloat(b.querySelector("#qAmt").value));if(!o.plan)return;
+    setQuote({amount:amt,name:b.querySelector("#qName").value.trim(),mode,end:o.end,at:Date.now()});closeSheet();buzz(10);
+    toast(`Quote saved — back by ${fmtDayMonth(o.end)}. Use Emergency if you borrow it`);drawQuoteChip();};
+}
+function drawQuoteChip(){const el=$("#quoteChip");if(!el)return;const q=getQuote();
+  el.innerHTML=q?`<button class="panel" id="qChipBtn" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px"><span><strong>Borrowing quote: ${fmtMoney(q.amount)}${q.name?" from "+esc(q.name):""}</strong><br><span class="faint" style="font-size:13px">Back by ${fmtDayMonth(q.end)} · tap to check or change</span></span><span class="link" style="padding:0" id="qChipX">Clear</span></button>`
+    :`<button class="link" id="qChipBtn" style="margin-top:6px">Thinking of borrowing? Get a pay-back date</button>`;
+  $("#qChipBtn").onclick=ev=>{if(ev.target.id==="qChipX"){setQuote(null);drawQuoteChip();toast("Quote cleared");return;}loanQuote();};}
+
 function borrowForm(){
   const b=openSheet(`<h3 style="color:var(--bad)">HOW MUCH DID YOU BORROW 😡</h3>
     <div class="field"><label for="lnAmt">Amount borrowed</label><div class="money-inp"><span>£</span><input class="inp num" id="lnAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div></div>
@@ -2018,17 +2064,18 @@ function borrowForm(){
     <div id="lnPlan"></div>
     <div class="sheet-foot"><button class="btn ghost" id="lnCancel">Cancel</button><button class="btn gold" id="lnSave" disabled>Add repayments</button></div>`,{tall:true});
   setTimeout(()=>b.querySelector("#lnAmt").focus(),280);b.querySelector("#lnCancel").onclick=closeSheet;
-  const MODES=[["fast","Fastest"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];let mode=null,plan=null,fast=null;
+  const MODES=LOAN_MODES;let mode=null,plan=null,fast=null;
+  const quote=getQuote();
+  if(quote){b.querySelector("#lnAmt").value=quote.amount;if(quote.name)b.querySelector("#lnName").value=quote.name;mode=quote.mode;
+    b.querySelector("h3").insertAdjacentHTML("afterend",`<p class="note" id="lnQ">From your quote: ${fmtMoney(quote.amount)}${quote.name?" from "+esc(quote.name):""}, back by ${fmtDayMonth(quote.end)}. Change anything that's different.</p>`);}
   const draw=()=>{
     const amt=r2(parseFloat(b.querySelector("#lnAmt").value)||0);
-    fast=amt>0?fastestLoanPlan(amt):null;
-    const plans={fast:fast?fast.plan.map(x=>({p:state.paydays.find(q=>q.id===x.pid),amount:x.amount})):null};
-    [1,2,3,6].forEach(m=>plans[m]=amt>0?loanPlan(amt,m):null);
-    if(mode===null||!plans[mode])mode=(fast&&fast.withinCap)?"fast":[1,2,3].find(m=>plans[m])||(fast?"fast":6);
+    const o=loanOptions(amt,mode);fast=o.fast;const plans=o.plans;mode=o.mode;
     b.querySelector("#lnMode").innerHTML=MODES.map(([m,l])=>`<button type="button" data-m="${m}" class="${String(m)===String(mode)?"on":""}" ${amt>0&&!plans[m]?'style="opacity:.4"':""}>${l}</button>`).join("");
     b.querySelectorAll("#lnMode button").forEach(x=>x.onclick=()=>{const m=x.dataset.m==="fast"?"fast":+x.dataset.m;if(!plans[m]){toast("Not enough spare for that — try another option");return;}mode=m;draw();});
     plan=plans[mode];
     const end=plan&&plan[plan.length-1].p.date,over=end&&end>addMonthsISO(getTodayISO(),3);
+    const qn=b.querySelector("#lnQ");if(qn&&quote&&end&&end!==quote.end&&amt===quote.amount)qn.innerHTML=`From your quote: ${fmtMoney(quote.amount)}${quote.name?" from "+esc(quote.name):""}. <strong>The date has changed</strong> since the quote — now ${fmtDayMonth(end)} (was ${fmtDayMonth(quote.end)}).`;
     const moves=mode==="fast"&&fast?fast.moves:[];
     b.querySelector("#lnPlan").innerHTML=!amt?"":plan?`<div class="verdict ${over?"bad":"ok"}">Paid back in ${plan.length} payment${plan.length===1?"":"s"} — all done by <strong>${fmtShortDate(end)}</strong>.${over?" That's longer than 3 months — pick Fastest if you can.":""}
       ${moves.length?`<div class="moves"><strong>To pay it back this fast, we'll move:</strong>${moves.map(m=>`<div class="mv"><span>${esc(m.kind==="bnpl"?m.label+" — all 4 payments":m.label)}</span><span class="num">${fmtShort(m.amount)} · ${fmtDayMonth(m.fromDate)} → ${fmtDayMonth(m.toDate)}</span></div>`).join("")}<span class="faint" style="font-size:12px">Rent, council tax, food, bills and pay-later plans already started stay where they are.</span></div>`:""}
@@ -2041,7 +2088,7 @@ function borrowForm(){
     const amt=r2(parseFloat(b.querySelector("#lnAmt").value)||0),name=b.querySelector("#lnName").value.trim(),phone=b.querySelector("#lnPhone").value.replace(/[^\d+]/g,"");
     if(!(amt>0)){toast("Enter how much you borrowed");return;}if(!name){toast("Who was it from?");return;}if(phone.length<10){toast("Enter their phone number");return;}
     if(!plan)return;const loan={id:uid("ln"),name,phone,amount:amt,borrowedOn:getTodayISO(),by:settings.who||""};
-    closeSheet();
+    closeSheet();setQuote(null);
     const moves=mode==="fast"&&fast?fast.moves:[];
     commit(()=>{
       // move flexible payments first
