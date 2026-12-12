@@ -1177,7 +1177,7 @@ function renderHome(){
   // four glance tiles — each opens its detail in a panel
   const fc=forecast(),ef=emergencyFund(),bp=bnplPurchases(),bpLeft=r2(bp.reduce((a,g)=>a+g.left,0));
   const horizon=next?next.date:today;const due=[];
-  sortedPaydays().forEach(p=>{if(p.date>=today&&p.date<=horizon)p.expenses.forEach(e=>{if(!e.done)due.push({p,e});});});
+  sortedPaydays().forEach(p=>{if(p.date<=horizon)p.expenses.forEach(e=>{if(!e.done)due.push({p,e});});});
   const dueSum=r2(due.reduce((a,d)=>a+effAmt(d.e),0));
   const tile=(id,shape,icon,label,value,sub,cls="")=>`<button class="tile ${cls}" id="${id}"><span class="tile-ic">${shapeSVG(shape)}<svg class="ic" viewBox="0 0 24 24">${icon}</svg></span><span class="tile-l">${label}</span><span class="tile-v num">${value}</span><span class="tile-s">${sub}</span></button>`;
   const tiles=`<div class="tiles">
