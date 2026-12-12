@@ -269,6 +269,12 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surf
 .menu-item svg{width:22px;height:22px;fill:var(--muted)}
 .menu-item.bad,.menu-item.bad svg{color:var(--bad);fill:var(--bad)}
 
+.due-category{margin-top:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface-2);overflow:hidden}
+.due-category summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 14px;font-weight:700;cursor:pointer}
+.due-category summary::-webkit-details-marker{display:none}
+.due-category summary:after{content:"＋";color:var(--gold-text);font-size:18px;font-weight:800}
+.due-category[open] summary:after{content:"−"}
+.due-category summary strong{margin-left:auto}
 /* ---------- snackbar ---------- */
 .snack{position:fixed;left:16px;right:16px;bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom));z-index:60;max-width:528px;margin:0 auto;background:var(--text);color:var(--bg);border-radius:14px;padding:12px 8px 12px 16px;display:flex;align-items:center;gap:12px;font-weight:600;font-size:14.5px;transform:translateY(160px);transition:transform .25s cubic-bezier(.2,.8,.2,1);box-shadow:var(--shadow)}
 .snack.on{transform:none;visibility:visible}
@@ -1219,10 +1225,9 @@ const SHAPES={
 };
 function shapeSVG(k){return `<svg class="shape" viewBox="0 0 48 48">${SHAPES[k]}</svg>`;}
 function billsSheet(due,horizon){
-  if(!due.length){const b0=openSheet(`<h3>All caught up</h3><p class="sub">No upcoming outgoings up to ${fmtShortDate(horizon)}.</p><div class="sheet-foot"><button class="btn gold" id="dueAdd">Add an outgoing</button></div>`);b0.querySelector("#dueAdd").onclick=()=>billForm(null,null);return;}
   const carried=due.filter(d=>d.p.date<today),upcoming=due.filter(d=>d.p.date>=today);
   const total=items=>fmtMoney(items.reduce((a,d)=>a+effAmt(d.e),0));
-  const category=(id,label,items)=>items.length?`<details class="due-category"><summary><span>${label} · ${items.length}</span><strong class="num">${total(items)}</strong></summary><div class="rows" id="${id}" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:8px">${items.map(d=>billRowHTML(d.p,d.e,{showPayday:true})).join("")}</div></details>`:"";
+  const category=(id,label,items)=>`<details class="due-category"><summary><span>${label} · ${items.length}</span><strong class="num">${total(items)}</strong></summary><div class="rows" id="${id}" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:8px">${items.length?items.map(d=>billRowHTML(d.p,d.e,{showPayday:true})).join(""):`<p class="sub" style="padding:12px 4px">No ${label.toLowerCase()} outgoings.</p>`}</div></details>`;
   const b=openSheet(`<h3>Outgoings</h3><p class="sub">Swipe right to mark paid, or left to move an outgoing. Open a section to see its items.</p>
     ${category("carriedRows","Carried over",carried)}
     ${category("upcomingRows","Upcoming",upcoming)}
