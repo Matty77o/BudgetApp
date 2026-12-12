@@ -709,12 +709,13 @@ window.onQuickSpend=function(){
 
 /* ---------- keep Clearpay / Zilch plans paid off within a month (6 weeks at most) ---------- */
 /* Wedding payments are time sensitive: nothing ever moves them — not borrowing, urgent bills, the pay-later fixer or a manual move. */
-function isLocked(e){return !!e&&(e.locked||/wedding/i.test(e.label||""));}
+function isWedding(e){return !!e&&/wedding/i.test(e.label||"");}
+function isLocked(e){return !!e&&(e.locked||isWedding(e));}
 let lockOpenUntil=0;const lockOpen=()=>Date.now()<lockOpenUntil;
 function lockGate(then){
   if(lockOpen()){then();return;}
-  const b=openSheet(`<div style="font-size:40px;line-height:1">🔒</div><h3 style="margin-top:8px">Wedding payments are locked</h3>
-    <p class="sub">The wedding Zilch, Clearpay and outright payments are locked to their dates. They can only be ticked as paid. Please enter the emergency code if you wish to move or change them.</p>
+  const b=openSheet(`<div style="font-size:40px;line-height:1">🔒</div><h3 style="margin-top:8px">This payment is locked</h3>
+    <p class="sub">Locked payments (like the wedding Zilch, Clearpay and outright payments) stay on their date. You can tick them as paid or adjust the amount a little. Please enter the emergency code if you wish to move or delete them.</p>
     <div class="field"><input class="inp num" id="lkCode" type="password" inputmode="numeric" autocomplete="off" placeholder="Emergency code" style="letter-spacing:.3em;text-align:center;font-size:20px"></div>
     <p class="note hidden" id="lkErr" style="color:var(--bad);font-weight:600">That code isn't right.</p>
     <div class="sheet-foot"><button class="btn ghost" id="lkCancel">Keep locked</button><button class="btn gold" id="lkGo">Unlock</button></div>`);
@@ -1362,7 +1363,6 @@ function billForm(pdId,exId,preset){
   const isNew=!exId;let p=pdId?state.paydays.find(x=>x.id===pdId):getTrueNextPayday()||currentPayday();
   if(!p){toast("Add a payday first");paydayForm(null);return;}
   const e=isNew?{label:preset?preset.label:"",amount:"",done:!!(preset&&preset.done)}:p.expenses.find(x=>x.id===exId);if(!e)return;
-  if(!isNew&&isLocked(e)&&!lockOpen()){buzz(20);lockGate(()=>billForm(pdId,exId,preset));return;}
   const labels=[];state.paydays.forEach(x=>x.expenses.forEach(y=>labels.push(y.label)));
   const auto=detectCat(e.label);
   const b=openSheet(`<h3>${preset&&preset.title?esc(preset.title):isNew?"Add a bill":"Edit bill"}</h3>${preset?`<p class="sub">Added to ${esc(p.name)} (${fmtShortDate(p.date)}) as already paid. Close this if you spent nothing.</p>`:""}
@@ -1388,13 +1388,35 @@ function billForm(pdId,exId,preset){
     b.querySelectorAll("#fFreq button").forEach(x=>x.onclick=()=>{freq=x.dataset.f;b.querySelectorAll("#fFreq button").forEach(y=>y.classList.toggle("on",y===x));});
     b.querySelector("#fPd").addEventListener("change",ev=>{const tp=state.paydays.find(x=>x.id===ev.target.value);if(tp)b.querySelector("#fRepTxt").textContent="Repeat on every "+tp.name;});}
   if(isNew)setTimeout(()=>(preset?amt:lab).focus(),280);
-  if(!isNew&&isLocked(e))b.querySelector("h3").insertAdjacentHTML("afterend",`<p class="note" style="margin:2px 0 0">🔓 Unlocked for 5 minutes — automatic moves (borrowing, urgent bills) still never touch it.</p>`);
+  /* ---- locking ---- */
+  const wasLocked=!isNew&&isLocked(e);const wed=()=>isWedding({label:lab.value})||isWedding(e);
+  b.querySelector(".sheet-foot").insertAdjacentHTML("beforebegin",`<button class="switch ${isLocked(e)?"on":""}" id="fLock" type="button"><span class="sw"></span><span>🔒 Lock this payment<br><span class="faint" style="font-size:12.5px" id="fLockSub"></span></span></button>
+    <div id="fCodeWrap" class="hidden panel" style="margin-top:8px;padding:12px"><p class="note" id="fCodeWhy" style="margin:0 0 8px"></p><div style="display:flex;gap:8px"><input class="inp num" id="fCode" type="password" inputmode="numeric" autocomplete="off" placeholder="Emergency code" style="letter-spacing:.2em;flex:1"><button class="btn gold" id="fCodeGo" type="button">OK</button></div><p class="note hidden" id="fCodeErr" style="color:var(--bad);font-weight:600;margin:6px 0 0">That code isn't right.</p></div>`);
+  const lockSw=b.querySelector("#fLock"),sel=b.querySelector("#fPd"),delB=b.querySelector("#fDel");
+  let codeThen=null;
+  const askCode=(why,then)=>{if(lockOpen()){then();return;}codeThen=then;b.querySelector("#fCodeWhy").textContent=why;b.querySelector("#fCodeWrap").classList.remove("hidden");b.querySelector("#fCodeErr").classList.add("hidden");b.querySelector("#fCode").value="";setTimeout(()=>b.querySelector("#fCode").focus(),50);buzz(10);};
+  const codeGo=async()=>{if((await sha256Hex(b.querySelector("#fCode").value.trim()))!==EMERGENCY_HASH){b.querySelector("#fCodeErr").classList.remove("hidden");buzz(40);return;}
+    lockOpenUntil=Date.now()+5*60e3;b.querySelector("#fCodeWrap").classList.add("hidden");buzz(20);syncLock();const t=codeThen;codeThen=null;if(t)t();};
+  b.querySelector("#fCodeGo").onclick=codeGo;b.querySelector("#fCode").onkeydown=ev=>{if(ev.key==="Enter")codeGo();};
+  const syncLock=()=>{const on=lockSw.classList.contains("on")||wed();if(wed())lockSw.classList.add("on");
+    b.querySelector("#fLockSub").textContent=wed()?"Wedding payments are always locked":on?"Stays on its date — nothing moves it without the emergency code":"Uses the emergency code to lock";
+    const hold=wasLocked&&!lockOpen();
+    sel.disabled=hold;if(delB)delB.classList.toggle("hidden",hold);
+    let u=b.querySelector("#fUnl");if(hold&&!u){sel.insertAdjacentHTML("afterend",`<button type="button" class="link" id="fUnl" style="padding:4px 0 0">🔒 Locked to this date — enter code to move or delete</button>`);u=b.querySelector("#fUnl");u.onclick=()=>askCode("Enter the emergency code to move or delete this payment.",()=>{});}
+    if(!hold&&u)u.remove();};
+  lockSw.onclick=()=>{if(wed()){toast("Wedding payments are always locked");return;}
+    const turnOn=!lockSw.classList.contains("on");
+    askCode(turnOn?"Confirm the emergency code to lock this payment.":"Enter the emergency code to unlock this payment.",()=>{lockSw.classList.toggle("on",turnOn);syncLock();});};
+  lab.addEventListener("input",syncLock);syncLock();
   b.querySelector("#fSave").onclick=()=>{
     const label=lab.value.trim();const amount=r2(parseFloat(amt.value));
     if(!label){lab.focus();toast("Give the bill a name");return;}
     if(!(amount>0)){amt.focus();toast("Enter an amount");return;}
+    const lockNow=lockSw.classList.contains("on")||isWedding({label});
+    if(wasLocked&&!lockOpen()){const base=Number(e.lockBase||e.amount)||amount;
+      if(amount<1||amount<base*0.5-0.005||amount>base*2+0.005){amt.focus();buzz(30);toast(`Locked payment: keep it between ${fmtMoney(Math.max(1,r2(base*0.5)))} and ${fmtMoney(r2(base*2))}, or use the emergency code`);return;}}
     let target=state.paydays.find(x=>x.id===b.querySelector("#fPd").value)||p;
-    if(!isNew&&isLocked(e)&&!lockOpen()){closeSheet();lockGate(()=>billForm(pdId,exId));return;}
+    if(wasLocked&&!lockOpen()&&target.id!==p.id){toast("🔒 Locked to its date — use the emergency code to move it");return;}
     const done=b.querySelector("#fDone").classList.contains("on");const c=cat.value||undefined;
     const actRaw=b.querySelector("#fAct").value;const actual=done&&actRaw!==""&&!isNaN(parseFloat(actRaw))?r2(parseFloat(actRaw)):undefined;
     const repeat=rep&&rep.classList.contains("on");
@@ -1417,7 +1439,8 @@ function billForm(pdId,exId,preset){
       if(isNew){ex={id:uid("ex"),label,amount,done};target.expenses.push(ex);}
       else{if(target.id!==p.id){p.expenses=p.expenses.filter(x=>x.id!==e.id);target.expenses.push(e);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}}}
       if(ex.done!==done){if(done){ex.paidAt=Date.now();ex.done=true;loanPaidText(ex);}else delete ex.paidAt;}
-      ex.label=label;ex.amount=amount;ex.done=done;
+      if(lockNow&&!ex.lockBase&&!isNew)ex.lockBase=Number(e.amount)||amount;if(lockNow&&isNew)ex.lockBase=amount;
+      ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
       if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
       if(room)applyRoom(target,room.moves);
