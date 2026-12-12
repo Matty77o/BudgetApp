@@ -567,9 +567,18 @@ normaliseState();
 let settings = Object.assign({colours:"phone",theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false,shopAlerts:false,bankCheck:true,bankHour:18},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
 function saveSettings(){lsSet(SETTINGS_KEY,JSON.stringify(settings));}
 
-function normaliseState(){
+/* Keep each Clearpay / Zilch plan numbered 1/4 → 4/4 in date order, whatever moved it. */
+function renumberBnpl(){
+  const re=/^(.*?\s*[-–]\s*(?:clear ?pay|zilch(?: boost)?)\s*)(\d)(\s*\/\s*4.*)$/i;const groups=new Map();
+  (state.paydays||[]).forEach(p=>(p.expenses||[]).forEach(e=>{const m=(e.label||"").match(re);if(!m)return;const k=m[1].trim().toLowerCase();
+    if(!groups.has(k))groups.set(k,[]);groups.get(k).push({p,e,n:+m[2],pre:m[1],post:m[3]});}));
+  groups.forEach(g=>{if(g.length!==4)return;g.sort((a,b)=>(a.p.date||"").localeCompare(b.p.date||"")||a.n-b.n);
+    g.forEach((x,i)=>{if(x.n!==i+1)x.e.label=x.pre+(i+1)+x.post;});});
+}
+function normaliseState(){try{renumberBnpl();}catch(e){}
   ["recurring","activity","shops","bank","bnplLimits","loans"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
-  try{migrateLimits();}catch(e){}   // runs again at start-up once everything is definedif(state.balance===undefined)state.balance=null;
+  try{migrateLimits();}catch(e){}   // runs again at start-up once everything is defined
+  if(state.balance===undefined)state.balance=null;
   state.paydays.forEach(p=>{
     if(!Array.isArray(p.expenses))p.expenses=[];
     if(p.date)p.month=p.date.slice(0,7);
