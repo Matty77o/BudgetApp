@@ -14,6 +14,6 @@ public class ReminderReceiver extends BroadcastReceiver {
         String title = i.getStringExtra("title");
         if (title == null) return;
         String text = i.getStringExtra("text");
-        Reminders.show(c, title, text == null ? "" : text);
+        Reminders.show(c, title, text == null ? "" : text, i.getStringExtra("open"));
     }
 }

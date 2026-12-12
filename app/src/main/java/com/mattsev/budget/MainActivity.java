@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
     private long stoppedAt = 0;
     private volatile boolean expectReturn = false;  // we opened another screen ourselves (file picker, browser, share…)
     private volatile String pendingSpend = null;
+    private volatile String pendingOpen = null;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -78,7 +79,7 @@ public class MainActivity extends Activity {
             int left, top, right, bottom;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
-                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
+                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime() | android.view.WindowInsets.Type.displayCutout());
                 left = bars.left; top = bars.top; right = bars.right; bottom = bars.bottom;
             } else {
                 left = insets.getSystemWindowInsetLeft();
@@ -98,6 +99,8 @@ public class MainActivity extends Activity {
         webView.getSettings().setAllowContentAccess(false);
         webView.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
         webView.addJavascriptInterface(new BudgetBridge(), "BudgetNative");
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
@@ -202,8 +205,10 @@ public class MainActivity extends Activity {
 
     private boolean takeSpendIntent(Intent intent) {
         if (intent == null) return false;
+        String open = intent.getStringExtra("open_action");
+        if (open != null) { intent.removeExtra("open_action"); pendingOpen = open; }
         String place = intent.getStringExtra("spend_place");
-        if (place == null) return false;
+        if (place == null) return open != null;
         int nid = intent.getIntExtra("notif_id", 0);
         if (nid != 0) {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -465,6 +470,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String takePendingSpend() {
             String p = pendingSpend;
             pendingSpend = null;
+            return p == null ? "" : p;
+        }
+
+        @JavascriptInterface public String takePendingOpen() {
+            String p = pendingOpen;
+            pendingOpen = null;
             return p == null ? "" : p;
         }
 
