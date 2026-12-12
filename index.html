@@ -708,6 +708,8 @@ window.onQuickSpend=function(){
   if(currentView!=="home")go("home");billForm(p.id,null,{label:place,done:true,title:`Spent at ${place}?`});};
 
 /* ---------- keep Clearpay / Zilch plans paid off within a month (6 weeks at most) ---------- */
+/* Wedding payments are time sensitive: nothing ever moves them — not borrowing, urgent bills, the pay-later fixer or a manual move. */
+function isLocked(e){return !!e&&(e.locked||/wedding/i.test(e.label||""));}
 const BNPL_RE=/^(.*?)\s*[-–]\s*(clear ?pay|zilch(?: boost)?)\s*(\d)\s*\/\s*4/i;
 function fixPayLater(){
   const groups=new Map();
@@ -717,7 +719,7 @@ function fixPayLater(){
   groups.forEach(parts=>{
     const first=parts.find(x=>x.n===1);if(!first)return;
     const buy=first.p.date,lim1=addMonthsISO(buy,1);
-    parts.filter(x=>x.n>1&&!x.e.done).sort((a,b)=>a.n-b.n).forEach(x=>{
+    parts.filter(x=>x.n>1&&!x.e.done&&!isLocked(x.e)).sort((a,b)=>a.n-b.n).forEach(x=>{
       const due=addDaysISO(buy,14*(x.n-1));          // instalment n is due 2 weeks × (n−1) after buying
       const soft=due<lim1?due:lim1;                    // ideally everything paid off within a month
       if(x.p.date<=soft)return;
@@ -736,7 +738,7 @@ function fixPayLater(){
 function bnplMovable(p){
   const starts=new Map();
   sortedPaydays().forEach(q=>q.expenses.forEach(e=>{const m=(e.label||"").match(BNPL_RE);if(m&&+m[3]===1){const k=(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase();if(!starts.has(k))starts.set(k,q.date);}}));
-  return p.expenses.filter(e=>!e.done).map(e=>{const m=(e.label||"").match(BNPL_RE);if(!m||+m[3]===1)return null;
+  return p.expenses.filter(e=>!e.done&&!isLocked(e)).map(e=>{const m=(e.label||"").match(BNPL_RE);if(!m||+m[3]===1)return null;
     const buy=starts.get((/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase());if(!buy)return null;
     return {e,buy,deadline:addDaysISO(buy,42),amount:Number(e.amount)||0};}).filter(Boolean);
 }
@@ -1075,7 +1077,7 @@ function billRowHTML(p,e,{showPayday=false,swipe=true}={}){
   const amt=diff?`<div class="row-amt num">${fmtMoney(e.actual)}<s class="was">${fmtShort(e.amount)}</s></div>`:`<div class="row-amt num">${fmtMoney(e.amount)}</div>`;
   const row=`<div class="row ${e.done?"done":""} ${diff?"has-actual":""}" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}">
     <button class="chk ${e.done?"on":""}" data-act="toggle" aria-label="${e.done?"Mark unpaid":"Mark paid"}">${ICON_CHECK}</button>
-    <button class="row-main" data-act="edit"><div class="row-t">${esc(e.label)}</div><div class="row-s"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c.color};margin-right:6px"></i>${sub}</div></button>
+    <button class="row-main" data-act="edit"><div class="row-t">${isLocked(e)?'<span title="Locked to this date" style="font-size:.8em;margin-right:4px">🔒</span>':""}${esc(e.label)}</div><div class="row-s"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c.color};margin-right:6px"></i>${sub}</div></button>
     ${amt}</div>`;
   return swipe?`<div class="swp" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}"><div class="sw-bg"><span class="sw-l">${e.done?"Unpaid":"Paid"}</span><span class="sw-r">Move</span></div>${row}</div>`:row;
 }
@@ -1120,6 +1122,7 @@ function dragEnd(){const d=dragging;dragging=null;if(!d)return;d.sw.style.transf
   commit(()=>{p.expenses=ordered;},null,true,`Reordered bills on ${p.name} (${fmtDayMonth(p.date)})`);}
 function moveSheet(pdId,exId){
   const p=state.paydays.find(x=>x.id===pdId);const e=p&&p.expenses.find(x=>x.id===exId);if(!e)return;
+  if(isLocked(e)){buzz(30);toast("🔒 Wedding payments are time sensitive — they stay on their date");return;}
   const t=getTodayISO();const opts=sortedPaydays().filter(x=>x.id!==pdId&&x.date>=addDaysISO(t,-14)).slice(0,14);
   const b=openSheet(`<h3>Move ${esc(e.label)}</h3><p class="sub">${fmtMoney(e.amount)} · now on ${esc(p.name)}, ${fmtShortDate(p.date)}</p><div style="margin-top:8px">${opts.map(x=>`<button class="menu-item" data-to="${esc(x.id)}" ${getPaydaySpare(x)-effAmt(e)<-0.005?"disabled style=\"opacity:.45\"":""}><span class="cal-dot" style="background:${sourceColor(x.name)}"></span><span style="flex:1">${fmtShortDate(x.date)} · ${esc(x.name)}</span><span class="num ${getPaydaySpare(x)-e.amount<0?"neg":"pos"}" style="font-size:13px;text-align:right">${getPaydaySpare(x)-e.amount<0?"short "+fmtShort(e.amount-getPaydaySpare(x)):fmtShort(getPaydaySpare(x)-e.amount)+" left"}</span></button>`).join("")}</div>`);
   b.querySelectorAll("[data-to]").forEach(btn=>btn.onclick=()=>{const to=state.paydays.find(x=>x.id===btn.dataset.to);closeSheet();buzz(12);
@@ -1371,11 +1374,13 @@ function billForm(pdId,exId,preset){
     b.querySelectorAll("#fFreq button").forEach(x=>x.onclick=()=>{freq=x.dataset.f;b.querySelectorAll("#fFreq button").forEach(y=>y.classList.toggle("on",y===x));});
     b.querySelector("#fPd").addEventListener("change",ev=>{const tp=state.paydays.find(x=>x.id===ev.target.value);if(tp)b.querySelector("#fRepTxt").textContent="Repeat on every "+tp.name;});}
   if(isNew)setTimeout(()=>(preset?amt:lab).focus(),280);
+  if(!isNew&&isLocked(e)){const sel=b.querySelector("#fPd");sel.disabled=true;sel.insertAdjacentHTML("afterend",`<p class="note" style="margin:4px 0 0">🔒 Wedding payment — locked to this date.</p>`);}
   b.querySelector("#fSave").onclick=()=>{
     const label=lab.value.trim();const amount=r2(parseFloat(amt.value));
     if(!label){lab.focus();toast("Give the bill a name");return;}
     if(!(amount>0)){amt.focus();toast("Enter an amount");return;}
-    const target=state.paydays.find(x=>x.id===b.querySelector("#fPd").value)||p;
+    let target=state.paydays.find(x=>x.id===b.querySelector("#fPd").value)||p;
+    if(!isNew&&isLocked(e)&&target.id!==p.id){toast("🔒 Wedding payments stay on their date");b.querySelector("#fPd").value=p.id;return;}
     const done=b.querySelector("#fDone").classList.contains("on");const c=cat.value||undefined;
     const actRaw=b.querySelector("#fAct").value;const actual=done&&actRaw!==""&&!isNaN(parseFloat(actRaw))?r2(parseFloat(actRaw)):undefined;
     const repeat=rep&&rep.classList.contains("on");
@@ -2118,14 +2123,14 @@ function loanPlan(amount,mode){
 
 /* ---------- borrowing comes first: free up room by moving flexible payments later ---------- */
 function isMovableBill(e){
-  if(e.done||e.loanId)return false;if(BNPL_RE.test(e.label||""))return false;
+  if(e.done||e.loanId||isLocked(e))return false;if(BNPL_RE.test(e.label||""))return false;
   const l=(e.label||"").toLowerCase();return e.cat==="save"||/\bsavings?\b|save for/.test(l);
 }
 function bnplGroupsFrom(t){   // pay-later purchases that haven't started yet (nothing paid, first payment today or later)
   const g=new Map();
   sortedPaydays().forEach(p=>p.expenses.forEach(e=>{const m=(e.label||"").match(BNPL_RE);if(!m)return;const k=(/clear/i.test(m[2])?"Clearpay":"Zilch")+"|"+m[1].trim();if(!g.has(k))g.set(k,[]);g.get(k).push({p,e,n:+m[3]});}));
   return [...g.entries()].map(([k,parts])=>({key:k,name:k.split("|")[1],prov:k.split("|")[0],parts:parts.sort((a,b)=>a.n-b.n)}))
-    .filter(x=>x.parts.length===4&&x.parts.every(y=>!y.e.done)&&x.parts[0].p.date>=t);
+    .filter(x=>x.parts.length===4&&x.parts.every(y=>!y.e.done&&!isLocked(y.e))&&x.parts[0].p.date>=t);
 }
 function fastestLoanPlan(amount){
   const t=getTodayISO(),cap=addMonthsISO(t,3);const saved=state;state=clone(state);
