@@ -1654,6 +1654,9 @@ function linkBillsForm(id){
 
 /* ---------- PLANNER (logic unchanged from the original app) ---------- */
 let selectedPlanMethod="outright",currentActivePlan=null;
+// Best Start Foods is a restricted benefit, not general spending money.
+// Never count this payday as a source for purchases or Buy-planner allocations.
+function isRestrictedBuyPayday(p){return /best\s*start\s*foods?\s*card/i.test((p&&p.name)||"");}
 function splitFourWays(total) {
   const cents = Math.round(total * 100);
   const base = Math.floor(cents / 4);
@@ -1682,7 +1685,7 @@ function canPayOutrightAnytime(price) {
   if (!price || price <= 0) return false;
   const today = getTodayISO();
   const upcoming = [...state.paydays]
-    .filter(p => (p.date || "") >= today)
+    .filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p))
     .sort((a, b) => a.date.localeCompare(b.date));
   return upcoming.some(p => getPaydaySpare(p) >= price - 0.001);
 }
@@ -1703,7 +1706,7 @@ function getZilchBoostFee(price) {
    Each instalment goes on the earliest payday with room. */
 function fourWayPlan(parts, canStart) {
   const today = getTodayISO();
-  const up = sortedPaydays().filter(p => (p.date || "") >= today);
+  const up = sortedPaydays().filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p));
   for (let si = 0; si < up.length; si++) {
     const st = up[si];
     if (getPaydaySpare(st) < parts[0] - 0.001) continue;
@@ -1763,7 +1766,7 @@ function isSameDayFourWayOption(method, price) {
 function evaluatePlanMethod(method, itemName, price) {
   const today = getTodayISO();
   const upcoming = [...state.paydays]
-    .filter(p => (p.date || "") >= today)
+    .filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const cleanName = itemName.trim() || "Large item";
@@ -2001,7 +2004,7 @@ function evaluateSavePlan(itemName,price){
   const base={method:"save",title:"Save for it",badge:"",blankInactive:false,allocations:[]};
   if(!price||price<=0)return {...base,available:false,rightText:"—",desc:"",summaryText:""};
   let left=r2(price);const allocs=[];
-  for(const p of sortedPaydays().filter(x=>x.date>=t)){
+  for(const p of sortedPaydays().filter(x=>x.date>=t&&!isRestrictedBuyPayday(x))){
     const spare=Math.floor(getPaydaySpare(p));if(spare<5)continue;   // whole pounds, skip paydays with under £5 spare
     const put=Math.min(spare,Math.ceil(left));const amt=left<=put?left:put;
     allocs.push({payday:p,label:`Save for ${name}`,amount:r2(amt),spareAfter:r2(getPaydaySpare(p)-amt)});
