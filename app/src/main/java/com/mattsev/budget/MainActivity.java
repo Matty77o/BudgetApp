@@ -1,18 +1,37 @@
 package com.mattsev.budget;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.pm.PackageManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.ImageView;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.webkit.ValueCallback;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.view.View;
+import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
-import android.widget.FrameLayout;
 import android.webkit.WebViewClient;
-import android.content.Intent;
-import android.net.Uri;
-import android.graphics.Color;
+import android.widget.FrameLayout;
 import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -25,22 +44,34 @@ import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
     private WebView webView;
+    private FrameLayout root;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean signingIn = false;
     private static final String APP_URL = "https://matty77o.github.io/BudgetApp/";
     private static final String CLIENT_ID = "Ov23liWdci54bPsm7FjG";
+    private static final String PREFS = "budget_secure";
+    private static final String TOKEN_KEY = "gh_token";
+    private static final int DEFAULT_BAR = Color.rgb(20, 23, 46);
+    private static final int FILE_CHOOSER = 4242;
+    private ValueCallback<Uri[]> fileCallback;
+    private LinearLayout lockView;
+    private boolean locked = false;
+    private boolean needPrompt = false;
+    private boolean authInProgress = false;
+    private long stoppedAt = 0;
+    private static final long RELOCK_MS = 60_000;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
-        getWindow().setStatusBarColor(Color.rgb(16,20,24));
-        getWindow().setNavigationBarColor(Color.rgb(16,20,24));
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(16,20,24));
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        applyBars(DEFAULT_BAR, false);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(DEFAULT_BAR);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int left, top, right, bottom;
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
                 left = bars.left; top = bars.top; right = bars.right; bottom = bars.bottom;
             } else {
                 left = insets.getSystemWindowInsetLeft();
@@ -52,27 +83,163 @@ public class MainActivity extends Activity {
             return insets;
         });
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.rgb(16,20,24));
+        webView.setBackgroundColor(DEFAULT_BAR);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
         webView.getSettings().setDatabaseEnabled(true);
         webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowContentAccess(false);
         webView.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.addJavascriptInterface(new BudgetBridge(), "BudgetNative");
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                try {
+                    startActivityForResult(params.createIntent(), FILE_CHOOSER);
+                } catch (Exception e) {
+                    fileCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if ("matty77o.github.io".equals(uri.getHost())) return false;
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
                 return true;
             }
         });
         root.addView(webView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        buildLockView();
         setContentView(root);
-        webView.loadUrl(APP_URL);
+        if (isLockEnabled() && lockAvailable()) { locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE); }
+        if (savedInstanceState != null) webView.restoreState(savedInstanceState);
+        else webView.loadUrl(APP_URL);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == FILE_CHOOSER) {
+            if (fileCallback != null) fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            fileCallback = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (webView != null) webView.saveState(outState);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (locked && needPrompt) { needPrompt = false; authenticate(false); }
+        if (webView != null) webView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        stoppedAt = System.currentTimeMillis();
+    }
+
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (isLockEnabled() && lockAvailable() && !locked && System.currentTimeMillis() - stoppedAt > RELOCK_MS) {
+            locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    // ---------- fingerprint / screen-lock ----------
+    private boolean isLockEnabled() { return prefs().getBoolean("lock", false); }
+
+    private boolean lockAvailable() {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure();
+    }
+
+    private void buildLockView() {
+        lockView = new LinearLayout(this);
+        lockView.setOrientation(LinearLayout.VERTICAL);
+        lockView.setGravity(Gravity.CENTER);
+        lockView.setBackgroundColor(DEFAULT_BAR);
+        lockView.setClickable(true);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.budget_logo);
+        int size = (int) (88 * getResources().getDisplayMetrics().density);
+        lockView.addView(logo, new LinearLayout.LayoutParams(size, size));
+        TextView t = new TextView(this);
+        t.setText("Budget is locked\nTap to unlock");
+        t.setTextColor(Color.rgb(242, 240, 255));
+        t.setTextSize(17);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, size / 3, 0, 0);
+        lockView.addView(t);
+        lockView.setOnClickListener(v -> authenticate(false));
+        lockView.setVisibility(View.GONE);
+        root.addView(lockView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** enabling=true: confirm identity before turning the lock on. */
+    private void authenticate(boolean enabling) {
+        if (Build.VERSION.SDK_INT < 29 || authInProgress) return;
+        authInProgress = true;
+        BiometricPrompt.Builder b = new BiometricPrompt.Builder(this)
+            .setTitle(enabling ? "Turn on app lock" : "Unlock Budget")
+            .setSubtitle("Use your fingerprint, face or screen lock");
+        if (Build.VERSION.SDK_INT >= 30) {
+            b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        } else {
+            b.setDeviceCredentialAllowed(true);
+        }
+        try {
+            b.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                    authInProgress = false;
+                    if (enabling) {
+                        prefs().edit().putBoolean("lock", true).apply();
+                        js("window.onLockChanged && window.onLockChanged(true)");
+                    }
+                    locked = false;
+                    lockView.setVisibility(View.GONE);
+                }
+                @Override public void onAuthenticationError(int code, CharSequence msg) {
+                    authInProgress = false;
+                    if (enabling) js("window.onLockChanged && window.onLockChanged(false)");
+                }
+            });
+        } catch (Exception e) {
+            authInProgress = false;
+            if (enabling) js("window.onLockChanged && window.onLockChanged(false)");
+        }
+    }
+
+    private void js(String code) { main.post(() -> { if (webView != null) webView.evaluateJavascript(code, null); }); }
+
+    private SharedPreferences prefs() { return getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+
+    private void applyBars(int color, boolean lightIcons) {
+        Window w = getWindow();
+        w.setStatusBarColor(color);
+        w.setNavigationBarColor(color);
+        if (root != null) root.setBackgroundColor(color);
+        if (webView != null) webView.setBackgroundColor(color);
+        if (Build.VERSION.SDK_INT >= 30 && w.getInsetsController() != null) {
+            int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            w.getInsetsController().setSystemBarsAppearance(lightIcons ? mask : 0, mask);
+        } else if (Build.VERSION.SDK_INT >= 26) {
+            int flags = w.getDecorView().getSystemUiVisibility();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            w.getDecorView().setSystemUiVisibility(lightIcons ? (flags | light) : (flags & ~light));
+        }
     }
 
     public class BudgetBridge {
@@ -81,6 +248,107 @@ public class MainActivity extends Activity {
             signingIn = true;
             new Thread(() -> runDeviceFlow()).start();
         }
+
+        /** Token is kept in this app's private storage (not backed up, not readable by other apps). */
+        @JavascriptInterface public String getSavedToken() {
+            return prefs().getString(TOKEN_KEY, "");
+        }
+
+        @JavascriptInterface public void saveToken(String token) {
+            if (token == null || token.isEmpty()) return;
+            prefs().edit().putString(TOKEN_KEY, token).apply();
+        }
+
+        @JavascriptInterface public void clearToken() {
+            prefs().edit().remove(TOKEN_KEY).apply();
+        }
+
+        @JavascriptInterface public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                int len = Math.max(5, Math.min(ms, 60));
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(len, VibrationEffect.DEFAULT_AMPLITUDE));
+                else v.vibrate(len);
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface public void setSystemBars(String hex, boolean lightIcons) {
+            try {
+                final int color = Color.parseColor(hex);
+                main.post(() -> applyBars(color, lightIcons));
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface public void openExternal(String url) {
+            main.post(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) {}
+            });
+        }
+
+        /** Saves an export to Downloads (Android 10+), otherwise opens the share sheet. */
+        @JavascriptInterface public String saveFile(String name, String mime, String content) {
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) throw new Exception("No Downloads folder");
+                    try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                        if (out == null) throw new Exception("Cannot write file");
+                        out.write(content.getBytes(StandardCharsets.UTF_8));
+                    }
+                    return "saved";
+                }
+            } catch (Exception ignored) { }
+            main.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_SUBJECT, name);
+                send.putExtra(Intent.EXTRA_TEXT, content);
+                try { startActivity(Intent.createChooser(send, name)); } catch (Exception ignored) {}
+            });
+            return "shared";
+        }
+
+        @JavascriptInterface public void setReminders(String json) {
+            Reminders.schedule(MainActivity.this, json);
+        }
+
+        @JavascriptInterface public boolean notificationsAllowed() {
+            if (Build.VERSION.SDK_INT < 33) return true;
+            return checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface public void askNotifications() {
+            if (Build.VERSION.SDK_INT < 33) return;
+            main.post(() -> {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 77);
+                }
+            });
+        }
+
+        @JavascriptInterface public boolean lockAvailable() { return MainActivity.this.lockAvailable(); }
+
+        @JavascriptInterface public boolean isLockEnabled() { return MainActivity.this.isLockEnabled(); }
+
+        @JavascriptInterface public void setLockEnabled(boolean on) {
+            if (on) main.post(() -> authenticate(true));
+            else {
+                prefs().edit().putBoolean("lock", false).apply();
+                js("window.onLockChanged && window.onLockChanged(false)");
+            }
+        }
+
+        @JavascriptInterface public void setTextZoom(int percent) {
+            final int z = Math.max(80, Math.min(160, percent));
+            main.post(() -> { if (webView != null) webView.getSettings().setTextZoom(z); });
+        }
+
+        @JavascriptInterface public int bridgeVersion() { return 3; }
     }
 
     private void runDeviceFlow() {
@@ -94,7 +362,7 @@ public class MainActivity extends Activity {
             int interval = Math.max(5, start.optInt("interval", 5));
             main.post(() -> {
                 webView.evaluateJavascript("window.onGithubDeviceCode(" + JSONObject.quote(userCode) + "," + JSONObject.quote(verifyUri) + ")", null);
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(verifyUri)));
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(verifyUri))); } catch (Exception ignored) {}
             });
             long deadline = System.currentTimeMillis() + expires * 1000L;
             while (System.currentTimeMillis() < deadline) {
@@ -105,6 +373,7 @@ public class MainActivity extends Activity {
                     "&grant_type=" + enc("urn:ietf:params:oauth:grant-type:device_code"));
                 String token = result.optString("access_token", "");
                 if (!token.isEmpty()) {
+                    prefs().edit().putString(TOKEN_KEY, token).apply();
                     final String safeToken = JSONObject.quote(token);
                     main.post(() -> webView.evaluateJavascript("window.onGithubAuthSuccess(" + safeToken + ")", null));
                     return;
@@ -150,7 +419,12 @@ public class MainActivity extends Activity {
     private String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8"); }
 
     @Override public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        if (webView == null) { super.onBackPressed(); return; }
+        // Let the page close open sheets / go back a tab first.
+        webView.evaluateJavascript("(window.handleBack && window.handleBack()) ? 'handled' : 'no'", value -> {
+            if (value != null && value.contains("handled")) return;
+            if (webView.canGoBack()) webView.goBack();
+            else MainActivity.super.onBackPressed();
+        });
     }
 }
