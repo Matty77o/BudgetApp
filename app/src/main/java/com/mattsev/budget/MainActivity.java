@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     private boolean needPrompt = false;
     private boolean authInProgress = false;
     private long stoppedAt = 0;
-    private static final long RELOCK_MS = 60_000;
+    private volatile boolean expectReturn = false;  // we opened another screen ourselves (file picker, browser, share…)
     private volatile String pendingSpend = null;
 
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         buildLockView();
         setContentView(root);
+        applyRecentsPrivacy();
         boolean crashedRecently = showLastCrash();
         if (!crashedRecently && isLockEnabled() && lockAvailable()) { locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE); }
         takeSpendIntent(getIntent());
@@ -179,10 +180,17 @@ public class MainActivity extends Activity {
         if (webView != null) webView.saveState(outState);
     }
 
+    /** Every startActivity/startActivityForResult goes through here: coming back from these shouldn't re-lock. */
+    @Override public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
+        expectReturn = true;
+        super.startActivityForResult(intent, requestCode, options);
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        expectReturn = false;
         if (webView == null) return;
-        if (locked && needPrompt) { needPrompt = false; authenticate(false); }
+        if (locked && needPrompt) { needPrompt = false; main.postDelayed(() -> authenticate(false), 150); }
         if (webView != null) webView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
     }
 
@@ -226,13 +234,19 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         stoppedAt = System.currentTimeMillis();
+        if (!expectReturn && !authInProgress && isLockEnabled() && lockAvailable()) {
+            locked = true; needPrompt = true;
+            if (lockView != null) lockView.setVisibility(View.VISIBLE);
+        }
     }
 
     @Override protected void onRestart() {
         super.onRestart();
-        if (isLockEnabled() && lockAvailable() && !locked && System.currentTimeMillis() - stoppedAt > RELOCK_MS) {
-            locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE);
-        }
+        if (locked) needPrompt = true;
+    }
+
+    private void applyRecentsPrivacy() {
+        if (Build.VERSION.SDK_INT >= 33) { try { setRecentsScreenshotEnabled(!isLockEnabled()); } catch (Throwable ignored) {} }
     }
 
     // ---------- fingerprint / screen-lock ----------
@@ -275,8 +289,7 @@ public class MainActivity extends Activity {
             .setTitle(enabling ? "Turn on app lock" : "Unlock Budget")
             .setSubtitle("Use your fingerprint, face or screen lock");
         if (Build.VERSION.SDK_INT >= 30) {
-            b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
-                | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            b.setAllowedAuthenticators(pickAuthenticators());
         } else {
             b.setDeviceCredentialAllowed(true);
         }
@@ -286,6 +299,7 @@ public class MainActivity extends Activity {
                     authInProgress = false;
                     if (enabling) {
                         prefs().edit().putBoolean("lock", true).apply();
+                        applyRecentsPrivacy();
                         js("window.onLockChanged && window.onLockChanged(true)");
                     }
                     locked = false;
@@ -293,13 +307,29 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onAuthenticationError(int code, CharSequence msg) {
                     authInProgress = false;
-                    if (enabling) js("window.onLockChanged && window.onLockChanged(false)");
+                    if (enabling) js("window.onLockChanged && window.onLockChanged(false," + JSONObject.quote("App lock not turned on: " + msg) + ")");
                 }
             });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             authInProgress = false;
-            if (enabling) js("window.onLockChanged && window.onLockChanged(false)");
+            BudgetApplication.record(MainActivity.this, "App lock prompt failed (app kept running)", e);
+            if (enabling) js("window.onLockChanged && window.onLockChanged(false," + JSONObject.quote("App lock couldn't start: " + e.getMessage()) + ")");
         }
+    }
+
+    @android.annotation.TargetApi(30)
+    private int pickAuthenticators() {
+        int weak = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK;
+        int strong = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG;
+        int cred = android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+        try {
+            android.hardware.biometrics.BiometricManager bm = getSystemService(android.hardware.biometrics.BiometricManager.class);
+            if (bm != null) {
+                if (bm.canAuthenticate(weak | cred) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) return weak | cred;
+                if (bm.canAuthenticate(strong | cred) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) return strong | cred;
+            }
+        } catch (Throwable ignored) {}
+        return cred;
     }
 
     private void js(String code) { main.post(() -> { if (webView != null) webView.evaluateJavascript(code, null); }); }
@@ -422,6 +452,7 @@ public class MainActivity extends Activity {
             if (on) main.post(() -> authenticate(true));
             else {
                 prefs().edit().putBoolean("lock", false).apply();
+                main.post(() -> applyRecentsPrivacy());
                 js("window.onLockChanged && window.onLockChanged(false)");
             }
         }
@@ -482,7 +513,22 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 4; }
+        /** Material You colours from the wallpaper (Android 12+), as {"accent1_200":"#aabbcc",...}. Empty if unavailable. */
+        @JavascriptInterface public String getSystemColors() {
+            if (Build.VERSION.SDK_INT < 31) return "";
+            try {
+                JSONObject o = new JSONObject();
+                String[] groups = {"accent1", "accent2", "accent3", "neutral1", "neutral2"};
+                int[] tones = {0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000};
+                for (String g : groups) for (int t : tones) {
+                    int id = getResources().getIdentifier("system_" + g + "_" + t, "color", "android");
+                    if (id != 0) o.put(g + "_" + t, String.format("#%06X", 0xFFFFFF & getColor(id)));
+                }
+                return o.toString();
+            } catch (Throwable t) { return ""; }
+        }
+
+        @JavascriptInterface public int bridgeVersion() { return 5; }
     }
 
     private void runDeviceFlow() {
