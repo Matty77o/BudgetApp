@@ -329,6 +329,9 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .tile.dim .tile-v{color:var(--muted)}
 .wave{display:block;width:100%;height:18px;margin:14px 0 10px;overflow:visible}
 .env.past:not(.is-next){opacity:.55}
+.minus-warn{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;margin-top:14px;padding:12px 14px;border-radius:20px;background:var(--bad-soft);color:var(--text);font-size:13.5px;line-height:1.4}
+.minus-warn svg{width:22px;height:22px;fill:var(--bad);flex:0 0 22px;margin-top:1px}
+.minus-warn strong{color:var(--bad)}
 /* ---------- emergency fund ---------- */
 .fund{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--surface);border-radius:18px;padding:12px 14px;margin-top:14px}
 .fund-ic{width:40px;height:40px;border-radius:12px;background:var(--good-soft);display:grid;place-items:center;flex:0 0 40px}
@@ -764,7 +767,7 @@ function dragEnd(){const d=dragging;dragging=null;if(!d)return;d.sw.style.transf
 function moveSheet(pdId,exId){
   const p=state.paydays.find(x=>x.id===pdId);const e=p&&p.expenses.find(x=>x.id===exId);if(!e)return;
   const t=getTodayISO();const opts=sortedPaydays().filter(x=>x.id!==pdId&&x.date>=addDaysISO(t,-14)).slice(0,14);
-  const b=openSheet(`<h3>Move ${esc(e.label)}</h3><p class="sub">${fmtMoney(e.amount)} · now on ${esc(p.name)}, ${fmtShortDate(p.date)}</p><div style="margin-top:8px">${opts.map(x=>`<button class="menu-item" data-to="${esc(x.id)}"><span class="cal-dot" style="background:${sourceColor(x.name)}"></span><span style="flex:1">${fmtShortDate(x.date)} · ${esc(x.name)}</span><span class="num ${getPaydaySpare(x)-e.amount<0?"neg":"pos"}" style="font-size:13px;text-align:right">${getPaydaySpare(x)-e.amount<0?"short "+fmtShort(e.amount-getPaydaySpare(x)):fmtShort(getPaydaySpare(x)-e.amount)+" left"}</span></button>`).join("")}</div>`);
+  const b=openSheet(`<h3>Move ${esc(e.label)}</h3><p class="sub">${fmtMoney(e.amount)} · now on ${esc(p.name)}, ${fmtShortDate(p.date)}</p><div style="margin-top:8px">${opts.map(x=>`<button class="menu-item" data-to="${esc(x.id)}" ${getPaydaySpare(x)-effAmt(e)<-0.005?"disabled style=\"opacity:.45\"":""}><span class="cal-dot" style="background:${sourceColor(x.name)}"></span><span style="flex:1">${fmtShortDate(x.date)} · ${esc(x.name)}</span><span class="num ${getPaydaySpare(x)-e.amount<0?"neg":"pos"}" style="font-size:13px;text-align:right">${getPaydaySpare(x)-e.amount<0?"short "+fmtShort(e.amount-getPaydaySpare(x)):fmtShort(getPaydaySpare(x)-e.amount)+" left"}</span></button>`).join("")}</div>`);
   b.querySelectorAll("[data-to]").forEach(btn=>btn.onclick=()=>{const to=state.paydays.find(x=>x.id===btn.dataset.to);closeSheet();buzz(12);
     commit(()=>{p.expenses=p.expenses.filter(x=>x.id!==exId);to.expenses.push(e);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r){r.skip=[...new Set([...(r.skip||[]),p.id])];}}openPaydays.add(to.id);},`Moved ${e.label} to ${fmtDayMonth(to.date)}`);});
 }
@@ -814,8 +817,13 @@ function renderHome(){
     ${tile("tBnpl","pill",'<path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>',"Pay later",bp.length?fmtShort(bpLeft):"Nothing",bp.length?`${bp.length} purchase${bp.length===1?"":"s"} left`:"owed",bp.length?"":"dim")}
   </div>`;
 
-  el.innerHTML=lead+rail+tiles;
+  const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
+  const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move a bill</span></button>`:"";
+  el.innerHTML=lead+warn+rail+tiles;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});
+  const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
+    const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink a bill on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
+    b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tBank").onclick=bankSheet;$("#tFund").onclick=fundSheet;$("#tBnpl").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -948,7 +956,7 @@ function billForm(pdId,exId,preset){
     <div class="field"><label for="fLabel">What is it?</label><input class="inp" id="fLabel" list="dlLabels" autocomplete="off" placeholder="e.g. Electric and Gas" value="${esc(e.label)}">${datalist("dlLabels",labels)}</div>
     <div class="two"><div class="field"><label for="fAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${e.amount===""?"":e.amount}"></div></div>
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
-    <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select></div>
+    <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose bill</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
     <div class="field ${e.done&&!isNew?"":"hidden"}" id="fActWrap" style="margin-top:4px"><label for="fAct">Actually cost (leave blank if it was the same)</label><div class="money-inp"><span>£</span><input class="inp num" id="fAct" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${e.amount===""?"0.00":Number(e.amount).toFixed(2)}" value="${e.actual!==undefined?e.actual:""}"></div></div>
@@ -975,6 +983,17 @@ function billForm(pdId,exId,preset){
     const done=b.querySelector("#fDone").classList.contains("on");const c=cat.value||undefined;
     const actRaw=b.querySelector("#fAct").value;const actual=done&&actRaw!==""&&!isNaN(parseFloat(actRaw))?r2(parseFloat(actRaw)):undefined;
     const repeat=rep&&rep.classList.contains("on");
+    // no overdraft: this payday must not go below £0
+    const newEff=(done&&actual!==undefined)?actual:amount;
+    let after=getPaydaySpare(target)-newEff;if(!isNew&&target.id===p.id)after+=effAmt(e);
+    if(after<-0.005){
+      const keep=(!isNew&&e)?e.id:null;
+      const alt=sortedPaydays().find(q=>q.date>=getTodayISO()&&q.id!==target.id&&getPaydaySpare(q)-newEff>=-0.005);
+      const er=b.querySelector("#fErr");er.classList.remove("hidden");
+      er.innerHTML=`<span class="neg">That would put ${esc(target.name)} (${fmtDayMonth(target.date)}) ${fmtMoney(-after)} into minus — there's no overdraft.</span>${alt?` <button class="link" id="fAlt" type="button" style="padding:0">Use ${fmtShortDate(alt.date)} · ${esc(alt.name)} instead</button>`:" Lower the amount or move another bill first."}`;
+      const ab=b.querySelector("#fAlt");if(ab)ab.onclick=()=>{b.querySelector("#fPd").value=alt.id;if(![...b.querySelector("#fPd").options].some(o=>o.value===alt.id)){const o=document.createElement("option");o.value=alt.id;o.textContent=`${fmtShortDate(alt.date)} — ${alt.name}`;b.querySelector("#fPd").appendChild(o);b.querySelector("#fPd").value=alt.id;}er.classList.add("hidden");};
+      buzz(30);return;
+    }
     closeSheet();buzz(10);
     commit(()=>{
       let ex=e;
@@ -1007,6 +1026,7 @@ function paydayForm(id){
     const name=nm.value.trim(),date=b.querySelector("#pDate").value,income=r2(parseFloat(inc.value));
     if(!name){nm.focus();toast("Give the payday a name");return;}
     if(!date){toast("Pick a date");return;}
+    if(!isNew&&(income||0)<plannedOf(p)-0.005){toast(`Its bills add up to ${fmtMoney(plannedOf(p))} — move some first, there's no overdraft`);buzz(30);return;}
     closeSheet();buzz(10);let newId=null;
     commit(()=>{if(isNew){newId=uid("pd");state.paydays.push({id:newId,month:date.slice(0,7),date,name,income:income||0,expenses:[]});openPaydays.add(newId);}
       else{p.name=name;p.date=date;p.month=date.slice(0,7);p.income=income||0;}
@@ -1056,6 +1076,7 @@ function copyBillsForm(id){
   b.querySelector("#cGo").onclick=()=>{const s=state.paydays.find(x=>x.id===b.querySelector("#cSrc").value);if(!s)return;
     const ids=new Set([...b.querySelectorAll("#cList .chip.on")].map(c=>c.dataset.ex));const picked=s.expenses.filter(e=>ids.has(e.id));
     if(!picked.length){toast("Pick at least one bill");return;}
+    const tot=r2(picked.reduce((a,e)=>a+(Number(e.amount)||0),0));if(getPaydaySpare(p)-tot<-0.005){toast(`That would put ${p.name} ${fmtMoney(tot-getPaydaySpare(p))} into minus — untick some`);buzz(30);return;}
     closeSheet();commit(()=>{picked.forEach(e=>{const c={id:uid("ex"),label:e.label,amount:e.amount,done:false};if(e.cat)c.cat=e.cat;p.expenses.push(c);});openPaydays.add(p.id);},`Copied ${picked.length} bill${picked.length===1?"":"s"}`);};
 }
 
