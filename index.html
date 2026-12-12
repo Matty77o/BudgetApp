@@ -2044,7 +2044,8 @@ function drawPlanner(){drawLoans();
   if(!price){res.innerHTML="";$("#planAdd").disabled=true;delete $("#planOpts").dataset.manual;return;}
   let sched="";
   if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
-  res.innerHTML=`<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
+  const clearpayWarning=act.method==="clearpay"?(()=>{const extra=Math.max(0,Math.round((Math.ceil(price-0.000001)-price)*100)/100);return `<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px"><strong>Amazon Clearpay rounds the first payment UP to the next whole pound.</strong> Make sure you have an extra ${fmtMoney(extra)} available to cover that rounding (for example, £100.01 rounds up to £101). Refunds may reduce the final payment.</div>`;})():"";
+  res.innerHTML=`${clearpayWarning}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
   $("#planAdd").disabled=!act.available;$("#planAdd").textContent=!act.available?"Add to paydays":act.method==="save"?`Save for it — ready by ${fmtDayMonth(act.readyBy)}`:`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`;
 }
 
