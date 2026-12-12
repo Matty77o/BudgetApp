@@ -286,6 +286,12 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .row.done.has-actual .row-amt{text-decoration:none;color:var(--muted)}
 .cal-dot{width:12px;height:12px;border-radius:4px;flex:0 0 12px}
 .hint{font-size:12.5px;color:var(--faint);text-align:center;margin-top:8px}
+/* ---------- emergency fund ---------- */
+.fund{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--surface);border-radius:18px;padding:12px 14px;margin-top:14px}
+.fund-ic{width:40px;height:40px;border-radius:12px;background:var(--good-soft);display:grid;place-items:center;flex:0 0 40px}
+.fund-ic svg{width:22px;height:22px;fill:var(--good)}
+.fund-v{font-family:var(--display);font-weight:800;font-size:22px;letter-spacing:-.015em;line-height:1.1}
+.fund-l{font-size:12.5px;color:var(--muted)}
 /* ---------- balance ---------- */
 .bal{display:block;width:100%;text-align:left;background:var(--surface);border-radius:22px;padding:16px 16px 12px}
 .bal-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
@@ -360,14 +366,14 @@ function loadState(){
   }catch(e){}
   return fillState({});
 }
-function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null};}
+function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[]};}
 let state = loadState();
 normaliseState();
-let settings = Object.assign({theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
+let settings = Object.assign({theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false,shopAlerts:false},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
 function saveSettings(){lsSet(SETTINGS_KEY,JSON.stringify(settings));}
 
 function normaliseState(){
-  ["recurring","activity"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});if(state.balance===undefined)state.balance=null;
+  ["recurring","activity","shops"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});if(state.balance===undefined)state.balance=null;
   state.paydays.forEach(p=>{
     if(!Array.isArray(p.expenses))p.expenses=[];
     if(p.date)p.month=p.date.slice(0,7);
@@ -475,6 +481,40 @@ function bnplPurchases(){
   }).filter(g=>g.left>0).sort((a,b)=>(a.next||"").localeCompare(b.next||""));
 }
 
+/* ---------- emergency fund: bills called "Savings" (or mentioning "emergency") ---------- */
+function isFundBill(e){const l=(e.label||"").trim().toLowerCase();return l==="savings"||l==="saving"||/emergency/.test(l);}
+function emergencyFund(){
+  let saved=0,planned=0,next=null,count=0;const t=getTodayISO();
+  sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!isFundBill(e))return;count++;const a=effAmt(e);if(e.done)saved+=a;else{planned+=a;if(!next&&p.date>=t)next={date:p.date,amount:a};}}));
+  return {count,saved:r2(saved),planned:r2(planned),next};
+}
+
+/* ---------- shops (Android: ask after leaving one) ---------- */
+let shopTimer=null;
+function pushShops(){clearTimeout(shopTimer);shopTimer=setTimeout(()=>{if(!native("setShops"))return;try{window.BudgetNative.setShops(JSON.stringify(state.shops.map(x=>({id:x.id,name:x.name,lat:x.lat,lng:x.lng,radius:x.radius||100}))),!!settings.shopAlerts);}catch(e){}},600);}
+function locStatus(){try{return native("locationStatus")?window.BudgetNative.locationStatus():"none";}catch(e){return "none";}}
+window.onLocationStatus=function(st){pushShops();if(currentView==="more")renderMore();if(st!=="background"&&settings.shopAlerts)toast(st==="none"?"Location is off, so shop alerts can't work":"Choose “Allow all the time” so alerts work with the app closed");};
+let placeWait=null;
+function addShopHere(){
+  if(locStatus()==="none"){window.BudgetNative.askLocation();toast("Allow location, then tap Add again");return;}
+  toast("Finding where you are…");placeWait=true;window.BudgetNative.getCurrentPlace();
+}
+window.onCurrentPlaceError=function(msg){placeWait=null;toast(msg);};
+window.onCurrentPlace=function(lat,lng,acc){
+  if(!placeWait)return;placeWait=null;
+  const near=state.shops.find(x=>distM(x.lat,x.lng,lat,lng)<120);
+  const b=openSheet(`<h3>Save this shop</h3><p class="sub">${near?`You're close to ${esc(near.name)}, which is already saved. Save another anyway?`:"Leaving here after a few minutes will ask if you spent anything."} Location accurate to about ${Math.round(acc)} m.</p>
+    <div class="field"><label for="shName">Shop name</label><input class="inp" id="shName" placeholder="e.g. Tesco Garthdee" autocomplete="off"></div>
+    <div class="sheet-foot"><button class="btn ghost" id="shCancel">Cancel</button><button class="btn gold" id="shSave">Save shop</button></div>`);
+  setTimeout(()=>b.querySelector("#shName").focus(),280);b.querySelector("#shCancel").onclick=closeSheet;
+  b.querySelector("#shSave").onclick=()=>{const name=b.querySelector("#shName").value.trim();if(!name){toast("Give the shop a name");return;}
+    closeSheet();commit(()=>{state.shops.push({id:uid("sh"),name,lat:+lat.toFixed(6),lng:+lng.toFixed(6),radius:Math.max(80,Math.min(200,Math.round(acc*1.5)+60))});},`Saved ${name}`);};
+};
+function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),dn=toR(d-b);const h=Math.sin(dl/2)**2+Math.cos(toR(a))*Math.cos(toR(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+window.onQuickSpend=function(){if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
+  const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
+  if(currentView!=="home")go("home");billForm(p.id,null,{label:place,done:true,title:`Spent at ${place}?`});};
+
 /* ---------- a colour for each income source ---------- */
 const SOURCE_COLORS=["#FFB547","#6FD3C1","#8AA4FF","#C3A3FF","#9ED97A","#59C2FF","#F5D76E","#FF8FC7"];
 function sourceColor(name){const names=[...new Set(state.paydays.map(p=>p.name))].sort();const i=names.indexOf(name);return SOURCE_COLORS[(i<0?0:i)%SOURCE_COLORS.length];}
@@ -553,7 +593,7 @@ function toast(msg,undoable){
 }
 $("#snackBtn").onclick=()=>{if(!undoSnapshot)return;state=undoSnapshot;undoSnapshot=null;saveState();renderAll();$("#snack").classList.remove("on");buzz(8);};
 /** Run a change. If msg is given, show a snackbar with Undo. */
-function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}}
+function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}}
 
 /* =====================================================================
    Navigation, sheets, back button
@@ -732,12 +772,15 @@ function renderHome(){
     <div class="blabels">${months.map(m=>`<span>${fmtMonthShort(m).slice(0,3)}</span>`).join("")}</div>
     <p class="note" id="chartNote">Tap a month to see its paydays. Lowest: <strong class="num">${(()=>{let mi=0;tot.forEach((t,i)=>{if(t.count&&t.spare<tot[mi].spare)mi=i;});return fmtMonthLabel(months[mi])+" · "+fmtMoney(tot[mi].spare);})()}</strong></p></div></div>`;
 
-  el.innerHTML=lead+rail+balHTML+`<div class="block"><div class="block-h"><h2>Bills to pay</h2><span class="aside">${overdue.length?`<span class="tag bad">${overdue.length} from past paydays</span>`:`up to ${next?fmtDayMonth(next.date):"today"}`}</span></div>${dueHTML}</div>`+bnHTML+chart;
+  const ef=emergencyFund();
+  const fundHTML=`<button class="fund" id="fundBtn"><span class="fund-ic"><svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg></span><span style="flex:1;min-width:0"><span class="fund-l" style="display:block">Emergency fund</span><span class="fund-v num" style="display:block">${fmtMoney(ef.saved)}</span></span><span class="fund-l" style="text-align:right">${ef.count?(ef.planned?`+${fmtShort(ef.planned)} planned${ef.next?`<br>next ${fmtDayMonth(ef.next.date)}`:""}`:"all paid in"):"Bills named<br>“Savings” add up here"}</span></button>`;
+  el.innerHTML=lead+fundHTML+rail+balHTML+`<div class="block"><div class="block-h"><h2>Bills to pay</h2><span class="aside">${overdue.length?`<span class="tag bad">${overdue.length} from past paydays</span>`:`up to ${next?fmtDayMonth(next.date):"today"}`}</span></div>${dueHTML}</div>`+bnHTML+chart;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});
   el.querySelectorAll(".bcol").forEach(b=>b.onclick=()=>{selectedMonth=b.dataset.ym;go("paydays");});
   const sa=$("#seeAllDue");if(sa)sa.onclick=()=>{$("#dueRows").innerHTML=due.map(d=>billRowHTML(d.p,d.e,{showPayday:true})).join("");wireRows($("#dueRows"));sa.remove();};
   if(due.length&&!lsGet("budget_swipe_hint"))$("#dueRows").insertAdjacentHTML("afterend",'<p class="hint" id="swHint">Swipe a bill right to tick it off, left to move it</p>');
   $("#balCard").onclick=balanceForm;
+  $("#fundBtn").onclick=()=>openSearch("savings");
   const bindBn=()=>el.querySelectorAll("[data-bnpl]").forEach(b=>b.onclick=()=>openSearch(b.dataset.bnpl));bindBn();
   const ba=$("#bnAll");if(ba)ba.onclick=()=>{$("#bnRows").innerHTML=bp.map(bpRow).join("");ba.remove();bindBn();};
   wireRows(el);
@@ -811,34 +854,35 @@ function datalist(id,values){return `<datalist id="${id}">${[...new Set(values)]
 function paydayOptions(selId){const t=getTodayISO();const s=sortedPaydays();const from=addDaysISO(t,-45);
   return s.filter(p=>p.date>=from||p.id===selId).map(p=>`<option value="${esc(p.id)}" ${p.id===selId?"selected":""}>${fmtShortDate(p.date)} — ${esc(p.name)} (${fmtShort(getPaydaySpare(p))} spare)</option>`).join("");}
 
-function billForm(pdId,exId){
+function billForm(pdId,exId,preset){
   const isNew=!exId;let p=pdId?state.paydays.find(x=>x.id===pdId):getTrueNextPayday()||currentPayday();
   if(!p){toast("Add a payday first");paydayForm(null);return;}
-  const e=isNew?{label:"",amount:"",done:false}:p.expenses.find(x=>x.id===exId);if(!e)return;
+  const e=isNew?{label:preset?preset.label:"",amount:"",done:!!(preset&&preset.done)}:p.expenses.find(x=>x.id===exId);if(!e)return;
   const labels=[];state.paydays.forEach(x=>x.expenses.forEach(y=>labels.push(y.label)));
   const auto=detectCat(e.label);
-  const b=openSheet(`<h3>${isNew?"Add a bill":"Edit bill"}</h3>
+  const b=openSheet(`<h3>${preset&&preset.title?esc(preset.title):isNew?"Add a bill":"Edit bill"}</h3>${preset?`<p class="sub">Added to ${esc(p.name)} (${fmtShortDate(p.date)}) as already paid. Close this if you spent nothing.</p>`:""}
     <div class="field"><label for="fLabel">What is it?</label><input class="inp" id="fLabel" list="dlLabels" autocomplete="off" placeholder="e.g. Electric and Gas" value="${esc(e.label)}">${datalist("dlLabels",labels)}</div>
     <div class="two"><div class="field"><label for="fAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${e.amount===""?"":e.amount}"></div></div>
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select></div>
     <div class="field"><label>Whose bill</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
-    <div class="field ${e.done?"":"hidden"}" id="fActWrap" style="margin-top:4px"><label for="fAct">Actually cost (leave blank if it was the same)</label><div class="money-inp"><span>£</span><input class="inp num" id="fAct" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${e.amount===""?"0.00":Number(e.amount).toFixed(2)}" value="${e.actual!==undefined?e.actual:""}"></div></div>
+    <div class="field ${e.done&&!isNew?"":"hidden"}" id="fActWrap" style="margin-top:4px"><label for="fAct">Actually cost (leave blank if it was the same)</label><div class="money-inp"><span>£</span><input class="inp num" id="fAct" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${e.amount===""?"0.00":Number(e.amount).toFixed(2)}" value="${e.actual!==undefined?e.actual:""}"></div></div>
     ${e.recurId&&state.recurring.some(r=>r.id===e.recurId)?`<p class="note">↻ This bill repeats on every ${esc((state.recurring.find(r=>r.id===e.recurId)||{}).paydayName||"")}. Change or stop it under More → Repeating bills.</p>`
       :`<button class="switch" id="fRep" type="button"><span class="sw"></span><span id="fRepTxt">Repeat on every ${esc(p.name)}</span></button>
     <div class="field hidden" id="fRepWrap" style="margin-top:4px"><div class="seg" id="fFreq"><button type="button" data-f="every" class="on">Every one</button><button type="button" data-f="monthly">First each month</button></div></div>`}
-    <div class="sheet-foot">${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}<button class="btn gold" id="fSave">${isNew?"Add bill":"Save"}</button></div>`);
+    <div class="sheet-foot">${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}<button class="btn gold" id="fSave">${preset?"Save what I spent":isNew?"Add bill":"Save"}</button></div>`);
   const lab=b.querySelector("#fLabel"),amt=b.querySelector("#fAmt"),cat=b.querySelector("#fCat");
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
-  b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",!ev.currentTarget.classList.contains("on"));};
+  b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",isNew||!ev.currentTarget.classList.contains("on"));};
   let who=e.who||"";b.querySelectorAll("#fWho button").forEach(x=>x.onclick=()=>{who=x.dataset.w;b.querySelectorAll("#fWho button").forEach(y=>y.classList.toggle("on",y===x));});
+  if(preset){const a=b.querySelector("#fRep"),w=b.querySelector("#fRepWrap");if(a)a.remove();if(w)w.remove();}
   let freq="every";const rep=b.querySelector("#fRep");
   if(rep){rep.onclick=()=>{rep.classList.toggle("on");b.querySelector("#fRepWrap").classList.toggle("hidden",!rep.classList.contains("on"));};
     b.querySelectorAll("#fFreq button").forEach(x=>x.onclick=()=>{freq=x.dataset.f;b.querySelectorAll("#fFreq button").forEach(y=>y.classList.toggle("on",y===x));});
     b.querySelector("#fPd").addEventListener("change",ev=>{const tp=state.paydays.find(x=>x.id===ev.target.value);if(tp)b.querySelector("#fRepTxt").textContent="Repeat on every "+tp.name;});}
-  if(isNew)setTimeout(()=>lab.focus(),280);
+  if(isNew)setTimeout(()=>(preset?amt:lab).focus(),280);
   b.querySelector("#fSave").onclick=()=>{
     const label=lab.value.trim();const amount=r2(parseFloat(amt.value));
     if(!label){lab.focus();toast("Give the bill a name");return;}
@@ -1459,6 +1503,11 @@ function renderMore(){
     ${settings.reminders?`<div class="field" style="margin-top:2px"><label>Payday reminder time</label><div class="seg" id="remHour">${[7,8,9,10].map(h=>`<button data-h="${h}" class="${(settings.reminderHour||8)===h?"on":""}">${h}am</button>`).join("")}</div></div>`:""}`:""}
     ${native("lockAvailable")&&window.BudgetNative.lockAvailable()?`<button class="switch ${window.BudgetNative.isLockEnabled()?"on":""}" id="lockSw" type="button" style="margin-top:6px"><span class="sw"></span><span>Lock with fingerprint<br><span class="faint" style="font-size:12.5px">Asks when the app opens, or after a minute away</span></span></button>`:""}
   </div></div>
+  ${native("setShops")?(()=>{const st=locStatus();return `<div class="block"><div class="block-h"><h2>Shops</h2><button class="link" id="addShop">+ Add the shop I'm in</button></div><div class="panel">
+    <button class="switch ${settings.shopAlerts?"on":""}" id="shopSw" type="button" style="padding-top:0"><span class="sw"></span><span>Ask after I leave a shop<br><span class="faint" style="font-size:12.5px">${!settings.shopAlerts?"After 4+ minutes inside, leaving asks if you spent anything":st==="background"?"On for "+state.shops.length+" shop"+(state.shops.length===1?"":"s"):st==="foreground"?'<span class="neg">Needs location “Allow all the time” — tap Fix</span>':'<span class="neg">Needs location access — tap Fix</span>'}</span></span></button>
+    ${settings.shopAlerts&&st!=="background"?`<button class="btn sm" id="fixLoc">Fix location access</button>`:""}
+    ${state.shops.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:10px">${state.shops.map(x=>`<div class="row" style="min-height:48px"><div class="row-main"><div class="row-t">${esc(x.name)}</div><div class="row-s">within ${x.radius||100} m</div></div><button class="btn sm ghost" data-delshop="${esc(x.id)}">Remove</button></div>`).join("")}</div>`:`<p class="note">No shops yet. Next time you're in one you use often, tap “Add the shop I'm in”. Shops are shared between both phones.</p>`}
+  </div></div>`;})():""}
   <div class="block"><div class="block-h"><h2>Repeating bills</h2><button class="link" id="newRule">+ New</button></div>
     ${state.recurring.length?`<div class="rows">${state.recurring.map(r=>`<button class="row" data-rule="${esc(r.id)}" style="width:100%"><span class="cat-dot" style="background:${sourceColor(r.paydayName)}">↻</span><span class="row-main"><span class="row-t" style="display:block">${esc(r.label)}</span><span class="row-s" style="display:block">${r.freq==="monthly"?"First "+esc(r.paydayName)+" each month":"Every "+esc(r.paydayName)}${r.who?" · "+esc(r.who):""}</span></span><span class="row-amt num">${fmtMoney(r.amount)}</span></button>`).join("")}</div>`
       :`<div class="empty"><b>None yet</b>Turn on "Repeat" when adding a bill, or add one here. Repeating bills fill in every future payday automatically.</div>`}</div>
@@ -1472,7 +1521,7 @@ function renderMore(){
     <button class="btn ghost wide" id="expCsv" style="margin-top:10px">Export spreadsheet (CSV)</button>
     <p class="note">A backup includes every payday, bill and goal. Restoring replaces what's on this phone — you can undo straight after.</p></div></div>
   ${state.activity.length?`<div class="block"><div class="block-h"><h2>Recent changes</h2></div><div class="rows">${state.activity.slice(-15).reverse().map(a=>`<div class="row" style="min-height:48px"><span class="cat-dot" style="background:${a.who==="Sev"?"#C3A3FF":a.who==="Matt"?"#59C2FF":"var(--surface-3)"}">${esc((a.who||"?").charAt(0))}</span><div class="row-main"><div class="row-t" style="white-space:normal;font-weight:500;font-size:14px">${esc(a.text)}</div><div class="row-s">${esc(a.who||"Unknown phone")} · ${agoText(a.at)}</div></div></div>`).join("")}</div></div>`:""}
-  <div class="block"><div class="panel"><div class="kv"><span>Paydays</span><span class="num">${state.paydays.length}</span></div><div class="kv"><span>Bills</span><span class="num">${state.paydays.reduce((a,p)=>a+p.expenses.length,0)}</span></div><div class="kv"><span>Goals</span><span class="num">${state.goals.length}</span></div><div class="kv"><span>Version</span><span>2.1</span></div></div></div>`;
+  <div class="block"><div class="panel"><div class="kv"><span>Paydays</span><span class="num">${state.paydays.length}</span></div><div class="kv"><span>Bills</span><span class="num">${state.paydays.reduce((a,p)=>a+p.expenses.length,0)}</span></div><div class="kv"><span>Goals</span><span class="num">${state.goals.length}</span></div><div class="kv"><span>Version</span><span>2.2</span></div></div></div>`;
   const on=(s,f)=>{const x=el.querySelector(s);if(x)x.onclick=f;};
   on("#signIn",beginGithubDeviceFlow);
   on("#signOut",()=>{if(native("clearToken"))window.BudgetNative.clearToken();gh.token=null;gh.sha=null;gh.error=null;updateSyncDot();renderMore();toast("Signed out. Your budget stays on this phone.");});
@@ -1488,6 +1537,10 @@ function renderMore(){
   on("#lockSw",()=>{window.BudgetNative.setLockEnabled(!window.BudgetNative.isLockEnabled());});
   el.querySelectorAll("#sizeSeg button").forEach(b=>b.onclick=()=>{settings.textSize=+b.dataset.z;saveSettings();applyTextSize();renderMore();});
   on("#newRule",()=>ruleForm(null));
+  on("#addShop",addShopHere);
+  on("#shopSw",()=>{settings.shopAlerts=!settings.shopAlerts;saveSettings();if(settings.shopAlerts&&locStatus()!=="background")window.BudgetNative.askLocation();if(settings.shopAlerts&&native("askNotifications"))window.BudgetNative.askNotifications();pushShops();renderMore();});
+  on("#fixLoc",()=>{if(locStatus()==="foreground")window.BudgetNative.openAppSettings();else window.BudgetNative.askLocation();});
+  el.querySelectorAll("[data-delshop]").forEach(b=>b.onclick=()=>{const x=state.shops.find(y=>y.id===b.dataset.delshop);commit(()=>{state.shops=state.shops.filter(y=>y!==x);},`Removed ${x.name}`);});
   el.querySelectorAll("[data-rule]").forEach(b=>b.onclick=()=>ruleForm(b.dataset.rule));
   el.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{settings.theme=b.dataset.t;saveSettings();applyTheme();renderMore();});
   on("#expJson",()=>downloadFile(`budget-backup-${getTodayISO()}.json`,"application/json",JSON.stringify({schemaVersion:1,exported:new Date().toISOString(),...state},null,2)));
@@ -1526,7 +1579,7 @@ function ruleForm(id){
 function applyTextSize(){const z=settings.textSize||100;if(native("setTextZoom")){window.BudgetNative.setTextZoom(z);document.body.style.zoom="";}else document.body.style.zoom=z===100?"":String(z/100);}
 window.onLockChanged=function(on){toast(on?"App lock is on":"App lock is off");if(currentView==="more")renderMore();};
 function askWhoOnce(){
-  if(settings.who||!state.paydays.length||lsGet("budget_who_asked"))return;lsSet("budget_who_asked","1");
+  if(settings.who||!state.paydays.length||lsGet("budget_who_asked")||$("#sheet").classList.contains("on"))return;lsSet("budget_who_asked","1");
   const b=openSheet(`<h3>Whose phone is this?</h3><p class="sub">Changes are labelled with your name, so you both can see who ticked what.</p><div class="two" style="margin-top:16px">${PEOPLE.map(w=>`<button class="btn gold" data-w="${w}">${w}</button>`).join("")}</div>`);
   b.querySelectorAll("[data-w]").forEach(x=>x.onclick=()=>{settings.who=x.dataset.w;saveSettings();closeSheet();toast(`Thanks, ${x.dataset.w}`);});
 }
@@ -1655,7 +1708,7 @@ async function ghApi(path,opts={}){
 async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);gh.sha=f.sha;const d=JSON.parse(b64ToUtf8(f.content));
   if(!Array.isArray(d.paydays))throw new Error("The shared budget file isn't in the expected format.");return fillState(d);}
 async function writeRemote(data){const who=settings.who||"phone";
-  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance},null,2)),sha:gh.sha})});
+  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,shops:data.shops},null,2)),sha:gh.sha})});
   gh.sha=r.content.sha;}
 async function performGithubSync({manual=false}={}){
   if(!gh.token){if(manual)toast("Sign in under More first");return;}
@@ -1667,17 +1720,17 @@ async function performGithubSync({manual=false}={}){
       const remote=await readRemote();const base=fillState(syncBase||{});
       const lb=state.balance,rb=remote.balance;
       const merged={paydays:merge3(state.paydays,remote.paydays,base.paydays,{expenses:true}),goals:merge3(state.goals,remote.goals,base.goals,null),
-        recurring:merge3(state.recurring,remote.recurring,base.recurring,null),
+        recurring:merge3(state.recurring,remote.recurring,base.recurring,null),shops:merge3(state.shops,remote.shops,base.shops,null),
         activity:merge3(state.activity,remote.activity,base.activity,null).sort((a,b)=>a.at-b.at).slice(-160),
         balance:(lb&&rb)?((rb.updatedAt||0)>(lb.updatedAt||0)?rb:lb):(lb||rb||null)};
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
       {const keep=state;state=merged;normaliseState();applyRecurring();state=keep;}
       const known=new Set(state.activity.map(a=>a.id));const incoming=merged.activity.filter(a=>!known.has(a.id)&&a.who!==settings.who);
-      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,activity:state.activity,balance:state.balance});
+      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,activity:state.activity,balance:state.balance});
       const remoteChanged=!same(merged,remote);
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));
-      if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();}
+      if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();pushShops();}
       setSyncMeta({last:Date.now()});
       const from=[...new Set(incoming.map(a=>a.who||"the other phone"))].join(" and ");
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
@@ -1695,7 +1748,7 @@ function beginGithubDeviceFlow(){
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;copyText(code);if(currentView!=="more")go("more");else renderMore();toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;if(native("saveToken"))window.BudgetNative.saveToken(token);updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;updateSyncDot();renderMore();toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -1710,7 +1763,8 @@ updateSyncDot();
 {const n=getTrueNextPayday();if(n){selectedMonth=ymOf(n);openPaydays.add(n.id);}}
 go("home");
 if(gh.token&&settings.autoSync)performGithubSync();
-pushReminders();
+pushReminders();pushShops();
+window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);

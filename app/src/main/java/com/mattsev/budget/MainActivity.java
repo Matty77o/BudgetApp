@@ -33,6 +33,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import org.json.JSONObject;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
+import com.google.android.gms.tasks.CancellationTokenSource;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -60,6 +63,7 @@ public class MainActivity extends Activity {
     private boolean authInProgress = false;
     private long stoppedAt = 0;
     private static final long RELOCK_MS = 60_000;
+    private volatile String pendingSpend = null;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -118,6 +122,7 @@ public class MainActivity extends Activity {
         buildLockView();
         setContentView(root);
         if (isLockEnabled() && lockAvailable()) { locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE); }
+        takeSpendIntent(getIntent());
         if (savedInstanceState != null) webView.restoreState(savedInstanceState);
         else webView.loadUrl(APP_URL);
     }
@@ -140,6 +145,43 @@ public class MainActivity extends Activity {
         super.onResume();
         if (locked && needPrompt) { needPrompt = false; authenticate(false); }
         if (webView != null) webView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (takeSpendIntent(intent)) js("window.onQuickSpend && window.onQuickSpend()");
+    }
+
+    private boolean takeSpendIntent(Intent intent) {
+        if (intent == null) return false;
+        String place = intent.getStringExtra("spend_place");
+        if (place == null) return false;
+        int nid = intent.getIntExtra("notif_id", 0);
+        if (nid != 0) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(nid);
+        }
+        intent.removeExtra("spend_place");
+        pendingSpend = place;
+        return true;
+    }
+
+    private String locationStatus() {
+        if (!Shops.hasFine(this)) return "none";
+        return Shops.hasBackground(this) ? "background" : "foreground";
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == 88 && Shops.hasFine(this) && Build.VERSION.SDK_INT >= 29 && !Shops.hasBackground(this)) {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 89);
+            return;
+        }
+        if (code == 88 || code == 89) {
+            Shops.reregister(this);
+            js("window.onLocationStatus && window.onLocationStatus(" + JSONObject.quote(locationStatus()) + ")");
+        }
     }
 
     @Override protected void onStop() {
@@ -348,7 +390,57 @@ public class MainActivity extends Activity {
             main.post(() -> { if (webView != null) webView.getSettings().setTextZoom(z); });
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 3; }
+        @JavascriptInterface public String takePendingSpend() {
+            String p = pendingSpend;
+            pendingSpend = null;
+            return p == null ? "" : p;
+        }
+
+        @JavascriptInterface public String locationStatus() { return MainActivity.this.locationStatus(); }
+
+        @JavascriptInterface public void askLocation() {
+            main.post(() -> {
+                if (!Shops.hasFine(MainActivity.this)) {
+                    requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 88);
+                } else if (Build.VERSION.SDK_INT >= 29 && !Shops.hasBackground(MainActivity.this)) {
+                    requestPermissions(new String[]{android.Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 89);
+                } else {
+                    js("window.onLocationStatus && window.onLocationStatus(" + JSONObject.quote(MainActivity.this.locationStatus()) + ")");
+                }
+            });
+        }
+
+        @JavascriptInterface public void openAppSettings() {
+            main.post(() -> {
+                try {
+                    Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface public void setShops(String json, boolean enabled) {
+            Shops.register(MainActivity.this, json, enabled);
+        }
+
+        @JavascriptInterface public void getCurrentPlace() {
+            main.post(() -> {
+                if (!Shops.hasFine(MainActivity.this)) { js("window.onCurrentPlaceError && window.onCurrentPlaceError('Location permission is off')"); return; }
+                try {
+                    LocationServices.getFusedLocationProviderClient(MainActivity.this)
+                        .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, new CancellationTokenSource().getToken())
+                        .addOnSuccessListener(loc -> {
+                            if (loc == null) js("window.onCurrentPlaceError && window.onCurrentPlaceError('Could not get a location fix. Try again outside or near a window.')");
+                            else js("window.onCurrentPlace && window.onCurrentPlace(" + loc.getLatitude() + "," + loc.getLongitude() + "," + loc.getAccuracy() + ")");
+                        })
+                        .addOnFailureListener(e -> js("window.onCurrentPlaceError && window.onCurrentPlaceError(" + JSONObject.quote(String.valueOf(e.getMessage())) + ")"));
+                } catch (SecurityException e) {
+                    js("window.onCurrentPlaceError && window.onCurrentPlaceError('Location permission is off')");
+                }
+            });
+        }
+
+        @JavascriptInterface public int bridgeVersion() { return 4; }
     }
 
     private void runDeviceFlow() {

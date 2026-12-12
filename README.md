@@ -11,6 +11,11 @@ Android WebView wrapper and installable web app for the original budget planner.
 - The OAuth `repo` permission is broad and can authorise access to private repositories on the GitHub account; this app's code targets only `BudgetApp-Private`.
 - Local budget is saved on the device. Sync runs automatically on open, on resume and a few seconds after each change. It does a three-way merge against the last synced copy, down to individual bills, so both phones can edit the same payday; only a clash on the very same field prefers this phone. A write that races the other phone is retried.
 
+## v2.2
+
+- Shop alerts (Android): save shops you use; after 4+ minutes inside, leaving asks "Did you spend anything?" and opens a quick-add for the latest payday. Uses Google Play geofencing and needs location "Allow all the time". Shops are shared between phones.
+- Emergency fund total on Home: every bill named "Savings" (or containing "emergency"); ticked ones count as saved.
+
 ## v2.1
 
 - Bank balance forecast: enter today's balance and see the projected balance on every payday, with the lowest point and an overdrawn warning.

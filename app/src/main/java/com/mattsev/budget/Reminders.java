@@ -54,12 +54,47 @@ final class Reminders {
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    static final String ACTION_DISMISS = "com.mattsev.budget.DISMISS";
+
+    static void ensureChannels(NotificationManager nm) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Payday reminders", NotificationManager.IMPORTANCE_DEFAULT));
+            nm.createNotificationChannel(new NotificationChannel("shops", "Left a shop", NotificationManager.IMPORTANCE_DEFAULT));
+        }
+    }
+
+    static void showShop(Context c, String place) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        ensureChannels(nm);
+        int id = 500000 + (int) (System.currentTimeMillis() % 100000);
+        Intent open = new Intent(c, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        open.putExtra("spend_place", place);
+        open.putExtra("notif_id", id);
+        PendingIntent tap = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent no = new Intent(c, ReminderReceiver.class);
+        no.setAction(ACTION_DISMISS);
+        no.putExtra("notif_id", id);
+        PendingIntent nothing = PendingIntent.getBroadcast(c, id, no, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String text = "Did you spend anything? Add it to your latest payday so the budget stays right.";
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, "shops") : new Notification.Builder(c);
+        b.setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("Just left " + place + "?")
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setColor(0xFFFFB547)
+            .setAutoCancel(true)
+            .setContentIntent(tap)
+            .addAction(new Notification.Action.Builder(null, "Add what I spent", tap).build())
+            .addAction(new Notification.Action.Builder(null, "Nothing spent", nothing).build());
+        try { nm.notify(id, b.build()); } catch (SecurityException ignored) {}
+    }
+
     static void show(Context c, String title, String text) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Payday reminders", NotificationManager.IMPORTANCE_DEFAULT));
-        }
+        ensureChannels(nm);
         Intent open = new Intent(c, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent tap = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
