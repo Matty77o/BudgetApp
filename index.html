@@ -570,11 +570,14 @@ function fixPayLater(){
   const moves=[];
   groups.forEach(parts=>{
     const first=parts.find(x=>x.n===1);if(!first)return;
-    const buy=first.p.date,lim1=addMonthsISO(buy,1),lim6=addDaysISO(buy,42);
-    parts.filter(x=>x.n>1&&!x.e.done&&x.p.date>lim1).sort((a,b)=>b.n-a.n).forEach(x=>{
+    const buy=first.p.date,lim1=addMonthsISO(buy,1);
+    parts.filter(x=>x.n>1&&!x.e.done).sort((a,b)=>a.n-b.n).forEach(x=>{
+      const due=addDaysISO(buy,14*(x.n-1));          // instalment n is due 2 weeks × (n−1) after buying
+      const soft=due<lim1?due:lim1;                    // ideally everything paid off within a month
+      if(x.p.date<=soft)return;
       const amt=Number(x.e.amount)||0;
       const pick=lim=>sortedPaydays().find(q=>q.date>=buy&&q.date<=lim&&q.id!==x.p.id&&getPaydaySpare(q)>=amt-0.001);   // earliest payday with room
-      const to=pick(lim1)||(x.p.date>lim6?pick(lim6):null);
+      const to=pick(soft)||(x.p.date>due?pick(due):null);
       if(!to)return;
       x.p.expenses=x.p.expenses.filter(y=>y.id!==x.e.id);to.expenses.push(x.e);
       moves.push({label:x.e.label,from:x.p.date,to:to.date});x.p=to;
@@ -1243,20 +1246,23 @@ function getZilchBoostFee(price) {
 }
 
 /* Shared 4-payment planner (Clearpay, Zilch, Zilch Boost).
-   The 1st payment is on the purchase payday; every payment must be done within 6 weeks of it,
-   and a plan cleared within 1 month is preferred. Later payments go on the earliest payday with room. */
+   Instalment 1 is paid upfront on the purchase payday; instalments 2, 3 and 4 fall due 2, 4 and 6 weeks later,
+   so each must be covered by a payday on or before its due date. Paying everything off within a month is preferred.
+   Each instalment goes on the earliest payday with room. */
 function fourWayPlan(parts) {
   const today = getTodayISO();
   const up = sortedPaydays().filter(p => (p.date || "") >= today);
   for (let si = 0; si < up.length; si++) {
     const st = up[si];
     if (getPaydaySpare(st) < parts[0] - 0.001) continue;
-    for (const limit of [addMonthsISO(st.date, 1), addDaysISO(st.date, 42)]) {
-      const pool = up.filter((p, i) => i >= si && p.date <= limit).map(p => ({ payday: p, spare: getPaydaySpare(p) }));
+    const month = addMonthsISO(st.date, 1);
+    for (const preferMonth of [true, false]) {
+      const due = i => { const d = addDaysISO(st.date, 14 * i); return preferMonth && d > month ? month : d; };
+      const pool = up.filter((p, i) => i >= si && p.date <= due(3)).map(p => ({ payday: p, spare: getPaydaySpare(p) }));
       const out = [];
       let ok = true;
       for (let i = 0; i < 4; i++) {
-        const slot = i === 0 ? pool[0] : pool.find(x => x.spare >= parts[i] - 0.001);
+        const slot = i === 0 ? pool[0] : pool.find(x => x.payday.date <= due(i) && x.spare >= parts[i] - 0.001);
         if (!slot || slot.spare < parts[i] - 0.001) { ok = false; break; }
         slot.spare = Math.round((slot.spare - parts[i]) * 100) / 100;
         out.push({ payday: slot.payday, amount: parts[i], spareAfter: slot.spare, i });
@@ -1509,7 +1515,7 @@ function renderPlanner(){
       <div id="planOpts" style="margin-top:14px"></div><div id="planResult"></div>
       <button class="btn gold wide" id="planAdd" style="margin-top:16px" disabled>Add to paydays</button></div>
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
-    $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Paying it off</span><span style="text-align:right">splits are only suggested if they're paid off within 6 weeks of buying — within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
+    $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
     $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=drawPlanner;
     $("#planAdd").onclick=()=>{const plan=currentActivePlan;if(!plan||!plan.available||!plan.allocations.length)return;
       const first=plan.allocations[0].payday;buzz(16);
