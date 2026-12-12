@@ -37,7 +37,7 @@ final class Shops {
             .putString("json", json == null ? "[]" : json).putBoolean("on", enabled).apply();
         final GeofencingClient gc = LocationServices.getGeofencingClient(app);
         final PendingIntent pi = pending(app);
-        gc.removeGeofences(pi).addOnCompleteListener(done -> {
+        gc.removeGeofences(pi).addOnCompleteListener(done -> { try {
             if (!enabled || !hasFine(app)) return;
             List<Geofence> list = new ArrayList<>();
             try {
@@ -59,8 +59,8 @@ final class Shops {
                 .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_DWELL)
                 .addGeofences(list)
                 .build();
-            try { gc.addGeofences(req, pi); } catch (SecurityException ignored) {}
-        });
+            gc.addGeofences(req, pi);
+        } catch (Throwable t) { BudgetApplication.record(app, "Shop alerts could not start (app kept running)", t); } });
     }
 
     static void reregister(Context c) {

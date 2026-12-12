@@ -1,6 +1,9 @@
 package com.mattsev.budget;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.app.KeyguardManager;
 import android.content.pm.PackageManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -68,7 +71,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
-        applyBars(DEFAULT_BAR, false);
+        try { applyBars(DEFAULT_BAR, false); } catch (Throwable ignored) {}
         root = new FrameLayout(this);
         root.setBackgroundColor(DEFAULT_BAR);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -110,6 +113,13 @@ public class MainActivity extends Activity {
             }
         });
         webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                BudgetApplication.record(MainActivity.this, "Web page engine stopped (crashed=" + detail.didCrash() + ")", null);
+                try { root.removeView(view); view.destroy(); } catch (Throwable ignored) {}
+                webView = null;
+                recreate();
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if ("matty77o.github.io".equals(uri.getHost())) return false;
@@ -121,10 +131,38 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         buildLockView();
         setContentView(root);
-        if (isLockEnabled() && lockAvailable()) { locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE); }
+        boolean crashedRecently = showLastCrash();
+        if (!crashedRecently && isLockEnabled() && lockAvailable()) { locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE); }
         takeSpendIntent(getIntent());
-        if (savedInstanceState != null) webView.restoreState(savedInstanceState);
+        if (savedInstanceState != null && !crashedRecently) webView.restoreState(savedInstanceState);
         else webView.loadUrl(APP_URL);
+    }
+
+    /** If the app crashed last time, show what happened with Copy / Share. Returns true if it was in the last 2 minutes. */
+    private boolean showLastCrash() {
+        android.content.SharedPreferences cp = getSharedPreferences(BudgetApplication.CRASH_PREFS, Context.MODE_PRIVATE);
+        final String report = cp.getString("report", null);
+        if (report == null) return false;
+        long at = cp.getLong("at", 0);
+        cp.edit().remove("report").apply();
+        try {
+            new AlertDialog.Builder(this)
+                .setTitle("Budget crashed last time")
+                .setMessage("Copy or share this and send it to Claude so the bug can be fixed:\n\n" + report)
+                .setPositiveButton("Copy", (d, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Budget crash", report));
+                })
+                .setNeutralButton("Share", (d, w) -> {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_TEXT, report);
+                    try { startActivity(Intent.createChooser(send, "Share crash report")); } catch (Exception ignored) {}
+                })
+                .setNegativeButton("Close", null)
+                .show();
+        } catch (Throwable ignored) {}
+        return System.currentTimeMillis() - at < 120_000;
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -143,6 +181,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (webView == null) return;
         if (locked && needPrompt) { needPrompt = false; authenticate(false); }
         if (webView != null) webView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
     }
@@ -356,8 +395,10 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void setReminders(String json) {
-            Reminders.schedule(MainActivity.this, json);
+            try { Reminders.schedule(MainActivity.this, json); }
+            catch (Throwable t) { BudgetApplication.record(MainActivity.this, "setReminders failed (app kept running)", t); }
         }
+
 
         @JavascriptInterface public boolean notificationsAllowed() {
             if (Build.VERSION.SDK_INT < 33) return true;
@@ -420,7 +461,8 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void setShops(String json, boolean enabled) {
-            Shops.register(MainActivity.this, json, enabled);
+            try { Shops.register(MainActivity.this, json, enabled); }
+            catch (Throwable t) { BudgetApplication.record(MainActivity.this, "setShops failed (app kept running)", t); }
         }
 
         @JavascriptInterface public void getCurrentPlace() {

@@ -13,6 +13,10 @@ public class GeofenceReceiver extends BroadcastReceiver {
     private static final long COOLDOWN_MS = 45L * 60 * 1000;          // at most one prompt per shop every 45 min
 
     @Override public void onReceive(Context c, Intent intent) {
+        try { handle(c, intent); } catch (Throwable t) { BudgetApplication.record(c, "Shop alert failed", t); }
+    }
+
+    private void handle(Context c, Intent intent) {
         GeofencingEvent ev = GeofencingEvent.fromIntent(intent);
         if (ev == null || ev.hasError()) return;
         List<Geofence> fences = ev.getTriggeringGeofences();
