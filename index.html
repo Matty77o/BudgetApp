@@ -361,6 +361,16 @@ html[data-theme="light"] .snack button{color:#FFB547}
 .letter-b td{padding:7px 6px;border-bottom:1px solid #ECEAF7}
 .letter-b tr.tot td{font-weight:800;border-top:2px solid #1B1F3B;border-bottom:0}
 .letter-b .big{background:#FFF4DF;color:#7A4A00;padding:10px 12px;border-radius:10px}
+.acgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.acpick{text-align:left;background:var(--surface-2);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:1px;border:2px solid transparent;transition:transform .3s var(--spring)}
+.acpick:active{transform:scale(.96)}
+.acpick.done{border-color:var(--good)}
+.acpick-b{font-size:12.5px;font-weight:700;color:var(--muted)}
+.acpick-b i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.acpick-w{font-family:var(--display);font-weight:700;font-size:16px}
+.acpick-v{font-family:var(--display);font-weight:800;font-size:20px;margin-top:6px}
+.acpick-t{font-size:11.5px;color:var(--faint);min-height:15px}
+.acpick.done .acpick-t{color:var(--good);font-weight:700}
 /* ---------- money cards ---------- */
 .mcard{display:block;width:100%;text-align:left;background:var(--surface);border-radius:28px;padding:16px 16px 14px;margin-top:10px;transition:transform .35s var(--spring)}
 .mcard:active{transform:scale(.98)}
@@ -779,7 +789,14 @@ function recordDelivered(){   // reminders that went off since we last looked
 }
 const NCATS=[{id:"all",label:"All"},{id:"change",label:"Changes",icon:"✏️"},{id:"text",label:"Texts",icon:"💬"},{id:"reminder",label:"Reminders",icon:"🔔"},{id:"auto",label:"Automatic",icon:"🔧"}];
 function dismissed(){try{return new Set(JSON.parse(lsGet("budget_notif_dismissed")||"[]"));}catch(e){return new Set();}}   // this phone only — never synced
-function dismiss(ids){const d=dismissed();ids.forEach(i=>d.add(i));lsSet("budget_notif_dismissed",JSON.stringify([...d].slice(-600)));}
+function dismiss(ids){
+  const d=dismissed();ids.forEach(i=>d.add(i));lsSet("budget_notif_dismissed",JSON.stringify([...d].slice(-600)));
+  if(!settings.who)return;const set=new Set(ids);let changed=false;
+  state.activity.forEach(a=>{if(set.has(a.id)){const by=new Set(a.dismissedBy||[]);if(!by.has(settings.who)){by.add(settings.who);a.dismissedBy=[...by];changed=true;}}});
+  if(changed){pruneActivity();saveState();}
+}
+/* once Matt and Sev have both dismissed something, delete it for good */
+function pruneActivity(){state.activity=state.activity.filter(a=>!PEOPLE.every(p=>(a.dismissedBy||[]).includes(p)));}
 function feed(){
   const gone=dismissed();
   const a=state.activity.map(x=>({id:x.id,at:x.at,text:x.text,who:x.who,kind:/^Texted /.test(x.text)?"text":/so it's paid off in time|paid back sooner/.test(x.text)?"auto":"change"}));
@@ -1276,18 +1293,29 @@ function copyBillsForm(id){
     closeSheet();commit(()=>{picked.forEach(e=>{const c={id:uid("ex"),label:e.label,amount:e.amount,done:false};if(e.cat)c.cat=e.cat;p.expenses.push(c);});openPaydays.add(p.id);},`Copied ${picked.length} bill${picked.length===1?"":"s"}`);};
 }
 
-function balanceForm(){
-  const me=settings.who;const mine=me?ACCOUNTS.filter(a=>a.who===me||a.who==="Joint"):ACCOUNTS;const others=ACCOUNTS.filter(a=>!mine.includes(a));
-  const row=a=>{const r=bankRec(a.id);return `<div class="field" style="margin-top:12px"><label for="ba_${a.id}"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:6px"></i>${accName(a)}${r?` <span class="faint" style="font-weight:500">· ${fmtMoney(r.amount)} ${agoText(r.at)}${r.by&&r.by!==me?` by ${esc(r.by)}`:""}</span>`:""}</label><div class="money-inp"><span>£</span><input class="inp num" id="ba_${a.id}" type="number" inputmode="decimal" step="0.01" placeholder="${r?Number(r.amount).toFixed(2):"leave blank to skip"}"></div></div>`;};
-  const b=openSheet(`<h3>What's in the bank?</h3><p class="sub">Fill in the accounts you're checking now — leave the rest blank. No overdraft, so these should be £0 or more.</p>
-    ${mine.map(row).join("")}
-    ${others.length?`<details style="margin-top:14px"><summary class="link" style="list-style:none;cursor:pointer">${me==="Matt"?"Sev's":"Matt's"} accounts</summary>${others.map(row).join("")}</details>`:""}
-    <div class="sheet-foot"><button class="btn gold" id="baSave">Save balances</button></div>`,{tall:true});
-  b.querySelector("#baSave").onclick=()=>{
-    const ups=[];ACCOUNTS.forEach(a=>{const el=b.querySelector("#ba_"+a.id);if(!el||el.value.trim()==="")return;const v=parseFloat(el.value);if(!isNaN(v))ups.push({a,v:r2(v)});});
-    if(!ups.length){toast("Type at least one balance");return;}
-    closeSheet();commit(()=>{const now=Date.now();ups.forEach(({a,v})=>{state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:v,at:now,by:me||""});});},
-      `Saved ${ups.length} balance${ups.length===1?"":"s"}`,true,`Updated ${ups.map(u=>accName(u.a)).join(", ")}`);};
+function balanceForm(updated){
+  updated=updated||new Set();
+  const me=settings.who;const order=me?[...ACCOUNTS.filter(a=>a.who===me),...ACCOUNTS.filter(a=>a.who==="Joint"),...ACCOUNTS.filter(a=>a.who!==me&&a.who!=="Joint")]:ACCOUNTS;
+  const card=a=>{const r=bankRec(a.id);return `<button class="acpick ${updated.has(a.id)?"done":""}" data-acc="${a.id}"><span class="acpick-b"><i style="background:${BANK_COLOR[a.bank]}"></i>${a.bank}</span><span class="acpick-w">${a.who==="Joint"?"Joint":a.who+"'s"}</span><span class="acpick-v num">${r?fmtMoney(r.amount):"Not set"}</span><span class="acpick-t">${updated.has(a.id)?"✓ updated":r?agoShort(r.at)+(r.by&&r.by!==me?" · "+esc(r.by):""):""}</span></button>`;};
+  const mine=order.filter(a=>!me||a.who===me||a.who==="Joint"),others=order.filter(a=>!mine.includes(a));
+  const b=openSheet(`<h3>Which account?</h3><p class="sub">Pick the account you're checking, then type what's in it.</p>
+    <div class="acgrid">${mine.map(card).join("")}</div>
+    ${others.length?`<div class="ngroup">${me==="Matt"?"Sev's":"Matt's"} accounts</div><div class="acgrid">${others.map(card).join("")}</div>`:""}
+    <div class="sheet-foot"><button class="btn ${updated.size?"gold":"ghost"}" id="acDone">${updated.size?"Done":"Close"}</button></div>`,{tall:true});
+  b.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id===x.dataset.acc),updated));
+  b.querySelector("#acDone").onclick=closeSheet;
+}
+function accountAmount(a,updated){
+  const r=bankRec(a.id);
+  const b=openSheet(`<h3><i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:8px;vertical-align:2px"></i>${accName(a)}</h3><p class="sub">${r?`Last time: ${fmtMoney(r.amount)}, ${agoText(r.at)}${r.by?" by "+esc(r.by):""}.`:"First time for this account."}</p>
+    <div class="field"><label for="acAmt">How much is in it right now?</label><div class="money-inp"><span>£</span><input class="inp num" id="acAmt" type="number" inputmode="decimal" step="0.01" placeholder="0.00"></div></div>
+    <div class="sheet-foot"><button class="btn ghost" id="acBack">Back</button><button class="btn gold" id="acSave">Save</button></div>`);
+  const inp=b.querySelector("#acAmt");setTimeout(()=>inp.focus(),280);
+  b.querySelector("#acBack").onclick=()=>balanceForm(updated);
+  const save=()=>{const v=parseFloat(inp.value);if(isNaN(v)){toast("Type the balance");return;}
+    commit(()=>{state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:r2(v),at:Date.now(),by:settings.who||""});},`${accName(a)}: ${fmtMoney(v)}`,true,`Updated ${accName(a)} to ${fmtMoney(v)}`);
+    updated.add(a.id);balanceForm(updated);};
+  b.querySelector("#acSave").onclick=save;inp.onkeydown=e=>{if(e.key==="Enter")save();};
 }
 function limitsForm(intro){
   const b=openSheet(`<h3>${intro?"Quick one after the update":"Pay later limits"}</h3><p class="sub">How much can you spend on each <strong>right now</strong>? Check the Clearpay and Zilch apps. After this it updates itself as payments get ticked off.</p>
@@ -2252,6 +2280,10 @@ function merge3(local,remote,base,nested){
     out.push(o);}
   return out;
 }
+function mergeActivity(l,r,b){
+  const m=merge3(l,r,b,null);const by=new Map();[...(l||[]),...(r||[])].forEach(x=>{if(x.dismissedBy)by.set(x.id,new Set([...(by.get(x.id)||[]),...x.dismissedBy]));});
+  return m.map(x=>by.has(x.id)?{...x,dismissedBy:[...by.get(x.id)].sort()}:x).filter(x=>!PEOPLE.every(p=>(x.dismissedBy||[]).includes(p))).sort((a,b)=>a.at-b.at).slice(-160);
+}
 function mergeLatest(a,b){const m=new Map();[...(a||[]),...(b||[])].forEach(x=>{const y=m.get(x.id);if(!y||(x.at||0)>(y.at||0))m.set(x.id,x);});return [...m.values()].sort((x,y)=>x.id.localeCompare(y.id));}
 function b64ToUtf8(b64){const bin=atob(b64.replace(/\n/g,""));const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new TextDecoder().decode(bytes);}
 function utf8ToB64(s){const b=new TextEncoder().encode(s);let x="";for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x);}
@@ -2278,7 +2310,7 @@ async function performGithubSync({manual=false}={}){
       const merged={paydays:merge3(state.paydays,remote.paydays,base.paydays,{expenses:true}),goals:merge3(state.goals,remote.goals,base.goals,null),
         recurring:merge3(state.recurring,remote.recurring,base.recurring,null),shops:merge3(state.shops,remote.shops,base.shops,null),
         bank:mergeLatest(state.bank,remote.bank),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),
-        activity:merge3(state.activity,remote.activity,base.activity,null).sort((a,b)=>a.at-b.at).slice(-160),
+        activity:mergeActivity(state.activity,remote.activity,base.activity),
         balance:(lb&&rb)?((rb.updatedAt||0)>(lb.updatedAt||0)?rb:lb):(lb||rb||null)};
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
       {const keep=state;state=merged;normaliseState();applyRecurring();state=keep;}
