@@ -1112,6 +1112,18 @@ function syncPaidToBank(before){
   return ask;}
 /* ---------- a balance went down by hand: what was it? ---------- */
 function noteDrop(logId,reason){const l=state.bankLog.find(x=>x.id===logId);if(l)(l.reasons=l.reasons||[]).push(reason);}
+/* "I typed it wrong" only counts when the balance was put UP by hand just before (within an hour, nothing in between),
+   and only up to the amount it went up by — so it can't be used to hide spending. */
+function typoAllowance(accId,logId){
+  const L=state.bankLog.filter(x=>x.acc===accId).sort((x,y)=>x.at-y.at);const i=L.findIndex(x=>x.id===logId);if(i<1)return {amt:0,why:"There's no earlier balance to correct."};
+  const cur=L[i],prev=L[i-1];
+  if(prev.auto)return {amt:0,why:"The last change was automatic, not typed in."};
+  if(cur.at-prev.at>60*60000)return {amt:0,why:"Only for fixing a balance typed in the last hour."};
+  const before=i>=2?L[i-2].amount:null;const rise=before===null?Infinity:r2(prev.amount-before);
+  if(!(rise>0.004))return {amt:0,why:"The balance wasn't put up just before, so this is a real drop."};
+  const used=(cur.reasons||[]).filter(r=>r.type==="correction").reduce((a,r)=>a+r.amount,0);
+  const amt=r2(Math.min(rise,r2(prev.amount-cur.amount))-used);
+  return amt>0.004?{amt,rise}:{amt:0,why:"That's already been corrected."};}
 function explainDrop(a,amount,logId){
   if($("#sheet").classList.contains("on")){setTimeout(()=>explainDrop(a,amount,logId),1200);return;}
   const t=getTodayISO();const cands=[];
@@ -1125,7 +1137,8 @@ function explainDrop(a,amount,logId){
       <button class="menu-item" data-k="outgoing"><span style="font-size:20px">🧾</span><span style="flex:1;text-align:left"><strong>An outgoing in the budget</strong><br><small class="faint">${top.length?`e.g. ${esc(top[0].e.label)} · ${fmtMoney(effAmt(top[0].e))}`:"link it to one"}</small></span></button>
       <button class="menu-item" data-k="misc"><span style="font-size:20px">⚠️</span><span style="flex:1;text-align:left"><strong>Something not in the budget</strong><br><small class="faint">adds it as Misc</small></span></button>
       <button class="menu-item" data-k="dunno"><span style="font-size:20px">🤷</span><span style="flex:1;text-align:left"><strong>I don't know</strong><br><small class="faint">counts as unbudgeted (Misc)</small></span></button>
-      <button class="menu-item" data-k="fix"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">just correcting the balance</small></span></button>
+      ${(()=>{const ta=typoAllowance(a.id,logId);return ta.amt>0?`<button class="menu-item" data-k="fix"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${ta.amt+0.004<amount?`covers up to ${fmtMoney(ta.amt)} — what it was put up by`:"you put it up by mistake just before"}</small></span></button>`
+        :`<div class="menu-item" style="opacity:.5;cursor:default"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${esc(ta.why)}</small></span></div>`;})()}
     </div>`,{locked:true});
   const rest=(used)=>{const left=r2(amount-used);if(left>=0.5)setTimeout(()=>{toast(`${fmtMoney(left)} still to explain`);explainDrop(a,left,logId);},700);};
   b.querySelector('[data-k="transfer"]').onclick=()=>{closeSheet(true);
@@ -1149,7 +1162,8 @@ function explainDrop(a,amount,logId){
         `${c.e.label} ticked as paid from ${accName(a)}`,true,`${c.e.label} paid from ${accName(a)}`);rest(amt);});};
   b.querySelector('[data-k="misc"]').onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"");};
   b.querySelector('[data-k="dunno"]').onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"Don't know — balance went down");};
-  b.querySelector('[data-k="fix"]').onclick=()=>{closeSheet(true);commit(()=>noteDrop(logId,{type:"correction",amount}),null,false,"");};
+  const fx=b.querySelector('[data-k="fix"]');if(fx)fx.onclick=()=>{const ta=typoAllowance(a.id,logId);if(!(ta.amt>0))return;const amt=Math.min(amount,ta.amt);closeSheet(true);
+    commit(()=>noteDrop(logId,{type:"correction",amount:amt}),null,false,`${settings.who||""} corrected ${accName(a)} by ${fmtMoney(amt)} (typed wrong)`);rest(amt);};
 }
 /* anything that can't be matched becomes Misc, through the usual levels */
 function addUnbudgetedDrop(a,amount,logId,what){
