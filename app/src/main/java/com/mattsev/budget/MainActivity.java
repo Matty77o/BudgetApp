@@ -626,6 +626,35 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Share several files at once (e.g. an email to the accountant): files = [{name,mime,base64}]. */
+        @JavascriptInterface public void shareFiles(String filesJson, String email, String subject, String text) {
+            main.post(() -> {
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray(filesJson);
+                    java.io.File dir = new java.io.File(getCacheDir(), "shared");
+                    dir.mkdirs();
+                    java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+                    for (int k = 0; k < arr.length(); k++) {
+                        JSONObject o = arr.getJSONObject(k);
+                        java.io.File f = new java.io.File(dir, o.optString("name", "file" + k).replaceAll("[^A-Za-z0-9 ._-]", "_"));
+                        try (OutputStream out = new java.io.FileOutputStream(f)) { out.write(android.util.Base64.decode(o.optString("base64", ""), android.util.Base64.DEFAULT)); }
+                        uris.add(androidx.core.content.FileProvider.getUriForFile(MainActivity.this, "com.mattsev.budget.files", f));
+                    }
+                    Intent i = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+                    i.setType("*/*");
+                    if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0)); else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                    if (email != null && !email.isEmpty()) i.putExtra(Intent.EXTRA_EMAIL, new String[]{ email });
+                    i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                    i.putExtra(Intent.EXTRA_TEXT, text);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    expectReturn = true;
+                    startActivity(Intent.createChooser(i, "Send for review"));
+                } catch (Exception e) {
+                    android.widget.Toast.makeText(MainActivity.this, "Couldn't share the files", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         /** Opens Messages with the PDF attached and the number filled in. */
         @JavascriptInterface public void sharePdf(String phone, String base64, String fileName, String message) {
             main.post(() -> {

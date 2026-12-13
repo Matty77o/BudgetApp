@@ -1229,7 +1229,7 @@ function renderHome(){
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
   const msc=miscScore();const mApprove=msc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&settings.who&&x.e.misc.by!==settings.who).length;
-  const miscStrip=(msc.level||mApprove)?`<button class="panel" id="cMisc" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:0 0 14px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px ${MISC_LEVELS[msc.level].color}"><span style="font-size:24px">${["✅","⚠️","🧾","🏦","🚨"][msc.level]}</span><span style="flex:1"><strong>Unbudgeted spending · level ${msc.level}</strong><br><small class="faint">${mApprove?`${mApprove} waiting for your approval`:`${miscRecent(30).length} Misc in 30 days · drops in ${Math.max(1,Math.ceil((msc.nextDrop-Date.now())/864e5))} days if you budget everything`}</small></span></button>`:"";
+  const miscStrip=(msc.level||mApprove)?`<button class="panel" id="cMisc" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:0 0 14px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px ${MISC_LEVELS[msc.level].color}"><span style="font-size:24px">${MISC_ICONS[msc.level]}</span><span style="flex:1"><strong>Unbudgeted spending · level ${msc.level}</strong><br><small class="faint">${mApprove?`${mApprove} waiting for your approval`:`${miscRecent(30).length} Misc in 30 days · drops in ${Math.max(1,Math.ceil((msc.nextDrop-Date.now())/864e5))} days if you budget everything`}</small></span></button>`:"";
   el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
@@ -1364,8 +1364,10 @@ const MISC_LEVELS=[
   {n:1,name:"Warning",color:"#F5D76E",asks:"Say what it was for and why it wasn't in the budget."},
   {n:2,name:"Receipts",color:"#FF9F5A",asks:"As level 1, plus a photo of the receipt."},
   {n:3,name:"Statements",color:"#FF7A6B",asks:"As level 2, plus a bank statement for the account it came out of — the app checks it for anything else missing."},
-  {n:4,name:"Lockdown",color:"#E5484D",asks:"As level 3, plus statements for all your accounts, and the other person has to approve it."}];
-const levelOf=sc=>sc<=0?0:sc===1?1:sc<=3?2:sc<=5?3:4;
+  {n:4,name:"Lockdown",color:"#E5484D",asks:"As level 3, plus statements for all your accounts, and the other person has to approve it."},
+  {n:5,name:"Accountant review",color:"#B4232A",asks:"As level 4, plus you export the budget CSV and your bank statements and send them to Liz MacDonald (certified accountant) for review."}];
+const levelOf=sc=>sc<=0?0:sc===1?1:sc<=3?2:sc<=5?3:sc<=7?4:5;
+const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
   state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;const at=(e.misc&&e.misc.at)||new Date(p.date+"T12:00").getTime();if(at>=st||p.date>=MISC_START)out.push({p,e,at});}));
   return out.sort((a,b)=>a.at-b.at);}
@@ -1381,7 +1383,8 @@ const MISC_TELLS=[
   a=>`Oi. ${a} of unbudgeted spending. Every pound has a job — this one didn't.`,
   a=>`Again? Another ${a} outside the budget. Receipts from now on.`,
   a=>`This is getting silly. ${a} more, unplanned. Get the bank statement out.`,
-  a=>`Full lockdown. ${a} unbudgeted — statements for every account, and it needs signing off.`];
+  a=>`Full lockdown. ${a} unbudgeted — statements for every account, and it needs signing off.`,
+  a=>`Level 5 warning. ${a} more outside the budget. You must export the budget CSV and your bank statements and send them to Liz MacDonald for review.`];
 
 /* ---------- files: image compression, upload to the private repo ---------- */
 function readFileAsDataURL(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
@@ -1470,6 +1473,7 @@ function statementStep(host,acc,{required=true,self=null}={}){return new Promise
     <input type="file" id="stFile" accept=".csv,text/csv,application/pdf,image/*" class="inp"></div><div id="stOut"></div>`);
   host.querySelector("#stFile").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const out=host.querySelector("#stOut");
     out.innerHTML=`<p class="note">Reading the statement… <span id="stP"></span></p>`;
+    let fileData=null;try{fileData={name:f.name||"statement",mime:f.type||"application/octet-stream",base64:(await readFileAsDataURL(f)).split(",")[1]};}catch(e){}
     try{const {tx}=await readStatement(f,p=>{const x=host.querySelector("#stP");if(x)x.textContent=p+"%";});
       if(!tx.length){out.innerHTML=`<p class="note neg">Couldn't find any transactions in that file. Try the CSV export.</p>${required?"":`<button class="btn ghost wide" id="stSkip">Skip</button>`}`;const sk=out.querySelector("#stSkip");if(sk)sk.onclick=()=>resolve(null);return;}
       const r=checkStatement(tx);
@@ -1487,7 +1491,7 @@ function statementStep(host,acc,{required=true,self=null}={}){return new Promise
         r.missing.forEach((t,i)=>{const v=out.querySelector(`.seg[data-i="${i}"] .on`).dataset.v;const why=out.querySelector(`[data-why="${i}"]`).value.trim();
           if(v==="misc"){if(why.length<3){bad=true;out.querySelector(`[data-why="${i}"]`).style.boxShadow="inset 0 0 0 2px var(--bad)";}added.push({...t,why});}});
         if(bad){toast("Say what each unbudgeted one was for");buzz(30);return;}
-        resolve({acc:acc.id,from:r.from,to:r.to,count:r.outs.length,missing:r.missing.length,missingTotal:r.missingTotal,added});};
+        resolve({acc:acc.id,from:r.from,to:r.to,count:r.outs.length,missing:r.missing.length,missingTotal:r.missingTotal,added,file:fileData});};
     }catch(e){out.innerHTML=`<p class="note neg">${esc(e.message||"Couldn't read that file")}</p>`;}};
 });}
 function addMiscFromStatement(list,by){if(!list.length)return;
@@ -1495,12 +1499,28 @@ function addMiscFromStatement(list,by){if(!list.length)return;
     p.expenses.push({id:uid("ex"),label:"Misc",amount:t.abs,done:true,paidAt:new Date(t.date+"T12:00").getTime(),cat:detectCat(t.desc)==="other"?undefined:detectCat(t.desc),
       misc:{at:new Date(t.date+"T12:00").getTime(),by,level:0,reason:t.why,why:"Found on a bank statement: "+t.desc,fromStatement:true}});});}
 
+/* ---------- level 5: export for the accountant ---------- */
+function budgetCSV(days=90){const q=v=>{v=v===undefined||v===null?"":String(v);return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;};
+  const from=addDaysISO(getTodayISO(),-days),to=addDaysISO(getTodayISO(),31);
+  const rows=[["Payday date","Payday","Income","Outgoing","Amount","Paid","Paid on","Category","Whose","Unbudgeted","What for","Why not budgeted","Receipt","Added by"]];
+  sortedPaydays().filter(p=>p.date>=from&&p.date<=to).forEach(p=>p.expenses.forEach(e=>{const m=e.misc||{};
+    rows.push([p.date,p.name,p.income,e.label,effAmt(e).toFixed(2),e.done?"yes":"no",e.paidAt?new Date(e.paidAt).toISOString().slice(0,10):"",CAT_BY_ID[catOf(e)].label,e.who||"Joint",isMiscLabel(e.label)?"yes":"",m.reason||"",m.why||"",m.receipt?"yes":(m.noReceipt?"none: "+m.noReceipt:""),m.by||""]);}));
+  return rows.map(r=>r.map(q).join(",")).join("\n");}
+function sendForReview(statements,{who,amount}={}){
+  const email=settings.reviewerEmail||"";const sc=miscScore();
+  const csv=budgetCSV();const files=[{name:`Budget-${getTodayISO()}.csv`,mime:"text/csv",base64:utf8ToB64(csv)},...statements.filter(s=>s.file).map(s=>({...s.file,name:`${accName(ACCOUNTS.find(a=>a.id===s.acc))} statement - ${s.file.name}`}))];
+  const text=`Hi Liz,\n\nCould you review our budget please? We've hit level ${sc.level+1} for unbudgeted spending (${miscRecent(30).length+1} unbudgeted spends in the last 30 days${amount?`, the latest ${fmtMoney(amount)}`:""}).\n\nAttached: the budget export (last 90 days and the coming month, with what each unbudgeted spend was for) and ${statements.length} bank statement${statements.length===1?"":"s"}.\n\nThanks,\n${who||settings.who||""}`;
+  if(native("shareFiles")){window.BudgetNative.shareFiles(JSON.stringify(files),email,`Budget review — unbudgeted spending level ${sc.level+1}`,text);return true;}
+  // web fallback: download the CSV and open an email
+  const a=document.createElement("a");a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);a.download=files[0].name;a.click();
+  location.href=`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("Budget review")}&body=${encodeURIComponent(text+"\n\n(Attach the CSV that just downloaded and your statements.)")}`;return true;}
+
 /* ---------- the gate: has a go, then asks for what this level needs ---------- */
 function miscGate({amount,who}){return new Promise(resolve=>{
   const sc=miscScore();const lvl=levelOf(sc.score+1);const L=MISC_LEVELS[lvl];const me=settings.who||who||"";const other=me==="Matt"?"Sev":me==="Sev"?"Matt":"the other person";
   const recentN=miscRecent(30).length+1;
   const myAccs=ACCOUNTS.filter(a=>!a.savings&&(me?a.editors.includes(me):true));
-  const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${["","⚠️","🧾","🏦","🚨"][lvl]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${lvl} · ${L.name}</span></div>
+  const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${MISC_ICONS[lvl]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${lvl} · ${L.name}</span></div>
     <h3 style="margin-top:10px">${esc(MISC_TELLS[lvl](fmtMoney(amount)))}</h3>
     <p class="sub">Unbudgeted spend #${recentN} in the last 30 days. ${esc(L.asks)}</p>
     <div class="field"><label for="mgWhat">What was it for?</label><input class="inp" id="mgWhat" autocomplete="off" placeholder="e.g. taxi home, lunch out, Amazon bits"></div>
@@ -1509,9 +1529,16 @@ function miscGate({amount,who}){return new Promise(resolve=>{
       <button class="switch" id="mgNoRec" type="button" style="margin-top:6px"><span class="sw"></span><span>There's no receipt</span></button><input class="inp hidden" id="mgNoRecWhy" placeholder="Why not?" style="margin-top:6px"></div>`:""}
     ${lvl>=3?`<div class="field"><label for="mgAcc">Which account did it come out of?</label><select class="inp" id="mgAcc">${myAccs.map(a=>`<option value="${a.id}">${esc(accName(a))}</option>`).join("")}</select></div><div id="mgSt"></div>`:""}
     ${lvl>=4?`<div id="mgSt2"></div><p class="note">${esc(other)} will have to approve this before it clears.</p>`:""}
+    ${lvl>=5?`<div class="panel" style="padding:14px;margin-top:10px;box-shadow:inset 0 0 0 1.5px #B4232A"><strong>Send for review</strong><p class="note" style="margin:4px 0 10px">You must export the budget CSV and your bank statements and send them to Liz MacDonald (certified accountant) for review. The statements are added once you've uploaded them above.</p>
+      <div class="field"><label for="mgLiz">Liz's email</label><input class="inp" id="mgLiz" type="email" autocomplete="off" placeholder="liz@example.com" value="${esc(settings.reviewerEmail||"")}"></div>
+      <button class="btn wide" id="mgSend" type="button">📤 Export and send to Liz</button><div id="mgSent" class="faint" style="font-size:12.5px;margin-top:6px"></div></div>`:""}
     <div class="sheet-foot"><button class="btn ghost" id="mgNo">Don't add it</button><button class="btn gold" id="mgGo">Add it</button></div>`,{locked:true,tall:true});
   buzz(60);
-  let receipt=null,receiptRead=null,statements=[];
+  let receipt=null,receiptRead=null,statements=[],sentReview=null;
+  const sendB=b.querySelector("#mgSend");if(sendB)sendB.onclick=async()=>{const em=b.querySelector("#mgLiz").value.trim();if(!/^\S+@\S+\.\S+$/.test(em)){toast("Put in Liz's email");return;}
+    settings.reviewerEmail=em;saveSettings();
+    if(statements.length<myAccs.length){toast("Upload your statements first");const ok=await runStatements();if(!ok||statements.length<myAccs.length)return;}
+    sendForReview(statements,{who:me,amount});sentReview={at:Date.now(),to:em,files:statements.length+1};b.querySelector("#mgSent").textContent=`Sent to ${em} with ${statements.length} statement${statements.length===1?"":"s"} and the budget CSV ✓`;};
   const nr=b.querySelector("#mgNoRec");if(nr)nr.onclick=()=>{nr.classList.toggle("on");b.querySelector("#mgNoRecWhy").classList.toggle("hidden",!nr.classList.contains("on"));};
   const rc=b.querySelector("#mgRec");if(rc)rc.onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const o=b.querySelector("#mgRecOut");o.textContent="Reading the receipt…";
     try{receipt=await compressImage(f);}catch(e){o.textContent="Couldn't open that photo";return;}
@@ -1533,11 +1560,12 @@ function miscGate({amount,who}){return new Promise(resolve=>{
     let noRec=null;if(lvl>=2){if(nr.classList.contains("on")){noRec=b.querySelector("#mgNoRecWhy").value.trim();if(noRec.length<3){toast("Say why there's no receipt");return;}}else if(!receipt){toast("Add a photo of the receipt");buzz(30);return;}}
     if(lvl>=3){const go=b.querySelector("#mgGo");go.disabled=true;go.textContent="Statement needed…";const ok=await runStatements();go.disabled=false;go.textContent="Add it";if(!ok)return;
       if(lvl>=4&&statements.length<myAccs.length)return;}
+    if(lvl>=5&&!sentReview){toast("Send it to Liz first");buzz(40);b.querySelector("#mgSend").scrollIntoView({behavior:"smooth"});return;}
     go2();
     async function go2(){let path=null;if(receipt){toast("Saving the receipt…");path=await saveReceipt(receipt);}
       const rec={at:Date.now(),by:me,level:lvl,reason:what,why};if(path)rec.receipt=path;if(noRec)rec.noReceipt=noRec;if(receiptRead&&receiptRead.total)rec.receiptTotal=receiptRead.total;
       if(statements.length)rec.statements=statements.map(s=>({acc:s.acc,from:s.from,to:s.to,count:s.count,missing:s.missing,missingTotal:s.missingTotal}));
-      if(lvl>=4)rec.needsOk=true;
+      if(lvl>=4)rec.needsOk=true;if(sentReview)rec.review=sentReview;
       const extra=statements.flatMap(s=>s.added);closeSheet(true);
       if(extra.length)setTimeout(()=>{commit(()=>addMiscFromStatement(extra,me),`${extra.length} more unbudgeted from the statement added as Misc`,true,`Statement check found ${extra.length} unbudgeted payment${extra.length===1?"":"s"} (${fmtMoney(r2(extra.reduce((a,t)=>a+t.abs,0)))})`);},600);
       resolve(rec);}
@@ -1557,6 +1585,7 @@ function miscCentre(){
     <div class="ins-sec"><div class="ins-h">Since ${fmtDayMonth(MISC_START)}</div>${ev.length?ev.map(x=>{const m=x.e.misc||{};const need=m.needsOk&&!m.okBy;
       return `<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span><strong>${esc(m.reason||"No reason given")}</strong><br><small class="faint">${new Date(x.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}${m.by?" · "+esc(m.by):""}${m.level?" · level "+m.level:""}</small></span><span class="num neg">−${fmtMoney(effAmt(x.e))}</span></div>
         ${m.why?`<div class="faint" style="font-size:12.5px">Why: ${esc(m.why)}</div>`:""}${m.noReceipt?`<div class="faint" style="font-size:12.5px">No receipt: ${esc(m.noReceipt)}</div>`:""}
+        ${m.review?`<div class="faint" style="font-size:12.5px">Sent to Liz for review ${new Date(m.review.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</div>`:""}
         ${m.statements?`<div class="faint" style="font-size:12.5px">${m.statements.map(s=>`${esc(accName(ACCOUNTS.find(a=>a.id===s.acc)||{title:s.acc}))}: ${s.count} checked, ${s.missing} missing`).join(" · ")}</div>`:""}
         <div style="display:flex;gap:8px;margin-top:6px">${m.receipt?`<button class="btn sm" data-rc="${esc(m.receipt)}">View receipt</button>`:""}${need?(me&&me!==m.by?`<button class="btn sm gold" data-ok="${x.e.id}">Approve</button>`:`<span class="tag" style="background:var(--bad-soft)">Waiting for ${m.by==="Matt"?"Sev":"Matt"} to approve</span>`):m.okBy?`<span class="tag">Approved by ${esc(m.okBy)}</span>`:""}</div></div>`;}).join(""):`<p class="note">Nothing yet. 🎉</p>`}</div>
     <div class="sheet-foot"><button class="btn ghost" id="mcClose">Close</button><button class="btn" id="mcSt">Check a statement</button></div>`,{tall:true});
@@ -1580,7 +1609,7 @@ function miscOpenPopup(force){
   const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me);
   if(!sc.level&&!toApprove.length&&!force)return;if($("#sheet").classList.contains("on"))return;
   const L=MISC_LEVELS[sc.level];const days=sc.nextDrop?Math.max(1,Math.ceil((sc.nextDrop-Date.now())/864e5)):0;
-  const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${["✅","⚠️","🧾","🏦","🚨"][sc.level]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${sc.level} · ${L.name}</span></div>
+  const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${MISC_ICONS[sc.level]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${sc.level} · ${L.name}</span></div>
     <h3 style="margin-top:10px">${sc.level?`You're on level ${sc.level} for unbudgeted spending`:"No unbudgeted spending"}</h3>
     <p class="sub">${sc.level?`${miscRecent(30).length} Misc in the last 30 days. The next one is level ${levelOf(sc.score+1)} (${MISC_LEVELS[levelOf(sc.score+1)].name}): ${esc(MISC_LEVELS[levelOf(sc.score+1)].asks)}`:""}</p>
     ${sc.level?`<p class="note">Budget everything for ${days} more day${days===1?"":"s"} and you drop to level ${levelOf(sc.score-1)}.</p>`:""}
