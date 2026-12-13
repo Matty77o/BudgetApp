@@ -230,6 +230,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .switch.on .sw{background:var(--gold)} .switch.on .sw::after{transform:translateX(18px);background:var(--gold-ink)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:7px 12px;border-radius:999px;background:var(--surface-2);font-size:13.5px;font-weight:600;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.ins-acc{display:flex;align-items:center;gap:10px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);background:none;color:inherit}.ins-acc:last-of-type{border-bottom:0}
 .ins-sec{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}.ins-h{font-weight:700;font-size:14px;margin-bottom:4px}.ins-pot{padding:8px 0;border-bottom:1px solid var(--line)}.ins-pot:last-child{border-bottom:0}
 .chip.on{background:var(--gold-soft);color:var(--gold-text);box-shadow:inset 0 0 0 1.5px var(--gold)}
 .chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
@@ -1345,10 +1346,58 @@ function bankInsights(){
     <svg class="bal-line" style="height:80px" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${d}" fill="none" stroke="var(--gold)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
     <div class="stats" style="margin:10px 0 6px"><div class="stat"><div class="stat-l">Came in</div><div class="stat-v num pos">${fmtShort(income)}</div></div><div class="stat"><div class="stat-l">Ticked outgoings</div><div class="stat-v num">${fmtShort(paid)}</div></div><div class="stat"><div class="stat-l">Lowest</div><div class="stat-v num ${low.v<0?"neg":""}">${fmtShort(low.v)}</div></div></div>
     ${!covered?`<p class="note" style="margin:8px 0">Once there's a full ${insightDays===90?"3 months":insightDays+" days"} of balance updates, this will also show anything spent outside the budget.</p>`:`<div class="verdict ${outside>25?"bad":"ok"}" style="margin:8px 0">${outside>25?`About <strong>${fmtMoney(outside)}</strong> left the accounts that isn't a ticked outgoing — roughly ${fmtMoney(r2(outside/days*7))} a week. Was something not ticked, or spent outside the budget?`:outside<-25?`There's <strong>${fmtMoney(-outside)}</strong> more than the budget expects — maybe an outgoing was ticked before it actually went out, or extra money came in.`:`Everything adds up — the accounts moved in line with what came in and the outgoings you ticked.`}<div class="faint" style="font-size:12px;margin-top:4px">An estimate from the balances you've entered, the paydays (not the Best Start Foods card) and what's ticked.</div></div>`}
+    ${(()=>{const rows=ACCOUNTS.map(a=>({a,st:accStats(a,insightDays)})).filter(x=>x.st&&x.st.all.length>=2);if(!rows.length)return "";
+      return `<div class="ins-sec"><div class="ins-h">By account</div>${rows.map(({a,st})=>`<button class="ins-acc" data-ai="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span style="flex:1;min-width:0;text-align:left"><span style="font-weight:600">${esc(accName(a))}</span><br><small class="faint">${a.savings?`in about ${fmtShort(r2(Math.max(0,st.chg)/Math.max(1,st.span)*7))}/wk`:`out about ${fmtShort(r2(st.down/Math.max(1,st.span)*7))}/wk`} · avg ${fmtShort(st.avg)}</small></span><span style="width:70px">${sparkSVG(st.pts,70,26,BANK_COLOR[a.bank])}</span><span class="num ${st.chg<0?"neg":st.chg>0?"pos":""}" style="min-width:64px;text-align:right;font-weight:700">${st.chg>=0?"+":"−"}${fmtShort(Math.abs(st.chg))}</span></button>`).join("")}<p class="faint" style="font-size:12px;margin:6px 0 0">Tap an account for its own insights.</p></div>`;})()}
     ${whereHTML}${daysHTML}
     ${big.length?`<div class="ins-sec"><div class="ins-h">Biggest outgoings paid</div>${big.map(x=>`<div class="kv"><span>${esc(x.e.label)}</span><span class="num">${fmtMoney(effAmt(x.e))}</span></div>`).join("")}</div>`:""}
     ${savHTML}
     ${stale.length?`<p class="note" style="margin-top:10px">Not updated for 3+ days: ${stale.map(a=>esc(a.savings?accName(a):accName(a))).join(", ")}.</p>`:""}</div>`;
+}
+/* ---------- per-account insights ---------- */
+let accDays=30;
+function accStats(a,days){
+  const now=Date.now(),from=now-days*864e5;const all=state.bankLog.filter(x=>x.acc===a.id);if(!all.length)return null;
+  const start=Math.max(from,all[0].at);const b0=balanceAt([a],start);const inWin=all.filter(x=>x.at>start);
+  const pts=[{t:start,v:b0?b0.sum:all[0].amount},...inWin.map(x=>({t:x.at,v:x.amount,x})),{t:now,v:all[all.length-1].amount}];
+  let up=0,down=0,bigUp=null,bigDown=null;for(let i=1;i<pts.length-1;i++){const d=r2(pts[i].v-pts[i-1].v);if(d>0){up+=d;if(!bigUp||d>bigUp.d)bigUp={d,t:pts[i].t};}else if(d<0){down-=d;if(!bigDown||-d>bigDown.d)bigDown={d:-d,t:pts[i].t};}}
+  // time-weighted average balance
+  let area=0;for(let i=0;i<pts.length-1;i++)area+=pts[i].v*(pts[i+1].t-pts[i].t);const avg=r2(area/((now-start)||1));
+  const vals=pts.map(p=>p.v);
+  return {all,start,pts,now,chg:r2(pts[pts.length-1].v-pts[0].v),up:r2(up),down:r2(down),bigUp,bigDown,avg,hi:Math.max(...vals),lo:Math.min(...vals),updates:inWin.length,span:(now-start)/864e5};
+}
+function sparkSVG(pts,W,H,cls){if(pts.length<2)return "";const t0=pts[0].t,t1=pts[pts.length-1].t;const vals=pts.map(p=>p.v);const mn=Math.min(0,...vals),mx=Math.max(1,...vals);
+  const X=t=>(t-t0)/((t1-t0)||1)*W,Y=v=>H-3-(v-mn)/((mx-mn)||1)*(H-6);let d="";pts.forEach((p,i)=>{d+=i?`H${X(p.t).toFixed(1)}V${Y(p.v).toFixed(1)}`:`M0,${Y(p.v).toFixed(1)}`;});
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${d}" fill="none" stroke="${cls||"var(--gold)"}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
+function accountInsights(a){
+  const draw=()=>{const r=bankRec(a.id),st=accStats(a,accDays);const ok=canEdit(a);const dd=t=>new Date(t).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+    const bt=bankTotal();const share=!a.savings&&r&&bt&&bt.amount>0?Math.round(r.amount/bt.amount*100):null;
+    let next=null;if(a.savings){if(a.covers){const pp=potPlanned(a);next=pp&&pp.items.filter(i=>i.p.date>=getTodayISO()).sort((x,y)=>x.p.date.localeCompare(y.p.date))[0];}else if(a.id==="acc_umay_revolut"){const nx=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!e.done&&isFundBill(e)&&p.date>=getTodayISO())nx.push({p,e});}));next=nx[0];}}
+    const hist=st?[...st.all].reverse().slice(0,8):[];
+    const body=`<h3><i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:8px;vertical-align:2px"></i>${esc(accName(a))}</h3>
+      <p class="sub">${r?`Updated ${agoText(r.at)}${r.by?" by "+esc(r.by):""}`:"Not set yet"}${ok?"":` · only ${a.editors.join(" or ")} can update it`}</p>
+      <div class="num" style="font-size:34px;font-weight:800;margin:8px 0 2px">${r?fmtMoney(r.amount):"—"}</div>
+      ${share!==null?`<div class="faint" style="font-size:13px">${share}% of your spending money right now</div>`:""}
+      ${next?`<div class="faint" style="font-size:13px">Next in: ${fmtMoney(effAmt(next.e))} on ${fmtDayMonth(next.p.date)} (${esc(next.e.label)})</div>`:""}
+      ${!st||st.all.length<2?`<p class="note" style="margin-top:14px">Insights for this account appear after a few balance updates.</p>`:`
+      <div class="chips" id="acChips" style="margin:14px 0 8px">${[[7,"7 days"],[30,"30 days"],[90,"3 months"]].map(([d,l])=>`<button class="chip ${accDays===d?"on":""}" data-d="${d}">${l}</button>`).join("")}</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="num ${st.chg<0?"neg":st.chg>0?"pos":""}" style="font-size:20px;font-weight:800">${st.chg>=0?"+":"−"}${fmtMoney(Math.abs(st.chg))}</span><span class="faint" style="font-size:12.5px">${st.start>Date.now()-accDays*864e5+864e5?"since "+new Date(st.start).toLocaleDateString("en-GB",{day:"numeric",month:"short"}):"last "+(accDays===90?"3 months":accDays+" days")}</span></div>
+      <div style="margin:8px 0 12px">${sparkSVG(st.pts,320,80,BANK_COLOR[a.bank])}</div>
+      <div class="stats"><div class="stat"><div class="stat-l">Average</div><div class="stat-v num">${fmtShort(st.avg)}</div></div><div class="stat"><div class="stat-l">Highest</div><div class="stat-v num">${fmtShort(st.hi)}</div></div><div class="stat"><div class="stat-l">Lowest</div><div class="stat-v num ${st.lo<0?"neg":""}">${fmtShort(st.lo)}</div></div></div>
+      <div style="margin-top:12px">
+        <div class="kv"><span>Went in</span><span class="num pos">+${fmtMoney(st.up)}</span></div>
+        <div class="kv"><span>Went out</span><span class="num neg">−${fmtMoney(st.down)}</span></div>
+        ${st.down>0?`<div class="kv"><span>Out per week</span><span class="num">about ${fmtMoney(r2(st.down/Math.max(1,st.span)*7))}</span></div>`:""}
+        ${st.bigDown?`<div class="kv"><span>Biggest drop</span><span class="num">−${fmtMoney(st.bigDown.d)} <small class="faint">${dd(st.bigDown.t)}</small></span></div>`:""}
+        ${st.bigUp?`<div class="kv"><span>Biggest top-up</span><span class="num">+${fmtMoney(st.bigUp.d)} <small class="faint">${dd(st.bigUp.t)}</small></span></div>`:""}
+        <div class="kv"><span>Updates</span><span class="num">${st.updates}${st.updates?` · every ${Math.max(1,Math.round(st.span/st.updates))} day${Math.round(st.span/st.updates)>1?"s":""} or so`:""}</span></div>
+      </div>
+      <div class="ins-sec"><div class="ins-h">History</div>${hist.map((x,i)=>{const prev=hist[i+1];const d=prev?r2(x.amount-prev.amount):null;
+        return `<div class="kv"><span>${dd(x.at)}<br><small class="faint">${new Date(x.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}${x.by?" · "+esc(x.by):""}</small></span><span class="num">${fmtMoney(x.amount)}${d?` <small class="${d>0?"pos":"neg"}">${d>0?"+":"−"}${fmtShort(Math.abs(d))}</small>`:""}</span></div>`;}).join("")}</div>`}
+      <div class="sheet-foot"><button class="btn ghost" id="aiClose">Close</button>${ok?`<button class="btn gold" id="aiUpd">Update balance</button>`:""}</div>`;
+    const b=openSheet(body,{tall:true});
+    b.querySelector("#aiClose").onclick=closeSheet;const u=b.querySelector("#aiUpd");if(u)u.onclick=()=>{closeSheet();setTimeout(()=>accountAmount(a),220);};
+    b.querySelectorAll("#acChips .chip").forEach(c=>c.onclick=()=>{accDays=+c.dataset.d;buzz(4);draw();});};
+  draw();
 }
 function renderBank(){
   const el=$("#v-bank");const bt=bankTotal(),fc=forecast();
@@ -1363,12 +1412,13 @@ function renderBank(){
       ${pts.slice(1,5).map(x=>`<div class="kv"><span>After ${esc(x.p.name)}, ${fmtDayMonth(x.date)}</span><span class="num ${x.bal<0?"neg":""}">${fmtMoney(x.bal)}</span></div>`).join("")}</div>`;}
   el.innerHTML=`<div class="pagebar"><button class="ibtn" id="bkBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><span>Bank accounts</span></div>
     <div class="lead" style="padding-top:2px"><div class="lead-kicker">Spending money across ${bt?bt.count:0} account${bt&&bt.count===1?"":"s"}</div><h1><span class="amt num">${bt?fmtMoney(bt.amount):"—"}</span></h1>
-    <p class="lead-sub">Tap an account to update it.${settings.who?"":" Set whose phone this is in More → This phone first."}</p></div>
+    <p class="lead-sub">Tap an account to see how it's doing and update it.${settings.who?"":" Set whose phone this is in More → This phone first."}</p></div>
     ${group("Monzo",ACCOUNTS.filter(a=>a.bank==="Monzo"&&!a.savings))}${group("Starling",ACCOUNTS.filter(a=>a.bank==="Starling"&&!a.savings))}${group("Savings",ACCOUNTS.filter(a=>a.savings))}
     <p class="note" style="margin-top:8px">Savings accounts aren't counted in the spending money or the outlook. Only Sev can update the Revolut pots; only Matt can update Birthday Savings.</p>${bankInsights()}${chart}`;
   el.querySelectorAll("#insChips .chip").forEach(c=>c.onclick=()=>{insightDays=+c.dataset.d;buzz(4);renderBank();});
   $("#bkBack").onclick=()=>go("home");
-  el.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id===x.dataset.acc)));
+  el.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>{const a=ACCOUNTS.find(y=>y.id===x.dataset.acc);if(state.bankLog.filter(l=>l.acc===a.id).length>=2||!canEdit(a))accountInsights(a);else accountAmount(a);});
+  el.querySelectorAll("[data-ai]").forEach(x=>x.onclick=()=>accountInsights(ACCOUNTS.find(a=>a.id===x.dataset.ai)));
 }
 function fundSheet(){
   const ef=emergencyFund();const list=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(isFundBill(e))list.push({p,e});}));
