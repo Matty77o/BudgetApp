@@ -1505,7 +1505,7 @@ const isMiscLabel=l=>/\bmisc/i.test(l||"");
 const MISC_LEVELS=[
   {n:0,name:"All clear",color:"#4FD8A8",up:"",asks:"Nothing — keep it that way."},
   {n:1,name:"Warning",color:"#F5D76E",up:"1 Misc",asks:"Say what it was for and why it wasn't in the budget."},
-  {n:2,name:"Receipts",color:"#FF9F5A",up:"2 Misc",asks:"As level 1, plus a photo of the receipt."},
+  {n:2,name:"Receipts",color:"#FF9F5A",up:"6 Misc or £25",asks:"As level 1, plus a photo of the receipt."},
   {n:3,name:"Statements",color:"#FF7A6B",up:"£50 unbudgeted",asks:"As level 2, plus a bank statement for the account it came out of — the app checks it for anything else missing."},
   {n:4,name:"Approval",color:"#E5484D",up:"£150 unbudgeted",asks:"As level 3, plus the other person has to approve it."},
   {n:5,name:"Accountant review",color:"#B4232A",up:"£500 unbudgeted",asks:"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."}];
@@ -1516,7 +1516,8 @@ function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTim
   return out.sort((a,b)=>a.at-b.at);}
 function miscRecent(days){const t=Date.now()-days*864e5;return miscEvents().filter(x=>x.at>=t);}
 /* Shared by both of you. Unbudgeted spending in the last 30 days sets the level; every full week with no Misc drops it one level. */
-function rawLevel(count,sum){return sum>=500?5:sum>=150?4:sum>=50?3:count>=2?2:count>=1?1:0;}
+/* Warning lasts for up to 5 small Misc (under £25 in all); a big one jumps straight up by amount */
+function rawLevel(count,sum){return sum>=500?5:sum>=150?4:sum>=50?3:(count>=6||sum>=25)?2:count>=1?1:0;}
 function miscScore(extra){
   const now=Date.now(),ev=miscEvents(),recent=ev.filter(x=>x.at>=now-30*864e5);
   const count=recent.length+(extra?1:0),sum=r2(recent.reduce((a,x)=>a+effAmt(x.e),0)+(extra?Number(extra.amount)||0:0));
@@ -1526,7 +1527,8 @@ function miscScore(extra){
   const daysToDrop=level?7-(cleanDays%7):null;const nextDrop=level?now+daysToDrop*864e5:null;
   // progress towards the next level up
   let up=null;if(level<5){const nl=level+1;
-    if(nl<=2){up={level:nl,text:nl===1?"1 Misc":"1 more Misc",pct:nl===1?0:50};}
+    if(nl===1){up={level:1,text:"1 Misc",pct:0};}
+    else if(nl===2){const c=Math.max(0,6-count),m=Math.max(0,r2(25-sum));up={level:2,text:`${c} more Misc or ${fmtMoney(m)} more`,pct:Math.max(0,Math.min(100,Math.max(count/6,sum/25)*100))};}
     else{const t=[0,0,0,50,150,500][nl];const base=[0,0,0,0,50,150][nl];up={level:nl,text:`${fmtMoney(Math.max(0,r2(t-sum)))} more unbudgeted`,pct:Math.max(0,Math.min(100,(sum-base)/(t-base)*100))};}}
   return {level,raw,count,sum,events:ev,recent,cleanDays,daysToDrop,nextDrop,up,started:now>=new Date(MISC_START+"T00:00").getTime()||ev.length>0};}
 function miscMeter(sc){const L=MISC_LEVELS[sc.level];
@@ -1742,10 +1744,10 @@ function miscCentre(){
   const sc=miscScore(),L=MISC_LEVELS[sc.level];const me=settings.who||"";
   const ev=[...sc.events].reverse();const revs=pendingReviews();
   const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Misc from ${fmtDayMonth(MISC_START)} counts for both of you. The last 30 days set the level; each week with no Misc drops one.</p>
-    <div class="panel" style="margin-top:10px;padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name}</span><span class="num faint">${sc.count} in 30 days · ${fmtMoney(sc.sum)}</span></div>${miscMeter(sc)}</div>
-    <p class="note" style="margin:10px 2px 0">${sc.level?`<strong>To get back down:</strong> ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc drops you to level ${sc.level-1}. Plan spending as a proper outgoing first — and Misc older than 30 days stops counting.`:`<strong>Stay at 0:</strong> put everything in the budget before you spend it. One Misc puts you both on level 1.`}</p>
+    <div class="panel" style="margin-top:10px;padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800;white-space:nowrap">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name.replace("Accountant review","Accountant")}</span><span class="num faint" style="font-size:13px;white-space:nowrap">${sc.count} Misc · ${fmtShort(sc.sum)} / 30 days</span></div>${miscMeter(sc)}</div>
+    <p class="note" style="margin:10px 2px 0">${sc.level?`<strong>To get back down:</strong> ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc drops you to level ${sc.level-1}. Plan spending as a proper outgoing first — and Misc older than 30 days stops counting.`:`<strong>Stay at 0:</strong> put everything in the budget before you spend it. One Misc puts you on level 1 — up to 5 small ones (under £25) stay there.`}</p>
     ${revs.length?`<div class="verdict bad" style="margin-top:12px">📤 Review pack for ${LIZ} waiting to be sent.${me==="Matt"?`<br><button class="btn gold sm" id="mcSend" style="margin-top:8px">Download and send on Messenger</button>`:"<br>Matt sends it from his phone."}</div>`:""}
-    <div class="mlv">${MISC_LEVELS.slice(1).map(x=>`<div class="mlv-c ${x.n===sc.level?"on":""}" style="--c:${x.color}"><b>${x.n}</b><span class="mlv-n">${esc(x.name.replace("Accountant review","Accountant"))}</span><span class="mlv-u">${esc(x.up.replace(" unbudgeted",""))}</span><span class="mlv-a">${MISC_SHORT[x.n]}</span></div>`).join("")}</div>
+    <div class="mlv">${MISC_LEVELS.slice(1).map(x=>`<div class="mlv-c ${x.n===sc.level?"on":""}" style="--c:${x.color}"><b>${x.n}</b><span class="mlv-n">${esc(x.name.replace("Accountant review","Accountant"))}</span><span class="mlv-u">${esc(x.up.replace(" unbudgeted","").replace(" or ","/"))}</span><span class="mlv-a">${MISC_SHORT[x.n]}</span></div>`).join("")}</div>
     <div class="ins-sec"><div class="ins-h">Since ${fmtDayMonth(MISC_START)}</div>${ev.length?ev.map(x=>{const m=x.e.misc||{};const need=m.needsOk&&!m.okBy;
       return `<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span><strong>${esc(m.reason||"No reason given")}</strong><br><small class="faint">${new Date(x.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}${m.by?" · "+esc(m.by):""}${m.level?" · level "+m.level:""}</small></span><span class="num neg">−${fmtMoney(effAmt(x.e))}</span></div>
         ${m.why?`<div class="faint" style="font-size:12.5px">Why: ${esc(m.why)}</div>`:""}${m.noReceipt?`<div class="faint" style="font-size:12.5px">No receipt: ${esc(m.noReceipt)}</div>`:""}
