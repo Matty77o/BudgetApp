@@ -2766,8 +2766,25 @@ async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/
 async function writeRemote(data){const who=settings.who||"phone";
   const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,bankLog:data.bankLog,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits,loans:data.loans},null,2)),sha:gh.sha})});
   gh.sha=r.content.sha;}
-async function performGithubSync({manual=false}={}){
+/* GitHub sign-ins last 8 hours; the app swaps its 6-month refresh token for a new one so you stay signed in. */
+let refreshWait=null;
+function refreshToken(){
+  if(!native("refreshGithubToken")||!native("canRefreshToken"))return Promise.resolve(false);
+  try{if(!window.BudgetNative.canRefreshToken())return Promise.resolve(false);}catch(e){return Promise.resolve(false);}
+  if(refreshWait)return refreshWait.p;
+  let res;const p=new Promise(r=>res=r);refreshWait={p,res};
+  setTimeout(()=>{if(refreshWait&&refreshWait.p===p){refreshWait=null;res(false);}},45000);
+  window.BudgetNative.refreshGithubToken();return p;
+}
+window.onGithubRefreshed=function(t){gh.token=t;if(refreshWait){const r=refreshWait.res;refreshWait=null;r(true);}};
+window.onGithubRefreshFailed=function(){if(refreshWait){const r=refreshWait.res;refreshWait=null;r(false);}};
+async function ensureFreshToken(){
+  if(!native("tokenExpiresAt"))return;let exp=0;try{exp=+window.BudgetNative.tokenExpiresAt()||0;}catch(e){}
+  if(exp&&exp<Date.now()+15*60000)await refreshToken();
+}
+async function performGithubSync({manual=false}={},retried){
   if(!gh.token){if(manual)toast("Sign in under More first");return;}
+  if(navigator.onLine&&!gh.busy)await ensureFreshToken();
   if(!navigator.onLine){gh.error="You're offline. Changes are saved on this phone and will sync later.";updateSyncDot();if(manual)toast("You're offline — will sync later");if(currentView==="more")renderMore();return;}
   if(gh.busy){gh.pending=true;return;}
   gh.busy=true;gh.error=null;updateSyncDot();if(currentView==="more")renderMore();
@@ -2794,7 +2811,8 @@ async function performGithubSync({manual=false}={}){
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       break;
     }
-  }catch(e){gh.error=e.message;if(e.status===401){gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();setTimeout(signPrompt,400);}if(manual)toast(e.message);}
+  }catch(e){gh.error=e.message;if(e.status===401){gh.busy=false;if(!retried&&await refreshToken()){gh.error=null;updateSyncDot();return await performGithubSync({manual},true);}
+      gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();setTimeout(signPrompt,400);}if(manual)toast(e.message);}
   finally{gh.busy=false;updateSyncDot();if(currentView==="more")renderMore();if(gh.pending){gh.pending=false;scheduleAutoSync(1500);}}
 }
 function scheduleAutoSync(ms=3500){if(!gh.token||!settings.autoSync)return;clearTimeout(gh.timer);gh.timer=setTimeout(()=>performGithubSync(),ms);}

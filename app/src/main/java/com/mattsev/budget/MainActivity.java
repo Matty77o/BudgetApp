@@ -404,7 +404,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void clearToken() {
-            prefs().edit().remove(TOKEN_KEY).apply();
+            prefs().edit().remove(TOKEN_KEY).remove("gh_refresh").remove("gh_expires").apply();
+        }
+
+        /** When the sign-in token runs out (ms since 1970), or 0 if it never does / unknown. */
+        @JavascriptInterface public String tokenExpiresAt() { return String.valueOf(prefs().getLong("gh_expires", 0)); }
+        @JavascriptInterface public boolean canRefreshToken() { return !prefs().getString("gh_refresh", "").isEmpty(); }
+
+        /** Swap the refresh token for a fresh sign-in token in the background; replies via onGithubRefreshed / onGithubRefreshFailed. */
+        @JavascriptInterface public void refreshGithubToken() {
+            new Thread(() -> {
+                String t = refreshTokenNow();
+                if (t != null) { final String q = JSONObject.quote(t); main.post(() -> webView.evaluateJavascript("window.onGithubRefreshed && window.onGithubRefreshed(" + q + ")", null)); }
+                else main.post(() -> webView.evaluateJavascript("window.onGithubRefreshFailed && window.onGithubRefreshFailed()", null));
+            }).start();
         }
 
         @JavascriptInterface public void vibrate(int ms) {
@@ -750,7 +763,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 9; }
+        @JavascriptInterface public int bridgeVersion() { return 10; }
     }
 
     private void runDeviceFlow() {
@@ -789,7 +802,7 @@ public class MainActivity extends Activity {
                 }
                 String token = result.optString("access_token", "");
                 if (!token.isEmpty()) {
-                    prefs().edit().putString(TOKEN_KEY, token).apply();
+                    storeTokens(result);
                     final String safeToken = JSONObject.quote(token);
                     main.post(() -> webView.evaluateJavascript("window.onGithubAuthSuccess(" + safeToken + ")", null));
                     return;
@@ -809,6 +822,41 @@ public class MainActivity extends Activity {
             signingIn = false;
         }
     }
+
+    /** Save the sign-in token plus, if GitHub gave one, the refresh token (lasts 6 months) and when the token runs out. */
+    private void storeTokens(JSONObject r) {
+        android.content.SharedPreferences.Editor e = prefs().edit().putString(TOKEN_KEY, r.optString("access_token", ""));
+        String refresh = r.optString("refresh_token", "");
+        long expiresIn = r.optLong("expires_in", 0);
+        if (!refresh.isEmpty()) e.putString("gh_refresh", refresh); else e.remove("gh_refresh");
+        if (expiresIn > 0) e.putLong("gh_expires", System.currentTimeMillis() + expiresIn * 1000L); else e.remove("gh_expires");
+        e.apply();
+    }
+
+    private static final Object refreshLock = new Object();
+    /** Returns a fresh token, or null if it couldn't refresh (no refresh token, revoked, or offline). */
+    String refreshTokenNow() {
+        synchronized (refreshLock) {
+            String refresh = prefs().getString("gh_refresh", "");
+            if (refresh.isEmpty()) return null;
+            // another call may have just refreshed it
+            long exp = prefs().getLong("gh_expires", 0);
+            if (exp > System.currentTimeMillis() + 30 * 60 * 1000L && lastRefreshAt > System.currentTimeMillis() - 60 * 1000L) return prefs().getString(TOKEN_KEY, "");
+            for (int attempt = 0; attempt < 3; attempt++) {
+                try {
+                    JSONObject r = postForm("https://github.com/login/oauth/access_token",
+                        "client_id=" + enc(CLIENT_ID) + "&grant_type=refresh_token&refresh_token=" + enc(refresh));
+                    String token = r.optString("access_token", "");
+                    if (!token.isEmpty()) { storeTokens(r); lastRefreshAt = System.currentTimeMillis(); return token; }
+                    return null;   // GitHub said no (e.g. refresh token expired or revoked)
+                } catch (Exception netErr) {
+                    try { Thread.sleep(1500L * (attempt + 1)); } catch (InterruptedException ignored) {}
+                }
+            }
+            return null;
+        }
+    }
+    private volatile long lastRefreshAt = 0;
 
     private JSONObject postForm(String endpoint, String form) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(endpoint).openConnection();
