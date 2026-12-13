@@ -1097,17 +1097,69 @@ function accChoices(who,keep){const list=ACCOUNTS.filter(a=>!a.savings&&(who?a.w
 function adjustBank(accId,delta,why){const r=bankRec(accId);if(!r)return false;const at=Date.now();const amount=r2(r.amount+delta);
   state.bank=state.bank.filter(x=>x.id!==accId);state.bank.push({id:accId,amount,at,by:settings.who||"",auto:true});
   state.bankLog.push({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why});return true;}
+const bankSyncSkip=new Set();   // outgoings whose money has already come off a balance you typed in
 function syncPaidToBank(before){
   const old=new Map();(before.paydays||[]).forEach(p=>(p.expenses||[]).forEach(e=>old.set(e.id,e)));
   const ask=[];const missing=new Set();
   state.paydays.forEach(p=>p.expenses.forEach(e=>{const o=old.get(e.id);
     const was=o&&o.done&&o.acc?{acc:o.acc,amt:effAmt(o)}:null,now=e.done&&e.acc?{acc:e.acc,amt:effAmt(e)}:null;
+    if(bankSyncSkip.has(e.id)){bankSyncSkip.delete(e.id);return;}
     if(!(was&&now&&was.acc===now.acc&&Math.abs(was.amt-now.amt)<0.005)&&(was||now)){
       if(was&&!adjustBank(was.acc,was.amt,`${e.label} unticked`))missing.add(was.acc);
       if(now&&!adjustBank(now.acc,-now.amt,`${e.label} paid`))missing.add(now.acc);}
     if(e.done&&!e.acc&&!e.noAcc&&(!o||!o.done)&&settings.who)ask.push(e.id);}));
   if(missing.size)setTimeout(()=>toast(`Set the balance for ${[...missing].map(id=>accName(ACCOUNTS.find(a=>a.id===id))).join(" and ")} first so it can update`),1600);
   return ask;}
+/* ---------- a balance went down by hand: what was it? ---------- */
+function noteDrop(logId,reason){const l=state.bankLog.find(x=>x.id===logId);if(l)(l.reasons=l.reasons||[]).push(reason);}
+function explainDrop(a,amount,logId){
+  if($("#sheet").classList.contains("on")){setTimeout(()=>explainDrop(a,amount,logId),1200);return;}
+  const t=getTodayISO();const cands=[];
+  sortedPaydays().forEach(p=>{if(p.date<addDaysISO(t,-21)||p.date>addDaysISO(t,7))return;p.expenses.forEach(e=>{if(e.done&&e.acc)return;if(e.done&&!(e.paidAt&&e.paidAt>=Date.now()-3*864e5))return;if(isMiscLabel(e.label))return;
+    cands.push({p,e,d:Math.abs(effAmt(e)-amount),near:Math.abs(new Date(p.date)-new Date(t))});});});
+  cands.sort((x,y)=>(x.d>0.01)-(y.d>0.01)||x.near-y.near||x.d-y.d);const top=cands.slice(0,6);
+  const others=ACCOUNTS.filter(x=>x.id!==a.id);
+  const b=openSheet(`<h3>Why did it go down ${fmtMoney(amount)}?</h3><p class="sub">${esc(accName(a))} — pick what it was so the budget stays right.</p>
+    <div class="menu" style="margin-top:10px">
+      <button class="menu-item" data-k="transfer"><span style="font-size:20px">🔁</span><span style="flex:1;text-align:left"><strong>Moved to another account</strong><br><small class="faint">e.g. to savings or the joint account</small></span></button>
+      <button class="menu-item" data-k="outgoing"><span style="font-size:20px">🧾</span><span style="flex:1;text-align:left"><strong>An outgoing in the budget</strong><br><small class="faint">${top.length?`e.g. ${esc(top[0].e.label)} · ${fmtMoney(effAmt(top[0].e))}`:"link it to one"}</small></span></button>
+      <button class="menu-item" data-k="misc"><span style="font-size:20px">⚠️</span><span style="flex:1;text-align:left"><strong>Something not in the budget</strong><br><small class="faint">adds it as Misc</small></span></button>
+      <button class="menu-item" data-k="dunno"><span style="font-size:20px">🤷</span><span style="flex:1;text-align:left"><strong>I don't know</strong><br><small class="faint">counts as unbudgeted (Misc)</small></span></button>
+      <button class="menu-item" data-k="fix"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">just correcting the balance</small></span></button>
+    </div>`,{locked:true});
+  const rest=(used)=>{const left=r2(amount-used);if(left>=0.5)setTimeout(()=>{toast(`${fmtMoney(left)} still to explain`);explainDrop(a,left,logId);},700);};
+  b.querySelector('[data-k="transfer"]').onclick=()=>{closeSheet(true);
+    const b2=openSheet(`<h3>Moved ${fmtMoney(amount)} to…</h3><p class="sub">It'll be added to that account's balance too.</p><div style="margin-top:10px">${others.map(x=>{const r=bankRec(x.id);return `<button class="menu-item" data-to="${x.id}" style="display:flex;align-items:center;gap:12px"><span class="bdot" style="background:${BANK_COLOR[x.bank]}"></span><span style="flex:1;text-align:left">${esc(accName(x))}</span><span class="num faint">${r?fmtMoney(r.amount):"not set"}</span></button>`;}).join("")}</div>
+      <div class="field" style="margin-top:10px"><label for="trAmt">How much was moved?</label><div class="money-inp"><span>£</span><input class="inp num" id="trAmt" type="number" inputmode="decimal" step="0.01" value="${amount.toFixed(2)}"></div></div>
+      <div class="sheet-foot"><button class="btn ghost wide" id="trBack">Back</button></div>`,{locked:true});
+    b2.querySelector("#trBack").onclick=()=>{closeSheet(true);explainDrop(a,amount,logId);};
+    b2.querySelectorAll("[data-to]").forEach(x=>x.onclick=()=>{const to=ACCOUNTS.find(y=>y.id===x.dataset.to);const amt=Math.min(amount,r2(parseFloat(b2.querySelector("#trAmt").value)||amount));closeSheet(true);
+      commit(()=>{const ok=adjustBank(to.id,amt,`Transfer from ${accName(a)}`);noteDrop(logId,{type:"transfer",to:to.id,amount:amt,applied:ok});},
+        bankRec(to.id)?`Moved ${fmtMoney(amt)} to ${accName(to)}`:`Noted — set ${accName(to)}'s balance to include it`,true,`${settings.who||""} moved ${fmtMoney(amt)} from ${accName(a)} to ${accName(to)}`);rest(amt);});};
+  b.querySelector('[data-k="outgoing"]').onclick=()=>{closeSheet(true);
+    const b2=openSheet(`<h3>Which outgoing was it?</h3><p class="sub">It'll be ticked as paid from ${esc(accName(a))} — without taking it off the balance again.</p>
+      <div style="margin-top:10px">${top.length?top.map((x,i)=>`<button class="menu-item" data-i="${i}" style="display:flex;align-items:center;gap:12px"><span style="flex:1;text-align:left">${esc(x.e.label)}<br><small class="faint">${esc(x.p.name)} · ${fmtDayMonth(x.p.date)}${x.e.done?" · already ticked":""}</small></span><span class="num ${x.d<0.01?"pos":""}">${fmtMoney(effAmt(x.e))}</span></button>`).join(""):`<p class="note">No outgoings around now to link it to.</p>`}</div>
+      <button class="menu-item" id="ogNone" style="display:flex;align-items:center;gap:12px"><span style="font-size:20px">⚠️</span><span style="flex:1;text-align:left"><strong>None of these</strong><br><small class="faint">counts as unbudgeted (Misc)</small></span></button>
+      <div class="sheet-foot"><button class="btn ghost wide" id="ogBack">Back</button></div>`,{locked:true});
+    b2.querySelector("#ogBack").onclick=()=>{closeSheet(true);explainDrop(a,amount,logId);};
+    b2.querySelector("#ogNone").onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"");};
+    b2.querySelectorAll("[data-i]").forEach(x=>x.onclick=()=>{const c=top[+x.dataset.i];closeSheet(true);const amt=Math.min(amount,effAmt(c.e));
+      bankSyncSkip.add(c.e.id);
+      commit(()=>{const e=state.paydays.find(p=>p.id===c.p.id).expenses.find(y=>y.id===c.e.id);if(!e.done){e.done=true;e.paidAt=Date.now();}e.acc=a.id;delete e.noAcc;noteDrop(logId,{type:"outgoing",ex:e.id,amount:amt});},
+        `${c.e.label} ticked as paid from ${accName(a)}`,true,`${c.e.label} paid from ${accName(a)}`);rest(amt);});};
+  b.querySelector('[data-k="misc"]').onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"");};
+  b.querySelector('[data-k="dunno"]').onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"Don't know — balance went down");};
+  b.querySelector('[data-k="fix"]').onclick=()=>{closeSheet(true);commit(()=>noteDrop(logId,{type:"correction",amount}),null,false,"");};
+}
+/* anything that can't be matched becomes Misc, through the usual levels */
+function addUnbudgetedDrop(a,amount,logId,what){
+  miscGate({amount,what}).then(rec=>{
+    if(!rec){setTimeout(()=>explainDrop(a,amount,logId),300);return;}   // it still has to be explained
+    const t=getTodayISO();const p=[...sortedPaydays()].reverse().find(q=>q.date<=t)||sortedPaydays()[0];if(!p)return;
+    const id=uid("ex");bankSyncSkip.add(id);
+    commit(()=>{p.expenses.push({id,label:"Misc",amount,done:true,paidAt:Date.now(),acc:a.id,misc:rec});noteDrop(logId,{type:"misc",ex:id,amount});},
+      `${fmtMoney(amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(amount)} of unbudgeted spending (Misc) from ${accName(a)} — level ${rec.level}: ${rec.reason}`);});
+}
 function askPaidFrom(ids){
   if($("#sheet").classList.contains("on")){setTimeout(()=>askPaidFrom(ids),1500);return;}
   const items=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.includes(e.id)&&e.done&&!e.acc)items.push(e);}));if(!items.length)return;
@@ -1600,7 +1652,7 @@ async function sendReviewPack(){
 }
 
 /* ---------- the gate: has a go, then asks for what this level needs ---------- */
-function miscGate({amount,who}){return new Promise(resolve=>{
+function miscGate({amount,who,what=""}){return new Promise(resolve=>{
   const sc=miscScore({amount});const lvl=sc.level;const L=MISC_LEVELS[lvl];const me=settings.who||who||"";const other=me==="Matt"?"Sev":me==="Sev"?"Matt":"the other person";
   const myAccs=ACCOUNTS.filter(a=>!a.savings&&(me?a.editors.includes(me):true));
   const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${MISC_ICONS[lvl]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${lvl} · ${L.name}</span></div>
@@ -1615,7 +1667,7 @@ function miscGate({amount,who}){return new Promise(resolve=>{
     ${lvl>=4?`<p class="note">${esc(other)} will have to approve this before it clears.</p>`:""}
     ${lvl>=5?`<div class="panel" style="padding:14px;margin-top:10px;box-shadow:inset 0 0 0 1.5px #B4232A"><strong>📤 Accountant review</strong><p class="note" style="margin:4px 0 0">Upload statements for all your accounts. They're saved to the shared budget, and ${me==="Matt"?"you'll":"Matt's phone will"} download them with the budget CSV and send them to ${LIZ} on Messenger with a ready-written message.</p><div id="mgSt2"></div></div>`:""}
     <div class="sheet-foot"><button class="btn ghost" id="mgNo">Don't add it</button><button class="btn gold" id="mgGo">Add it</button></div>`,{locked:true,tall:true});
-  buzz(60);
+  buzz(60);if(what)b.querySelector("#mgWhat").value=what;
   let receipt=null,receiptRead=null,statements=[];
   const nr=b.querySelector("#mgNoRec");if(nr)nr.onclick=()=>{nr.classList.toggle("on");b.querySelector("#mgNoRecWhy").classList.toggle("hidden",!nr.classList.contains("on"));};
   const rc=b.querySelector("#mgRec");if(rc)rc.onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const o=b.querySelector("#mgRecOut");o.textContent="Reading the receipt…";
@@ -1880,7 +1932,7 @@ function paydayOptions(selId){const t=getTodayISO();const s=sortedPaydays();cons
 function billForm(pdId,exId,preset){
   const isNew=!exId;let p=pdId?state.paydays.find(x=>x.id===pdId):getTrueNextPayday()||currentPayday();
   if(!p){toast("Add a payday first");paydayForm(null);return;}
-  const e=isNew?{label:preset?preset.label:"",amount:"",done:!!(preset&&preset.done)}:p.expenses.find(x=>x.id===exId);if(!e)return;
+  const e=isNew?{label:preset?preset.label:"",amount:preset&&preset.amount?preset.amount:"",done:!!(preset&&preset.done),acc:preset&&preset.acc||undefined}:p.expenses.find(x=>x.id===exId);if(!e)return;
   const labels=[];state.paydays.forEach(x=>x.expenses.forEach(y=>labels.push(y.label)));
   const auto=detectCat(e.label);
   const b=openSheet(`<h3>${preset&&preset.title?esc(preset.title):isNew?"Add an outgoing":"Edit outgoing"}</h3>${preset?`<p class="sub">Added to ${esc(p.name)} (${fmtShortDate(p.date)}) as already paid. Close this if you spent nothing.</p>`:""}
@@ -1968,7 +2020,9 @@ function billForm(pdId,exId,preset){
       if(lockNow&&!ex.lockBase&&!isNew)ex.lockBase=Number(e.amount)||amount;if(lockNow&&isNew)ex.lockBase=amount;
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
       if(c){if(ex.cat!==c)ex.catAt=Date.now();ex.cat=c;}else delete ex.cat; if(who)ex.who=who;else delete ex.who;
-      if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
+      if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc;
+      if(isNew&&preset&&preset.noSync)bankSyncSkip.add(ex.id);
+      if(isNew&&preset&&preset.onAdded)setTimeout(()=>preset.onAdded(ex),0); if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
       if(room)applyRoom(target,room.moves);
       if(miscRec)ex.misc=miscRec;else if(isMiscLabel(label)&&!ex.misc)ex.misc={at:Date.now(),pre:true};   // added before the 15th: never counts
@@ -2063,8 +2117,10 @@ function accountAmount(a){
   const inp=b.querySelector("#acAmt");setTimeout(()=>inp.focus(),280);
   b.querySelector("#acBack").onclick=closeSheet;
   const save=()=>{const v=parseFloat(inp.value);if(isNaN(v)){toast("Type the balance");return;}
-    commit(()=>{const at=Date.now();state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:r2(v),at,by:settings.who||""});state.bankLog.push({id:`bl_${a.id}_${at}`,acc:a.id,amount:r2(v),at,by:settings.who||""});},`${accName(a)}: ${fmtMoney(v)}`,true,`Updated ${accName(a)} to ${fmtMoney(v)}`);
-    closeSheet();};
+    const before=r?r.amount:null;let logId=null;
+    commit(()=>{const at=Date.now();logId=`bl_${a.id}_${at}`;state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:r2(v),at,by:settings.who||""});state.bankLog.push({id:logId,acc:a.id,amount:r2(v),at,by:settings.who||""});},`${accName(a)}: ${fmtMoney(v)}`,true,`Updated ${accName(a)} to ${fmtMoney(v)}`);
+    closeSheet();
+    if(before!==null&&r2(before-v)>=0.01&&Date.now()>=new Date(MISC_START+"T00:00").getTime())setTimeout(()=>explainDrop(a,r2(before-v),logId),400);};
   b.querySelector("#acSave").onclick=save;inp.onkeydown=e=>{if(e.key==="Enter")save();};
 }
 function limitsForm(intro){
