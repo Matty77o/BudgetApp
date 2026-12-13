@@ -1120,10 +1120,26 @@ function typoAllowance(accId,logId){
   if(prev.auto)return {amt:0,why:"The last change was automatic, not typed in."};
   if(cur.at-prev.at>60*60000)return {amt:0,why:"Only for fixing a balance typed in the last hour."};
   const before=i>=2?L[i-2].amount:null;const rise=before===null?Infinity:r2(prev.amount-before);
+  if(rise<-0.004){
+    // the last change was a DROP that was mistyped too low (e.g. typed £110, meant £100): the extra joins the same explanation
+    const last=(prev.reasons||[]).slice(-1)[0];
+    if(!last)return {amt:0,why:"The last drop wasn't explained."};
+    const amt=r2(Math.min(prev.amount-cur.amount,-rise));
+    return amt>0.004?{amt,fold:last,prevId:prev.id}:{amt:0,why:"Too big to be a typo — explain it."};}
   if(!(rise>0.004))return {amt:0,why:"The balance wasn't put up just before, so this is a real drop."};
   const used=(cur.reasons||[]).filter(r=>r.type==="correction").reduce((a,r)=>a+r.amount,0);
   const amt=r2(Math.min(rise,r2(prev.amount-cur.amount))-used);
   return amt>0.004?{amt,rise}:{amt:0,why:"That's already been corrected."};}
+function foldText(r){const ex=r.ex&&state.paydays.flatMap(p=>p.expenses).find(e=>e.id===r.ex);
+  return r.type==="transfer"?`moved to ${accName(ACCOUNTS.find(x=>x.id===r.to)||{title:"another account"})}`:r.type==="misc"?"unbudgeted Misc":r.type==="outgoing"?(ex?ex.label:"an outgoing"):"a correction";}
+function foldTypo(a,ta,amt,logId){const r=ta.fold;
+  commit(()=>{
+    if(r.type==="transfer")adjustBank(r.to,amt,`Typo fix: transfer from ${accName(a)}`);
+    else if(r.type==="misc"||r.type==="outgoing"){const e=state.paydays.flatMap(p=>p.expenses).find(x=>x.id===r.ex);if(e){bankSyncSkip.add(e.id);
+      if(r.type==="misc")e.amount=r2((Number(e.amount)||0)+amt);else e.actual=r2(effAmt(e)+amt);}}
+    r.amount=r2((r.amount||0)+amt);const pl=state.bankLog.find(x=>x.id===ta.prevId);if(pl&&pl.reasons)pl.reasons[pl.reasons.length-1]=r;
+    noteDrop(logId,{type:"typo",amount:amt,into:r.type,ex:r.ex,to:r.to});},
+    `Added ${fmtMoney(amt)} to ${foldText(r)}`,true,`${settings.who||""} fixed a typo on ${accName(a)}: ${fmtMoney(amt)} more ${foldText(r)}`);}
 function explainDrop(a,amount,logId){
   if($("#sheet").classList.contains("on")){setTimeout(()=>explainDrop(a,amount,logId),1200);return;}
   const t=getTodayISO();const cands=[];
@@ -1137,7 +1153,7 @@ function explainDrop(a,amount,logId){
       <button class="menu-item" data-k="outgoing"><span style="font-size:20px">🧾</span><span style="flex:1;text-align:left"><strong>An outgoing in the budget</strong><br><small class="faint">${top.length?`e.g. ${esc(top[0].e.label)} · ${fmtMoney(effAmt(top[0].e))}`:"link it to one"}</small></span></button>
       <button class="menu-item" data-k="misc"><span style="font-size:20px">⚠️</span><span style="flex:1;text-align:left"><strong>Something not in the budget</strong><br><small class="faint">adds it as Misc</small></span></button>
       <button class="menu-item" data-k="dunno"><span style="font-size:20px">🤷</span><span style="flex:1;text-align:left"><strong>I don't know</strong><br><small class="faint">counts as unbudgeted (Misc)</small></span></button>
-      ${(()=>{const ta=typoAllowance(a.id,logId);return ta.amt>0?`<button class="menu-item" data-k="fix"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${ta.amt+0.004<amount?`covers up to ${fmtMoney(ta.amt)} — what it was put up by`:"you put it up by mistake just before"}</small></span></button>`
+      ${(()=>{const ta=typoAllowance(a.id,logId);return ta.amt>0?`<button class="menu-item" data-k="fix"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${ta.fold?`adds ${fmtMoney(Math.min(amount,ta.amt))} to the last drop (${esc(foldText(ta.fold))})`:ta.amt+0.004<amount?`covers up to ${fmtMoney(ta.amt)} — what it was put up by`:"you put it up by mistake just before"}</small></span></button>`
         :`<div class="menu-item" style="opacity:.5;cursor:default"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${esc(ta.why)}</small></span></div>`;})()}
     </div>`,{locked:true});
   const rest=(used)=>{const left=r2(amount-used);if(left>=0.5)setTimeout(()=>{toast(`${fmtMoney(left)} still to explain`);explainDrop(a,left,logId);},700);};
@@ -1163,6 +1179,7 @@ function explainDrop(a,amount,logId){
   b.querySelector('[data-k="misc"]').onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"");};
   b.querySelector('[data-k="dunno"]').onclick=()=>{closeSheet(true);addUnbudgetedDrop(a,amount,logId,"Don't know — balance went down");};
   const fx=b.querySelector('[data-k="fix"]');if(fx)fx.onclick=()=>{const ta=typoAllowance(a.id,logId);if(!(ta.amt>0))return;const amt=Math.min(amount,ta.amt);closeSheet(true);
+    if(ta.fold){foldTypo(a,ta,amt,logId);rest(amt);return;}
     commit(()=>noteDrop(logId,{type:"correction",amount:amt}),null,false,`${settings.who||""} corrected ${accName(a)} by ${fmtMoney(amt)} (typed wrong)`);rest(amt);};
 }
 /* anything that can't be matched becomes Misc, through the usual levels */
