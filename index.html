@@ -1549,7 +1549,7 @@ function miscGate({amount,who}){return new Promise(resolve=>{
   const runStatements=async()=>{
     if(lvl<3)return true;
     const accs=lvl>=4?myAccs:[ACCOUNTS.find(a=>a.id===b.querySelector("#mgAcc").value)];
-    for(const a of accs){if(statements.some(s=>s.acc===a.id))continue;const host=b.querySelector(lvl>=4&&a!==accs[0]?"#mgSt2":"#mgSt");host.scrollIntoView({behavior:"smooth"});
+    for(const a of accs){if(statements.some(s=>s.acc===a.id))continue;let host=b.querySelector(`[data-sthost="${a.id}"]`);if(!host){(lvl>=4&&a!==accs[0]?b.querySelector("#mgSt2"):b.querySelector("#mgSt")).insertAdjacentHTML("beforeend",`<div data-sthost="${a.id}"></div>`);host=b.querySelector(`[data-sthost="${a.id}"]`);}host.scrollIntoView({behavior:"smooth"});
       const r=await statementStep(host,a,{self:amount});if(!r)return false;statements.push(r);host.innerHTML=`<p class="verdict ${r.missing?"bad":"ok"}">${esc(accName(a))}: ${r.count} payments checked, ${r.missing?`${r.missing} not in the budget (${fmtMoney(r.missingTotal)})`:"nothing else missing"}.</p>`;}
     return true;};
   b.querySelector("#mgNo").onclick=()=>{closeSheet(true);toast("Not added. Good call.");resolve(null);};
