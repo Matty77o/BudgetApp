@@ -1374,7 +1374,7 @@ const MISC_LEVELS=[
   {n:5,name:"Accountant review",color:"#B4232A",up:"£500 unbudgeted",asks:"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."}];
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
-  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;const at=(e.misc&&e.misc.at)||new Date(p.date+"T12:00").getTime();if(at>=st||p.date>=MISC_START)out.push({p,e,at});}));
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
   return out.sort((a,b)=>a.at-b.at);}
 function miscRecent(days){const t=Date.now()-days*864e5;return miscEvents().filter(x=>x.at>=t);}
 /* Shared by both of you. Unbudgeted spending in the last 30 days sets the level; every full week with no Misc drops it one level. */
@@ -1900,7 +1900,7 @@ function billForm(pdId,exId,preset){
       const ab=b.querySelector("#fAlt");if(ab)ab.onclick=()=>{b.querySelector("#fPd").value=alt.id;if(![...b.querySelector("#fPd").options].some(o=>o.value===alt.id)){const o=document.createElement("option");o.value=alt.id;o.textContent=`${fmtShortDate(alt.date)} — ${alt.name}`;b.querySelector("#fPd").appendChild(o);b.querySelector("#fPd").value=alt.id;}er.classList.add("hidden");};
       buzz(30);return;
     }
-    const miscNeeded=isMiscLabel(label)&&(isNew||!isMiscLabel(e.label)||!e.misc)&&(!e||!e.misc)&&target.date>=MISC_START;
+    const miscNeeded=isMiscLabel(label)&&(isNew||!isMiscLabel(e.label)||!e.misc)&&(!e||!e.misc)&&Date.now()>=new Date(MISC_START+"T00:00").getTime();
     const finish=(miscRec)=>{
     closeSheet();buzz(10);
     commit(()=>{
@@ -1913,7 +1913,7 @@ function billForm(pdId,exId,preset){
       if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
       if(room)applyRoom(target,room.moves);
-      if(miscRec)ex.misc=miscRec;
+      if(miscRec)ex.misc=miscRec;else if(isMiscLabel(label)&&!ex.misc)ex.misc={at:Date.now(),pre:true};   // added before the 15th: never counts
       openPaydays.add(target.id);
     },room?`Added ${label} — moved ${room.moves.map(m=>m.e.label.replace(/\s*[-–]\s*/," ")).join(", ")} to ${room.moves.map(m=>fmtDayMonth(m.to.date)).filter((v,i,a)=>a.indexOf(v)===i).join(" / ")} to make room`:isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
       miscRec?`${miscRec.by||"Someone"} added ${fmtMoney(amount)} of unbudgeted spending (Misc) — level ${miscRec.level}: ${miscRec.reason}`:isNew?`Added ${label} (${fmtMoney(amount)}) to ${target.name}, ${fmtDayMonth(target.date)}`:`Edited ${label}`);
