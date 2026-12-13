@@ -1068,7 +1068,40 @@ function toast(msg,undoable){
 }
 $("#snackBtn").onclick=()=>{if(!undoSnapshot)return;state=undoSnapshot;undoSnapshot=null;saveState();renderAll();$("#snack").classList.remove("on");buzz(8);};
 /** Run a change. If msg is given, show a snackbar with Undo. */
-function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}}
+function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
+  if(paidAsk.length)setTimeout(()=>askPaidFrom(paidAsk),msg?900:300);}
+
+/* ---------- outgoings ↔ bank accounts ----------
+   Each outgoing can say which account it comes out of. Ticking it paid takes it off that account's balance
+   (unticking puts it back); with no account chosen, the phone that ticked it asks which one. */
+function accChoices(who,keep){const list=ACCOUNTS.filter(a=>!a.savings&&(who?a.who===who:true));
+  const nz=list.filter(a=>{const r=bankRec(a.id);return !r||Math.abs(r.amount)>0.004||a.id===keep;});return nz.length?nz:list;}
+function adjustBank(accId,delta,why){const r=bankRec(accId);if(!r)return false;const at=Date.now();const amount=r2(r.amount+delta);
+  state.bank=state.bank.filter(x=>x.id!==accId);state.bank.push({id:accId,amount,at,by:settings.who||"",auto:true});
+  state.bankLog.push({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why});return true;}
+function syncPaidToBank(before){
+  const old=new Map();(before.paydays||[]).forEach(p=>(p.expenses||[]).forEach(e=>old.set(e.id,e)));
+  const ask=[];const missing=new Set();
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{const o=old.get(e.id);
+    const was=o&&o.done&&o.acc?{acc:o.acc,amt:effAmt(o)}:null,now=e.done&&e.acc?{acc:e.acc,amt:effAmt(e)}:null;
+    if(!(was&&now&&was.acc===now.acc&&Math.abs(was.amt-now.amt)<0.005)&&(was||now)){
+      if(was&&!adjustBank(was.acc,was.amt,`${e.label} unticked`))missing.add(was.acc);
+      if(now&&!adjustBank(now.acc,-now.amt,`${e.label} paid`))missing.add(now.acc);}
+    if(e.done&&!e.acc&&!e.noAcc&&(!o||!o.done)&&settings.who)ask.push(e.id);}));
+  if(missing.size)setTimeout(()=>toast(`Set the balance for ${[...missing].map(id=>accName(ACCOUNTS.find(a=>a.id===id))).join(" and ")} first so it can update`),1600);
+  return ask;}
+function askPaidFrom(ids){
+  if($("#sheet").classList.contains("on")){setTimeout(()=>askPaidFrom(ids),1500);return;}
+  const items=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.includes(e.id)&&e.done&&!e.acc)items.push(e);}));if(!items.length)return;
+  const me=settings.who;const mine=accChoices(me),joint=accChoices("Joint");const opts=[...mine,...joint.filter(a=>!mine.includes(a))];
+  const tot=r2(items.reduce((a,e)=>a+effAmt(e),0));
+  const b=openSheet(`<h3>Which account did it come out of?</h3><p class="sub">${items.length===1?`${esc(items[0].label)} · ${fmtMoney(tot)}`:`${items.length} outgoings · ${fmtMoney(tot)}`} — it'll be taken off that balance.</p>
+    <div style="margin-top:10px">${opts.map(a=>{const r=bankRec(a.id);return `<button class="menu-item" data-a="${a.id}" style="display:flex;align-items:center;gap:12px"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span style="flex:1;text-align:left">${esc(accName(a))}</span><span class="num faint">${r?fmtMoney(r.amount):"not set"}</span></button>`;}).join("")}</div>
+    <div class="sheet-foot"><button class="btn ghost" id="pfSkip">Don't take it off a balance</button></div>`);
+  b.querySelectorAll("[data-a]").forEach(x=>x.onclick=()=>{closeSheet();const a=ACCOUNTS.find(y=>y.id===x.dataset.a);
+    commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.includes(e.id)&&e.done&&!e.acc)e.acc=a.id;}));},`Took ${fmtMoney(tot)} off ${accName(a)}`,true);});
+  b.querySelector("#pfSkip").onclick=()=>{closeSheet();commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.includes(e.id))e.noAcc=true;}));},null,false,"");};
+}
 
 /* =====================================================================
    Navigation, sheets, back button
@@ -1513,7 +1546,7 @@ function statementStep(host,acc,{required=true,self=null}={}){return new Promise
 });}
 function addMiscFromStatement(list,by){if(!list.length)return;
   list.forEach(t=>{const p=[...sortedPaydays()].reverse().find(q=>q.date<=t.date)||sortedPaydays()[0];if(!p)return;
-    p.expenses.push({id:uid("ex"),label:"Misc",amount:t.abs,done:true,paidAt:new Date(t.date+"T12:00").getTime(),cat:detectCat(t.desc)==="other"?undefined:detectCat(t.desc),
+    p.expenses.push({id:uid("ex"),label:"Misc",amount:t.abs,done:true,noAcc:true,paidAt:new Date(t.date+"T12:00").getTime(),cat:detectCat(t.desc)==="other"?undefined:detectCat(t.desc),
       misc:{at:new Date(t.date+"T12:00").getTime(),by,level:0,reason:t.why,why:"Found on a bank statement: "+t.desc,fromStatement:true}});});}
 
 /* ---------- level 5: the review pack for Liz ---------- */
@@ -1838,6 +1871,7 @@ function billForm(pdId,exId,preset){
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
+    <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
     <div class="field ${e.done&&!isNew?"":"hidden"}" id="fActWrap" style="margin-top:4px"><label for="fAct">Actually cost (leave blank if it was the same)</label><div class="money-inp"><span>£</span><input class="inp num" id="fAct" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${e.amount===""?"0.00":Number(e.amount).toFixed(2)}" value="${e.actual!==undefined?e.actual:""}"></div></div>
     ${e.recurId&&state.recurring.some(r=>r.id===e.recurId)?`<p class="note">↻ This outgoing repeats on every ${esc((state.recurring.find(r=>r.id===e.recurId)||{}).paydayName||"")}. Change or stop it under More → Repeating outgoings.</p>`
@@ -1848,7 +1882,12 @@ function billForm(pdId,exId,preset){
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
   b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",isNew||!ev.currentTarget.classList.contains("on"));};
-  let who=e.who||"";b.querySelectorAll("#fWho button").forEach(x=>x.onclick=()=>{who=x.dataset.w;b.querySelectorAll("#fWho button").forEach(y=>y.classList.toggle("on",y===x));});
+  let who=e.who||"";const accSel=b.querySelector("#fAcc");
+  const fillAcc=()=>{const cur=accSel.value||e.acc||"";const list=accChoices(who,cur);const keepCur=cur&&!list.some(a=>a.id===cur)&&ACCOUNTS.find(a=>a.id===cur);
+    accSel.innerHTML=`<option value="">Not chosen — ask when it's paid</option>`+[...list,...(keepCur?[keepCur]:[])].map(a=>{const r=bankRec(a.id);return `<option value="${a.id}" ${a.id===cur?"selected":""}>${esc(accName(a))}${r?" · "+fmtMoney(r.amount):""}</option>`;}).join("");
+    if(cur&&![...accSel.options].some(o=>o.value===cur))accSel.value="";};
+  fillAcc();
+  b.querySelectorAll("#fWho button").forEach(x=>x.onclick=()=>{who=x.dataset.w;b.querySelectorAll("#fWho button").forEach(y=>y.classList.toggle("on",y===x));accSel.value="";fillAcc();});
   if(preset){const a=b.querySelector("#fRep"),w=b.querySelector("#fRepWrap");if(a)a.remove();if(w)w.remove();}
   let freq="every";const rep=b.querySelector("#fRep");
   if(rep){rep.onclick=()=>{rep.classList.toggle("on");b.querySelector("#fRepWrap").classList.toggle("hidden",!rep.classList.contains("on"));};
@@ -1910,7 +1949,8 @@ function billForm(pdId,exId,preset){
       if(ex.done!==done){if(done){ex.paidAt=Date.now();ex.done=true;loanPaidText(ex);}else delete ex.paidAt;}
       if(lockNow&&!ex.lockBase&&!isNew)ex.lockBase=Number(e.amount)||amount;if(lockNow&&isNew)ex.lockBase=amount;
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
-      if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
+      if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who;
+      if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
       if(room)applyRoom(target,room.moves);
       if(miscRec)ex.misc=miscRec;else if(isMiscLabel(label)&&!ex.misc)ex.misc={at:Date.now(),pre:true};   // added before the 15th: never counts
