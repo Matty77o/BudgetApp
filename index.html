@@ -584,7 +584,7 @@ function renumberBnpl(){
   groups.forEach(g=>{if(g.length!==4)return;g.sort((a,b)=>(a.p.date||"").localeCompare(b.p.date||"")||a.n-b.n);
     g.forEach((x,i)=>{if(x.n!==i+1)x.e.label=x.pre+(i+1)+x.post;});});
 }
-function normaliseState(){try{renumberBnpl();}catch(e){}
+function normaliseState(){try{renumberBnpl();}catch(e){}try{catMemoKey="";}catch(e){}
   ["recurring","activity","shops","bank","bnplLimits","loans","bankLog"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
   try{seedBankLog();}catch(e){}
   try{migrateLimits();}catch(e){}   // runs again at start-up once everything is defined
@@ -625,18 +625,36 @@ function ymOf(p){return p.month||(p.date||"").slice(0,7);}
    Categories (auto-detected from the outgoing name, can be overridden)
    ===================================================================== */
 const CATS=[
-  {id:"home",label:"Home & council tax",short:"Home",color:"#8AA4FF",re:/rent|council|mortgage|water|tv licen/i},
-  {id:"energy",label:"Energy",short:"Energy",color:"#FF9F5A",re:/electric|gas|energy|e\.?on|octopus|heating/i},
-  {id:"food",label:"Food & shopping",short:"Food",color:"#6FD3C1",re:/food|tesco|asda|aldi|lidl|grocer|shop|nappies|milk/i},
-  {id:"phone",label:"Phone & internet",short:"Phone",color:"#B79BFF",re:/phone|internet|broadband|mobile|sim|wifi|netflix|spotify|disney|prime|subscription/i},
-  {id:"bnpl",label:"Buy now, pay later",short:"BNPL",color:"#FF78B4",re:/clear ?pay|zilch|klarna|paypal (in|pay)|laybuy/i},
-  {id:"credit",label:"Credit & loans",short:"Credit",color:"#FF7A6B",re:/credit ?spring|yourstride|loan|credit card|overdraft|ipi|debt|repay/i},
-  {id:"save",label:"Savings",short:"Savings",color:"#F5D76E",re:/saving|savings|pot|isa/i},
-  {id:"family",label:"Family & occasions",short:"Family",color:"#59C2FF",re:/birthday|umay|wedding|christmas|gift|present|marischal|registrar|ceremony|nursery|school|clothes/i},
+  {id:"misc",label:"Unbudgeted (Misc)",short:"Misc",color:"#E5484D",re:/\bmisc\b|unbudgeted/i},
+  {id:"bnpl",label:"Buy now, pay later",short:"BNPL",color:"#FF78B4",re:/clear ?pay|zilch|klarna|paypal (in|pay)|laybuy|pay in 3/i},
+  {id:"credit",label:"Credit & loans",short:"Credit",color:"#FF7A6B",re:/credit ?spring|yourstride|loan|credit card|overdraft|\bipi\b|debt|repay|pay \w+ back|payback|\bowe\b|borrow/i},
+  {id:"home",label:"Home & council tax",short:"Home",color:"#8AA4FF",re:/\brent\b|council|mortgage|water|tv licen|landlord|insurance/i},
+  {id:"energy",label:"Energy",short:"Energy",color:"#FF9F5A",re:/electric|\bgas\b|energy|e\.?on\b|octopus|ovo|edf|heating|meter/i},
+  {id:"save",label:"Savings",short:"Savings",color:"#F5D76E",re:/saving|\bpot\b|\bisa\b|emergency fund/i},
+  {id:"family",label:"Family & occasions",short:"Family",color:"#59C2FF",re:/birthday|umay|wedding|christmas|xmas|gift|present|marischal|registrar|ceremony|nursery|school|toys?\b|kids|baby/i},
+  {id:"food",label:"Food & groceries",short:"Food",color:"#6FD3C1",re:/food|tesco|asda|aldi|lidl|sainsbury|morrisons|co-?op\b|iceland|m&s|marks|farmfoods|waitrose|grocer|nappies|wipes|milk|formula|greggs|mcdonald|kfc|burger|pizza|takeaway|just ?eat|deliveroo|uber ?eats|costa|starbucks|coffee|lunch|dinner|breakfast|restaurant|cafe|chippy|kebab|meal|snacks?/i},
+  {id:"phone",label:"Phone, internet & TV",short:"Phone",color:"#B79BFF",re:/phone|internet|broadband|mobile|\bsim\b|wi-?fi|netflix|spotify|disney|prime video|youtube|icloud|subscription|\bee\b|\bo2\b|vodafone|giffgaff|virgin|\bsky\b|\bbt\b|iptv|tivimate/i},
+  {id:"transport",label:"Transport",short:"Travel",color:"#7CC4FA",re:/\bbus\b|first ?bus|stagecoach|taxi|\buber\b(?! ?eats)|train|scotrail|lner|\brail\b|bike|cycle|bicycle|travel|fuel|petrol|parking/i},
+  {id:"garden",label:"Garden & DIY",short:"Garden",color:"#8BD17C",re:/garden|greenhouse|slab|sand\b|bbq|barbecue|furniture|removal|\bskip\b|plants?\b|seeds|compost|fenc|shed|paint|diy|b&q|wickes|screwfix|toolstation|ikea|dunelm|tools?\b|turf|patio/i},
+  {id:"shopping",label:"Shopping",short:"Shopping",color:"#FFB4D1",re:/amazon|ebay|argos|temu|shein|primark|asos|tk ?maxx|b&m|home bargains|poundland|the range|clothes|shoes|order/i},
+  {id:"personal",label:"Personal care & health",short:"Personal",color:"#D7A6FF",re:/barber|haircut|\bhair\b|nails|beauty|toiletries|makeup|perfume|\bgym\b|boots|pharmacy|chemist|prescription|dentist|optician|glasses|medicine|vitamins/i},
+  {id:"fun",label:"Fun & days out",short:"Fun",color:"#FFD36E",re:/cinema|film|games?\b|steam|playstation|nintendo|xbox|days? out|\bzoo\b|soft play|holiday|hotel|trip|tickets?|concert|treat|\bpub\b|drinks/i},
   {id:"other",label:"Other",short:"Other",color:"#9C9AC0",re:null}
 ];
 const CAT_BY_ID=Object.fromEntries(CATS.map(c=>[c.id,c]));
-function detectCat(label){for(const c of CATS){if(c.re&&c.re.test(label||""))return c.id;}return "other";}
+/* learn from the categories you've picked by hand: the same name gets the same category */
+let catMemo=null,catMemoKey="";
+function learnedCat(label){const key=state&&state.paydays?state.paydays.length+":"+state.paydays.reduce((a,p)=>a+p.expenses.length,0):"";
+  if(catMemoKey!==key){catMemoKey=key;catMemo={full:new Map(),word:new Map()};
+    const seen=[];(state.paydays||[]).forEach(p=>p.expenses.forEach(e=>{if(e.cat&&CAT_BY_ID[e.cat])seen.push({l:normCatLabel(e.label),c:e.cat,t:e.catAt||0});}));
+    (state.recurring||[]).forEach(r=>{if(r.cat&&CAT_BY_ID[r.cat])seen.push({l:normCatLabel(r.label),c:r.cat,t:r.catAt||0});});
+    seen.sort((a,b)=>a.t-b.t).forEach(x=>{catMemo.full.set(x.l,x.c);const w=x.l.split(" ")[0];if(w&&w.length>=3)catMemo.word.set(w,x.c);});}
+  const n=normCatLabel(label);if(catMemo.full.has(n))return catMemo.full.get(n);
+  return null;}
+/* a name you haven't categorised before, but whose first word you have (e.g. "Amazon order" after "Amazon") */
+function wordCat(label){learnedCat(label);const w=normCatLabel(label).split(" ")[0];return w&&w.length>=3&&catMemo.word.get(w)||null;}
+function normCatLabel(l){return (l||"").toLowerCase().replace(/\s*[-–]\s*(clear ?pay|zilch).*$/,"").replace(/\(.*?\)|,?\s*week \d+|\d+\/\d+|[^a-z ]/g," ").replace(/\s+/g," ").trim();}
+function detectCat(label){const l=learnedCat(label);if(l)return l;const w=wordCat(label);if(w)return w;for(const c of CATS){if(c.re&&c.re.test(label||""))return c.id;}return "other";}
 function catOf(ex){return CAT_BY_ID[ex.cat]?ex.cat:detectCat(ex.label);}
 
 /* =====================================================================
@@ -1949,7 +1967,7 @@ function billForm(pdId,exId,preset){
       if(ex.done!==done){if(done){ex.paidAt=Date.now();ex.done=true;loanPaidText(ex);}else delete ex.paidAt;}
       if(lockNow&&!ex.lockBase&&!isNew)ex.lockBase=Number(e.amount)||amount;if(lockNow&&isNew)ex.lockBase=amount;
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
-      if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who;
+      if(c){if(ex.cat!==c)ex.catAt=Date.now();ex.cat=c;}else delete ex.cat; if(who)ex.who=who;else delete ex.who;
       if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
       if(room)applyRoom(target,room.moves);
