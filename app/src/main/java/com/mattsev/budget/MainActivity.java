@@ -626,7 +626,37 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Share several files at once (e.g. an email to the accountant): files = [{name,mime,base64}]. */
+        /** Share files straight into one app (e.g. Messenger, com.facebook.orca); falls back to the share menu. */
+        @JavascriptInterface public void shareFilesTo(String filesJson, String pkg, String text) {
+            main.post(() -> {
+                try {
+                    org.json.JSONArray arr = new org.json.JSONArray(filesJson);
+                    java.io.File dir = new java.io.File(getCacheDir(), "shared");
+                    dir.mkdirs();
+                    java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+                    for (int k = 0; k < arr.length(); k++) {
+                        JSONObject o = arr.getJSONObject(k);
+                        java.io.File f = new java.io.File(dir, o.optString("name", "file" + k).replaceAll("[^A-Za-z0-9 ._-]", "_"));
+                        try (OutputStream out = new java.io.FileOutputStream(f)) { out.write(android.util.Base64.decode(o.optString("base64", ""), android.util.Base64.DEFAULT)); }
+                        uris.add(androidx.core.content.FileProvider.getUriForFile(MainActivity.this, "com.mattsev.budget.files", f));
+                    }
+                    Intent i = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+                    i.setType("*/*");
+                    if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0)); else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                    i.putExtra(Intent.EXTRA_TEXT, text);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    expectReturn = true;
+                    boolean has = false;
+                    try { getPackageManager().getPackageInfo(pkg, 0); has = true; } catch (Exception ignored) {}
+                    if (has) { i.setPackage(pkg); try { startActivity(i); return; } catch (Exception ignored) { i.setPackage(null); } }
+                    startActivity(Intent.createChooser(i, "Send to Liz"));
+                } catch (Exception e) {
+                    android.widget.Toast.makeText(MainActivity.this, "Couldn't share the files", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        /** Share several files at once: files = [{name,mime,base64}]. */
         @JavascriptInterface public void shareFiles(String filesJson, String email, String subject, String text) {
             main.post(() -> {
                 try {
