@@ -1228,11 +1228,14 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
-  el.innerHTML=lead+warn+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
+  const msc=miscScore();const mApprove=msc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&settings.who&&x.e.misc.by!==settings.who).length;
+  const miscStrip=(msc.level||mApprove)?`<button class="panel" id="cMisc" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:0 0 14px;padding:12px 14px;box-shadow:inset 0 0 0 1.5px ${MISC_LEVELS[msc.level].color}"><span style="font-size:24px">${["✅","⚠️","🧾","🏦","🚨"][msc.level]}</span><span style="flex:1"><strong>Unbudgeted spending · level ${msc.level}</strong><br><small class="faint">${mApprove?`${mApprove} waiting for your approval`:`${miscRecent(30).length} Misc in 30 days · drops in ${Math.max(1,Math.ceil((msc.nextDrop-Date.now())/864e5))} days if you budget everything`}</small></span></button>`:"";
+  el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -1353,6 +1356,239 @@ function bankInsights(){
     ${savHTML}
     ${stale.length?`<p class="note" style="margin-top:10px">Not updated for 3+ days: ${stale.map(a=>esc(a.savings?accName(a):accName(a))).join(", ")}.</p>`:""}</div>`;
 }
+/* ================= Unbudgeted spending (Misc) — levels, receipts, statements ================= */
+const MISC_START="2026-12-15";
+const isMiscLabel=l=>/\bmisc/i.test(l||"");
+const MISC_LEVELS=[
+  {n:0,name:"All clear",color:"#4FD8A8",asks:"Nothing — keep it that way."},
+  {n:1,name:"Warning",color:"#F5D76E",asks:"Say what it was for and why it wasn't in the budget."},
+  {n:2,name:"Receipts",color:"#FF9F5A",asks:"As level 1, plus a photo of the receipt."},
+  {n:3,name:"Statements",color:"#FF7A6B",asks:"As level 2, plus a bank statement for the account it came out of — the app checks it for anything else missing."},
+  {n:4,name:"Lockdown",color:"#E5484D",asks:"As level 3, plus statements for all your accounts, and the other person has to approve it."}];
+const levelOf=sc=>sc<=0?0:sc===1?1:sc<=3?2:sc<=5?3:4;
+function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;const at=(e.misc&&e.misc.at)||new Date(p.date+"T12:00").getTime();if(at>=st||p.date>=MISC_START)out.push({p,e,at});}));
+  return out.sort((a,b)=>a.at-b.at);}
+/* score: +1 for each Misc; every 7 days in a row without one takes 1 off */
+function miscScore(){const ev=miscEvents(),now=Date.now(),W=7*864e5;let sc=0,last=new Date(MISC_START+"T00:00").getTime();
+  ev.forEach(x=>{if(sc>0)sc=Math.max(0,sc-Math.max(0,Math.floor((x.at-last)/W)));sc++;last=Math.max(last,x.at);});
+  const decay=sc>0?Math.max(0,Math.floor((now-last)/W)):0;const score=Math.max(0,sc-decay);
+  const nextDrop=score>0?last+(decay+1)*W:null;
+  return {score,level:levelOf(score),nextDrop,events:ev,started:now>=new Date(MISC_START+"T00:00").getTime()};}
+function miscRecent(days){const t=Date.now()-days*864e5;return miscEvents().filter(x=>x.at>=t);}
+const MISC_TELLS=[
+  a=>`Right. ${a} that wasn't in the budget. Let's hear it.`,
+  a=>`Oi. ${a} of unbudgeted spending. Every pound has a job — this one didn't.`,
+  a=>`Again? Another ${a} outside the budget. Receipts from now on.`,
+  a=>`This is getting silly. ${a} more, unplanned. Get the bank statement out.`,
+  a=>`Full lockdown. ${a} unbudgeted — statements for every account, and it needs signing off.`];
+
+/* ---------- files: image compression, upload to the private repo ---------- */
+function readFileAsDataURL(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
+function readFileAsText(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsText(f);});}
+function readFileAsBuffer(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsArrayBuffer(f);});}
+async function compressImage(f,max=1400,q=.72){const url=await readFileAsDataURL(f);const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url;});
+  const s=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);return c.toDataURL("image/jpeg",q);}
+function pendingReceipts(){try{return JSON.parse(localStorage.getItem("budget_receipts_q")||"[]");}catch(e){return [];}}
+function setPendingReceipts(a){try{localStorage.setItem("budget_receipts_q",JSON.stringify(a));}catch(e){toast("Phone storage is full — couldn't keep the receipt");}}
+async function uploadReceipt(path,dataUrl){
+  await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Receipt ${path}`,content:dataUrl.split(",")[1]})});}
+async function flushReceipts(){if(!gh.token)return;const q=pendingReceipts();if(!q.length)return;const left=[];
+  for(const r of q){try{await uploadReceipt(r.path,r.data);}catch(e){if(e.status!==422)left.push(r);}}setPendingReceipts(left);}
+async function saveReceipt(dataUrl){const path=`receipts/${new Date().toISOString().slice(0,10)}-${Math.random().toString(36).slice(2,8)}.jpg`;
+  try{if(!gh.token)throw 0;await uploadReceipt(path,dataUrl);}catch(e){setPendingReceipts([...pendingReceipts(),{path,data:dataUrl}]);}return path;}
+async function viewReceipt(path){const q=pendingReceipts().find(r=>r.path===path);let src=q&&q.data;
+  if(!src){try{const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`);src="data:image/jpeg;base64,"+(r.content||"").replace(/\s/g,"");}catch(e){toast("Couldn't load the receipt — "+(gh.token?"try again":"sign in first"));return;}}
+  const b=openSheet(`<h3>Receipt</h3><img src="${src}" alt="Receipt" style="width:100%;border-radius:12px;margin-top:10px"><div class="sheet-foot"><button class="btn ghost wide" id="rvX">Close</button></div>`,{tall:true});b.querySelector("#rvX").onclick=closeSheet;}
+
+/* ---------- reading statements and receipts ---------- */
+function loadScript(src){return new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`)){res();return;}const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Couldn't load the reader — check the internet"));document.head.appendChild(s);});}
+async function pdfLines(f){await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+  pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const doc=await pdfjsLib.getDocument({data:await readFileAsBuffer(f)}).promise;const lines=[];
+  for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i);const tc=await pg.getTextContent();const rows=new Map();
+    tc.items.forEach(it=>{const y=Math.round(it.transform[5]/3);if(!rows.has(y))rows.set(y,[]);rows.get(y).push({x:it.transform[4],s:it.str});});
+    [...rows.entries()].sort((a,b)=>b[0]-a[0]).forEach(([,r])=>lines.push(r.sort((a,b)=>a.x-b.x).map(x=>x.s).join(" ").replace(/\s+/g," ").trim()));}
+  return lines;}
+async function ocrLines(f,onp){await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+  const r=await Tesseract.recognize(await compressImage(f,2000,.9),"eng",{logger:m=>{if(onp&&m.status==="recognizing text")onp(Math.round(m.progress*100));}});
+  return r.data.text.split(/\n/).map(s=>s.trim()).filter(Boolean);}
+const MONTHS={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+function parseDateText(s){s=(s||"").trim();let m;const today=new Date();
+  const fin=(d,mo,y)=>{if(!y){y=today.getFullYear();if(new Date(y,mo-1,d)>today)y--;}if(y<100)y+=2000;if(!(d>=1&&d<=31&&mo>=1&&mo<=12))return null;return `${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;};
+  if((m=s.match(/(\d{4})-(\d{2})-(\d{2})/)))return `${m[1]}-${m[2]}-${m[3]}`;
+  if((m=s.match(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\b/)))return fin(+m[1],+m[2],+m[3]);
+  if((m=s.match(/\b(\d{1,2})(?:st|nd|rd|th)?[ \-]([A-Za-z]{3,9})[ \-,]*(\d{4}|\d{2})?\b/))){const mo=MONTHS[m[2].slice(0,4).toLowerCase()]||MONTHS[m[2].slice(0,3).toLowerCase()];if(mo)return fin(+m[1],mo,m[3]?+m[3]:0);}
+  return null;}
+function parseCSV(text){const rows=[];let row=[],cur="",q=false;for(let i=0;i<text.length;i++){const c=text[i];
+  if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+  else if(c==='"')q=true;else if(c===","){row.push(cur);cur="";}else if(c==="\n"||c==="\r"){if(c==="\r"&&text[i+1]==="\n")i++;row.push(cur);rows.push(row);row=[];cur="";}else cur+=c;}
+  if(cur||row.length){row.push(cur);rows.push(row);}return rows.filter(r=>r.some(x=>x.trim()));}
+function txFromCSV(text){const rows=parseCSV(text);if(rows.length<2)return [];const h=rows[0].map(x=>x.trim().toLowerCase());
+  const col=(...keys)=>h.findIndex(x=>keys.some(k=>x.includes(k)));
+  const di=col("completed date","date"),ai=h.findIndex(x=>/^amount/.test(x)),oi=col("paid out","money out","debit"),ii=col("paid in","money in","credit");
+  const ni=col("name","counter party","description","merchant","payee"),ri=col("reference","notes");
+  return rows.slice(1).map(r=>{const date=parseDateText(r[di]);let amt=null;
+    if(ai>=0&&r[ai]!==undefined&&r[ai].trim()!=="")amt=parseFloat(r[ai].replace(/[£,\s]/g,""));
+    else if(oi>=0&&r[oi]&&r[oi].trim())amt=-Math.abs(parseFloat(r[oi].replace(/[£,\s]/g,"")));else if(ii>=0&&r[ii]&&r[ii].trim())amt=Math.abs(parseFloat(r[ii].replace(/[£,\s]/g,"")));
+    const desc=[r[ni],ri>=0?r[ri]:""].filter(Boolean).join(" · ").trim();
+    return date&&amt!==null&&!isNaN(amt)?{date,amount:r2(amt),desc:desc||"(no description)"}:null;}).filter(Boolean);}
+function txFromLines(lines){const out=[];let lastDate=null,prevBal=null;const AM=/(-|−)?\s?£?\s?(\d{1,3}(?:,\d{3})*|\d+)\.\d{2}\b/g;
+  lines.forEach(l=>{const d=parseDateText(l.slice(0,16))||null;if(d)lastDate=d;const ams=[...l.matchAll(AM)].map(m=>({v:parseFloat(m[0].replace(/[£,\s−-]/g,"")),neg:!!m[1]||/\bout\b|\bdr\b/i.test(l)}));
+    if(!ams.length||!lastDate)return;let desc=l.replace(AM,"").replace(/\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/,"").replace(/^\s*\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9}(\s+\d{2,4})?/,"").replace(/\s+/g," ").trim();
+    if(/^(balance|opening|closing|total|brought forward|carried forward)/i.test(desc))return;
+    const amt=ams[0].v;let isOut=ams[0].neg||ams.length<2;
+    if(ams.length>=2){const bal=ams[ams.length-1].v;if(prevBal!==null){const diff=r2(bal-prevBal);if(Math.abs(Math.abs(diff)-amt)<0.02)isOut=diff<0;}prevBal=bal;}
+    if(!desc||desc.length<2)desc="(no description)";out.push({date:lastDate,amount:isOut?-amt:amt,desc});});
+  return out;}
+async function readStatement(f,onp){const n=(f.name||"").toLowerCase();
+  if(n.endsWith(".csv")||f.type==="text/csv")return {tx:txFromCSV(await readFileAsText(f)),kind:"csv"};
+  if(n.endsWith(".pdf")||f.type==="application/pdf")return {tx:txFromLines(await pdfLines(f)),kind:"pdf"};
+  if(f.type.startsWith("image/"))return {tx:txFromLines(await ocrLines(f,onp)),kind:"image"};
+  throw new Error("Use a CSV, PDF or screenshot of the statement");}
+async function readReceiptTotal(f,onp){try{const lines=await ocrLines(f,onp);let best=null;
+  lines.forEach(l=>{if(/total|amount due|to pay|balance due|card/i.test(l)&&!/sub ?total/i.test(l)){const m=l.match(/(\d+)\.(\d{2})/g);if(m){const v=parseFloat(m[m.length-1]);if(!best||v>best)best=v;}}});
+  const date=lines.map(l=>parseDateText(l)).find(Boolean)||null;return {total:best,date};}catch(e){return null;}}
+
+/* compare a statement with the budget: what's matched, what's a transfer, what's missing */
+const TRANSFER_RE=/transfer|\bpot\b|savings|to (matt|sev)|from (matt|sev)|matthew|sevgi|hudaverdi|wood\b|monzo|starling|revolut|faster payment to|own account/i;
+function checkStatement(tx){
+  const outs=tx.filter(t=>t.amount<0).map(t=>({...t,abs:-t.amount}));if(!outs.length)return {outs:[],matched:[],transfers:[],missing:[],from:null,to:null};
+  const dates=outs.map(t=>t.date).sort();const from=dates[0],to=dates[dates.length-1];
+  const pool=[];const lo=addDaysISO(from,-12),hi=addDaysISO(to,3);
+  sortedPaydays().forEach(p=>{if(p.date<lo||p.date>hi)return;p.expenses.forEach(e=>pool.push({p,e,amt:effAmt(e),used:false}));});
+  const matched=[],transfers=[],missing=[];
+  outs.forEach(t=>{const tt=new Date(t.date).getTime();let best=null,bd=1e9;
+    pool.forEach(c=>{if(c.used)return;if(Math.abs(c.amt-t.abs)>Math.max(0.5,t.abs*0.02))return;const d=Math.abs(new Date(c.p.date).getTime()-tt)/864e5;if(d<=12&&d<bd){bd=d;best=c;}});
+    if(best){best.used=true;matched.push({t,c:best});}else if(TRANSFER_RE.test(t.desc))transfers.push(t);else missing.push(t);});
+  return {outs,matched,transfers,missing,from,to,missingTotal:r2(missing.reduce((a,t)=>a+t.abs,0))};}
+
+/* statement step UI: returns {acc,from,to,count,missing,added:[...]} or null */
+function statementStep(host,acc,{required=true,self=null}={}){return new Promise(resolve=>{
+  const draw=(html)=>{host.innerHTML=html;};
+  draw(`<div class="field"><label>Bank statement — ${esc(accName(acc))}</label><p class="faint" style="font-size:12.5px;margin:0 0 8px">Export it from the ${esc(acc.bank)} app (CSV is best, PDF or a screenshot works too). It covers at least the last 2 weeks.</p>
+    <input type="file" id="stFile" accept=".csv,text/csv,application/pdf,image/*" class="inp"></div><div id="stOut"></div>`);
+  host.querySelector("#stFile").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const out=host.querySelector("#stOut");
+    out.innerHTML=`<p class="note">Reading the statement… <span id="stP"></span></p>`;
+    try{const {tx}=await readStatement(f,p=>{const x=host.querySelector("#stP");if(x)x.textContent=p+"%";});
+      if(!tx.length){out.innerHTML=`<p class="note neg">Couldn't find any transactions in that file. Try the CSV export.</p>${required?"":`<button class="btn ghost wide" id="stSkip">Skip</button>`}`;const sk=out.querySelector("#stSkip");if(sk)sk.onclick=()=>resolve(null);return;}
+      const r=checkStatement(tx);
+      if(self){const i=r.missing.findIndex(t=>Math.abs(t.abs-self)<0.02);if(i>=0){const t=r.missing.splice(i,1)[0];r.matched.push({t,self:true});r.missingTotal=r2(r.missingTotal-t.abs);}}
+      out.innerHTML=`<div class="panel" style="padding:12px;margin-top:6px"><div class="kv"><span>Money out found</span><span class="num">${r.outs.length} · ${fmtMoney(r2(r.outs.reduce((a,t)=>a+t.abs,0)))}</span></div>
+        <div class="kv"><span>Matches the budget</span><span class="num pos">${r.matched.length}</span></div><div class="kv"><span>Moves between accounts</span><span class="num">${r.transfers.length}</span></div>
+        <div class="kv"><span><strong>Not in the budget</strong></span><span class="num ${r.missing.length?"neg":"pos"}"><strong>${r.missing.length} · ${fmtMoney(r.missingTotal)}</strong></span></div>
+        <div class="faint" style="font-size:12px">${fmtDayMonth(r.from)} to ${fmtDayMonth(r.to)}</div></div>
+        ${r.missing.length?`<p class="note" style="margin:10px 0 4px">What was each of these for? Anything that really was unbudgeted gets added as Misc.</p>${r.missing.map((t,i)=>`<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span>${esc(t.desc.slice(0,40))}<br><small class="faint">${fmtDayMonth(t.date)} · looks like ${esc(CAT_BY_ID[detectCat(t.desc)].short)}</small></span><span class="num neg">−${fmtMoney(t.abs)}</span></div>
+          <div class="seg" data-i="${i}" style="margin-top:4px"><button type="button" data-v="misc" class="on">Unbudgeted</button><button type="button" data-v="ok">In the budget</button><button type="button" data-v="move">Transfer / refund</button></div>
+          <input class="inp" data-why="${i}" placeholder="What was it for?" style="margin-top:6px"></div>`).join("")}`:`<p class="verdict ok" style="margin-top:10px">Nothing else missing from this statement. 👍</p>`}
+        <button class="btn gold wide" id="stDone" style="margin-top:12px">Done with this statement</button>`;
+      out.querySelectorAll(".seg").forEach(sg=>sg.querySelectorAll("button").forEach(bt=>bt.onclick=()=>{sg.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===bt));}));
+      out.querySelector("#stDone").onclick=()=>{const added=[];let bad=false;
+        r.missing.forEach((t,i)=>{const v=out.querySelector(`.seg[data-i="${i}"] .on`).dataset.v;const why=out.querySelector(`[data-why="${i}"]`).value.trim();
+          if(v==="misc"){if(why.length<3){bad=true;out.querySelector(`[data-why="${i}"]`).style.boxShadow="inset 0 0 0 2px var(--bad)";}added.push({...t,why});}});
+        if(bad){toast("Say what each unbudgeted one was for");buzz(30);return;}
+        resolve({acc:acc.id,from:r.from,to:r.to,count:r.outs.length,missing:r.missing.length,missingTotal:r.missingTotal,added});};
+    }catch(e){out.innerHTML=`<p class="note neg">${esc(e.message||"Couldn't read that file")}</p>`;}};
+});}
+function addMiscFromStatement(list,by){if(!list.length)return;
+  list.forEach(t=>{const p=[...sortedPaydays()].reverse().find(q=>q.date<=t.date)||sortedPaydays()[0];if(!p)return;
+    p.expenses.push({id:uid("ex"),label:"Misc",amount:t.abs,done:true,paidAt:new Date(t.date+"T12:00").getTime(),cat:detectCat(t.desc)==="other"?undefined:detectCat(t.desc),
+      misc:{at:new Date(t.date+"T12:00").getTime(),by,level:0,reason:t.why,why:"Found on a bank statement: "+t.desc,fromStatement:true}});});}
+
+/* ---------- the gate: has a go, then asks for what this level needs ---------- */
+function miscGate({amount,who}){return new Promise(resolve=>{
+  const sc=miscScore();const lvl=levelOf(sc.score+1);const L=MISC_LEVELS[lvl];const me=settings.who||who||"";const other=me==="Matt"?"Sev":me==="Sev"?"Matt":"the other person";
+  const recentN=miscRecent(30).length+1;
+  const myAccs=ACCOUNTS.filter(a=>!a.savings&&(me?a.editors.includes(me):true));
+  const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${["","⚠️","🧾","🏦","🚨"][lvl]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${lvl} · ${L.name}</span></div>
+    <h3 style="margin-top:10px">${esc(MISC_TELLS[lvl](fmtMoney(amount)))}</h3>
+    <p class="sub">Unbudgeted spend #${recentN} in the last 30 days. ${esc(L.asks)}</p>
+    <div class="field"><label for="mgWhat">What was it for?</label><input class="inp" id="mgWhat" autocomplete="off" placeholder="e.g. taxi home, lunch out, Amazon bits"></div>
+    <div class="field"><label for="mgWhy">Why wasn't it in the budget?</label><input class="inp" id="mgWhy" autocomplete="off" placeholder="Be honest"></div>
+    ${lvl>=2?`<div class="field"><label>Receipt photo</label><input type="file" id="mgRec" accept="image/*" capture="environment" class="inp"><div id="mgRecOut" class="faint" style="font-size:12.5px;margin-top:4px"></div>
+      <button class="switch" id="mgNoRec" type="button" style="margin-top:6px"><span class="sw"></span><span>There's no receipt</span></button><input class="inp hidden" id="mgNoRecWhy" placeholder="Why not?" style="margin-top:6px"></div>`:""}
+    ${lvl>=3?`<div class="field"><label for="mgAcc">Which account did it come out of?</label><select class="inp" id="mgAcc">${myAccs.map(a=>`<option value="${a.id}">${esc(accName(a))}</option>`).join("")}</select></div><div id="mgSt"></div>`:""}
+    ${lvl>=4?`<div id="mgSt2"></div><p class="note">${esc(other)} will have to approve this before it clears.</p>`:""}
+    <div class="sheet-foot"><button class="btn ghost" id="mgNo">Don't add it</button><button class="btn gold" id="mgGo">Add it</button></div>`,{locked:true,tall:true});
+  buzz(60);
+  let receipt=null,receiptRead=null,statements=[];
+  const nr=b.querySelector("#mgNoRec");if(nr)nr.onclick=()=>{nr.classList.toggle("on");b.querySelector("#mgNoRecWhy").classList.toggle("hidden",!nr.classList.contains("on"));};
+  const rc=b.querySelector("#mgRec");if(rc)rc.onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const o=b.querySelector("#mgRecOut");o.textContent="Reading the receipt…";
+    try{receipt=await compressImage(f);}catch(e){o.textContent="Couldn't open that photo";return;}
+    const rr=await readReceiptTotal(f,p=>{o.textContent=`Reading the receipt… ${p}%`;});receiptRead=rr;
+    o.innerHTML=rr&&rr.total?(Math.abs(rr.total-amount)>0.05?`<span class="neg">The receipt says ${fmtMoney(rr.total)}, not ${fmtMoney(amount)}. Check the amount.</span>`:`<span class="pos">Receipt says ${fmtMoney(rr.total)} ✓</span>`):"Got the photo (couldn't read a total from it).";};
+  // statements
+  const stNeeded=lvl>=4?myAccs:lvl>=3?null:[];
+  const runStatements=async()=>{
+    if(lvl<3)return true;
+    const accs=lvl>=4?myAccs:[ACCOUNTS.find(a=>a.id===b.querySelector("#mgAcc").value)];
+    for(const a of accs){if(statements.some(s=>s.acc===a.id))continue;const host=b.querySelector(lvl>=4&&a!==accs[0]?"#mgSt2":"#mgSt");host.scrollIntoView({behavior:"smooth"});
+      const r=await statementStep(host,a,{self:amount});if(!r)return false;statements.push(r);host.innerHTML=`<p class="verdict ${r.missing?"bad":"ok"}">${esc(accName(a))}: ${r.count} payments checked, ${r.missing?`${r.missing} not in the budget (${fmtMoney(r.missingTotal)})`:"nothing else missing"}.</p>`;}
+    return true;};
+  b.querySelector("#mgNo").onclick=()=>{closeSheet(true);toast("Not added. Good call.");resolve(null);};
+  b.querySelector("#mgGo").onclick=async()=>{
+    const what=b.querySelector("#mgWhat").value.trim(),why=b.querySelector("#mgWhy").value.trim();
+    if(what.length<3){b.querySelector("#mgWhat").focus();toast("Say what it was for");buzz(30);return;}
+    if(why.length<3){b.querySelector("#mgWhy").focus();toast("Say why it wasn't budgeted");buzz(30);return;}
+    let noRec=null;if(lvl>=2){if(nr.classList.contains("on")){noRec=b.querySelector("#mgNoRecWhy").value.trim();if(noRec.length<3){toast("Say why there's no receipt");return;}}else if(!receipt){toast("Add a photo of the receipt");buzz(30);return;}}
+    if(lvl>=3){const go=b.querySelector("#mgGo");go.disabled=true;go.textContent="Statement needed…";const ok=await runStatements();go.disabled=false;go.textContent="Add it";if(!ok)return;
+      if(lvl>=4&&statements.length<myAccs.length)return;}
+    go2();
+    async function go2(){let path=null;if(receipt){toast("Saving the receipt…");path=await saveReceipt(receipt);}
+      const rec={at:Date.now(),by:me,level:lvl,reason:what,why};if(path)rec.receipt=path;if(noRec)rec.noReceipt=noRec;if(receiptRead&&receiptRead.total)rec.receiptTotal=receiptRead.total;
+      if(statements.length)rec.statements=statements.map(s=>({acc:s.acc,from:s.from,to:s.to,count:s.count,missing:s.missing,missingTotal:s.missingTotal}));
+      if(lvl>=4)rec.needsOk=true;
+      const extra=statements.flatMap(s=>s.added);closeSheet(true);
+      if(extra.length)setTimeout(()=>{commit(()=>addMiscFromStatement(extra,me),`${extra.length} more unbudgeted from the statement added as Misc`,true,`Statement check found ${extra.length} unbudgeted payment${extra.length===1?"":"s"} (${fmtMoney(r2(extra.reduce((a,t)=>a+t.abs,0)))})`);},600);
+      resolve(rec);}
+  };
+});}
+
+/* ---------- the unbudgeted page ---------- */
+function miscCentre(){
+  const sc=miscScore(),L=MISC_LEVELS[sc.level];const me=settings.who||"";
+  const ev=[...sc.events].reverse();const month=miscRecent(30);const monthTot=r2(month.reduce((a,x)=>a+effAmt(x.e),0));
+  const days=sc.nextDrop?Math.max(1,Math.ceil((sc.nextDrop-Date.now())/864e5)):0;
+  const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Anything called “Misc” from ${fmtDayMonth(MISC_START)} counts. Each one moves you up a level; every full week without one moves you back down.</p>
+    <div class="panel" style="margin-top:12px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${sc.level} · ${L.name}</span><span class="num faint">${month.length} in 30 days · ${fmtMoney(monthTot)}</span></div>
+      <div style="display:flex;gap:4px;margin:12px 0 6px">${MISC_LEVELS.slice(1).map(x=>`<i style="flex:1;height:8px;border-radius:4px;background:${x.n<=sc.level?x.color:"var(--surface-2)"}"></i>`).join("")}</div>
+      <p class="note" style="margin:4px 0 0">${sc.level?`The next Misc is level ${levelOf(sc.score+1)} (${MISC_LEVELS[levelOf(sc.score+1)].name}): <strong>${esc(MISC_LEVELS[levelOf(sc.score+1)].asks)}</strong><br>No Misc for ${days} more day${days===1?"":"s"} and you drop to level ${levelOf(sc.score-1)}.`:"All clear. Keep budgeting everything and it stays that way."}</p></div>
+    <div class="ins-sec"><div class="ins-h">The levels</div>${MISC_LEVELS.slice(1).map(x=>`<div class="kv" style="align-items:flex-start;${x.n===sc.level?"font-weight:700":""}"><span style="flex:0 0 auto"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${x.color};margin-right:8px"></i>${x.n}. ${x.name}</span><span class="faint" style="font-size:12.5px;text-align:right;max-width:64%">${esc(x.asks)}</span></div>`).join("")}</div>
+    <div class="ins-sec"><div class="ins-h">Since ${fmtDayMonth(MISC_START)}</div>${ev.length?ev.map(x=>{const m=x.e.misc||{};const need=m.needsOk&&!m.okBy;
+      return `<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span><strong>${esc(m.reason||"No reason given")}</strong><br><small class="faint">${new Date(x.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}${m.by?" · "+esc(m.by):""}${m.level?" · level "+m.level:""}</small></span><span class="num neg">−${fmtMoney(effAmt(x.e))}</span></div>
+        ${m.why?`<div class="faint" style="font-size:12.5px">Why: ${esc(m.why)}</div>`:""}${m.noReceipt?`<div class="faint" style="font-size:12.5px">No receipt: ${esc(m.noReceipt)}</div>`:""}
+        ${m.statements?`<div class="faint" style="font-size:12.5px">${m.statements.map(s=>`${esc(accName(ACCOUNTS.find(a=>a.id===s.acc)||{title:s.acc}))}: ${s.count} checked, ${s.missing} missing`).join(" · ")}</div>`:""}
+        <div style="display:flex;gap:8px;margin-top:6px">${m.receipt?`<button class="btn sm" data-rc="${esc(m.receipt)}">View receipt</button>`:""}${need?(me&&me!==m.by?`<button class="btn sm gold" data-ok="${x.e.id}">Approve</button>`:`<span class="tag" style="background:var(--bad-soft)">Waiting for ${m.by==="Matt"?"Sev":"Matt"} to approve</span>`):m.okBy?`<span class="tag">Approved by ${esc(m.okBy)}</span>`:""}</div></div>`;}).join(""):`<p class="note">Nothing yet. 🎉</p>`}</div>
+    <div class="sheet-foot"><button class="btn ghost" id="mcClose">Close</button><button class="btn" id="mcSt">Check a statement</button></div>`,{tall:true});
+  b.querySelector("#mcClose").onclick=closeSheet;
+  b.querySelectorAll("[data-rc]").forEach(x=>x.onclick=()=>viewReceipt(x.dataset.rc));
+  b.querySelectorAll("[data-ok]").forEach(x=>x.onclick=()=>{commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===x.dataset.ok&&e.misc){e.misc.okBy=me;e.misc.okAt=Date.now();}}));},"Approved",true,`${me} approved an unbudgeted spend`);miscCentre();});
+  b.querySelector("#mcSt").onclick=()=>statementCheck();
+}
+function statementCheck(){const me=settings.who||"";const accs=ACCOUNTS.filter(a=>!a.savings&&(!me||a.editors.includes(me)));
+  const b=openSheet(`<h3>Check a bank statement</h3><p class="sub">The app reads every payment out and compares it with the budget, so you can see what's missing and what it was for.</p>
+    <div class="field"><label for="scAcc">Account</label><select class="inp" id="scAcc">${accs.map(a=>`<option value="${a.id}">${esc(accName(a))}</option>`).join("")}</select></div><div id="scHost"></div>
+    <div class="sheet-foot"><button class="btn ghost wide" id="scX">Close</button></div>`,{tall:true});
+  b.querySelector("#scX").onclick=closeSheet;
+  const run=async()=>{const a=ACCOUNTS.find(x=>x.id===b.querySelector("#scAcc").value);const r=await statementStep(b.querySelector("#scHost"),a,{required:false});
+    if(!r){return;}closeSheet();if(r.added.length)commit(()=>addMiscFromStatement(r.added,me),`${r.added.length} unbudgeted payment${r.added.length===1?"":"s"} added as Misc`,true,`Statement check: ${r.added.length} unbudgeted (${fmtMoney(r2(r.added.reduce((x,t)=>x+t.abs,0)))})`);else toast(`Checked ${r.count} payments — nothing added`);};
+  b.querySelector("#scAcc").onchange=run;run();}
+
+/* popup when opening the app */
+function miscOpenPopup(force){
+  const sc=miscScore();if(!sc.started&&!force)return;const me=settings.who||"";
+  const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me);
+  if(!sc.level&&!toApprove.length&&!force)return;if($("#sheet").classList.contains("on"))return;
+  const L=MISC_LEVELS[sc.level];const days=sc.nextDrop?Math.max(1,Math.ceil((sc.nextDrop-Date.now())/864e5)):0;
+  const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${["✅","⚠️","🧾","🏦","🚨"][sc.level]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${sc.level} · ${L.name}</span></div>
+    <h3 style="margin-top:10px">${sc.level?`You're on level ${sc.level} for unbudgeted spending`:"No unbudgeted spending"}</h3>
+    <p class="sub">${sc.level?`${miscRecent(30).length} Misc in the last 30 days. The next one is level ${levelOf(sc.score+1)} (${MISC_LEVELS[levelOf(sc.score+1)].name}): ${esc(MISC_LEVELS[levelOf(sc.score+1)].asks)}`:""}</p>
+    ${sc.level?`<p class="note">Budget everything for ${days} more day${days===1?"":"s"} and you drop to level ${levelOf(sc.score-1)}.</p>`:""}
+    ${toApprove.length?`<p class="verdict bad">${toApprove.length} unbudgeted spend${toApprove.length===1?"":"s"} waiting for you to approve.</p>`:""}
+    <div class="sheet-foot"><button class="btn ghost" id="moOk">OK</button><button class="btn gold" id="moSee">See it all</button></div>`);
+  b.querySelector("#moOk").onclick=closeSheet;b.querySelector("#moSee").onclick=()=>miscCentre();
+}
+
 /* ---------- per-account insights ---------- */
 let accDays=30;
 function accStats(a,days){
@@ -1593,6 +1829,8 @@ function billForm(pdId,exId,preset){
       const ab=b.querySelector("#fAlt");if(ab)ab.onclick=()=>{b.querySelector("#fPd").value=alt.id;if(![...b.querySelector("#fPd").options].some(o=>o.value===alt.id)){const o=document.createElement("option");o.value=alt.id;o.textContent=`${fmtShortDate(alt.date)} — ${alt.name}`;b.querySelector("#fPd").appendChild(o);b.querySelector("#fPd").value=alt.id;}er.classList.add("hidden");};
       buzz(30);return;
     }
+    const miscNeeded=isMiscLabel(label)&&(isNew||!isMiscLabel(e.label)||!e.misc)&&(!e||!e.misc)&&target.date>=MISC_START;
+    const finish=(miscRec)=>{
     closeSheet();buzz(10);
     commit(()=>{
       let ex=e;
@@ -1604,9 +1842,13 @@ function billForm(pdId,exId,preset){
       if(c)ex.cat=c;else delete ex.cat; if(who)ex.who=who;else delete ex.who; if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
       if(room)applyRoom(target,room.moves);
+      if(miscRec)ex.misc=miscRec;
       openPaydays.add(target.id);
     },room?`Added ${label} — moved ${room.moves.map(m=>m.e.label.replace(/\s*[-–]\s*/," ")).join(", ")} to ${room.moves.map(m=>fmtDayMonth(m.to.date)).filter((v,i,a)=>a.indexOf(v)===i).join(" / ")} to make room`:isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
-      isNew?`Added ${label} (${fmtMoney(amount)}) to ${target.name}, ${fmtDayMonth(target.date)}`:`Edited ${label}`);
+      miscRec?`${miscRec.by||"Someone"} added ${fmtMoney(amount)} of unbudgeted spending (Misc) — level ${miscRec.level}: ${miscRec.reason}`:isNew?`Added ${label} (${fmtMoney(amount)}) to ${target.name}, ${fmtDayMonth(target.date)}`:`Edited ${label}`);
+    };
+    if(miscNeeded){closeSheet(true);setTimeout(()=>miscGate({amount:newEff,who}).then(rec=>{if(rec)finish(rec);}),200);}
+    else finish(null);
   };
   const del=b.querySelector("#fDel");if(del)del.onclick=()=>{if(isLocked(e)&&!lockOpen()){closeSheet();lockGate(()=>billForm(pdId,exId));return;}closeSheet();buzz(20);commit(()=>{p.expenses=p.expenses.filter(x=>x.id!==exId);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}},`Deleted ${e.label}`,true,`Deleted ${e.label} from ${p.name}, ${fmtDayMonth(p.date)}`);};
 }
@@ -2579,6 +2821,8 @@ function renderMore(){
   const el=$("#v-more");
   const ids=Object.keys(MORE).filter(k=>!MORE[k].native||native(MORE[k].native));
   el.innerHTML=`<div class="lead"><h1>Settings</h1></div><div class="rows block" style="margin-top:14px">${ids.map(k=>`<button class="row setrow" data-sec="${k}" style="width:100%"><span class="set-ic"><svg viewBox="0 0 24 24">${IC[k==="shops"?"shop":k]}</svg></span><span class="row-main"><span class="row-t" style="display:block">${MORE[k].t}</span><span class="row-s" style="display:block">${MORE[k].st()}</span></span><svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`).join("")}</div>`;
+  {const ms=miscScore();const rows=el.querySelector(".rows");if(rows){rows.insertAdjacentHTML("afterend",`<div class="rows block" style="margin-top:10px"><button class="row setrow" id="moreMisc" style="width:100%"><span class="set-ic" style="font-size:18px;display:grid;place-items:center">🧾</span><span class="row-main"><span class="row-t">Unbudgeted spending</span><span class="row-s">Level ${ms.level} · ${MISC_LEVELS[ms.level].name}</span></span></button><button class="row setrow" id="moreSt" style="width:100%"><span class="set-ic" style="font-size:18px;display:grid;place-items:center">🏦</span><span class="row-main"><span class="row-t">Check a bank statement</span><span class="row-s">Find payments that aren't in the budget</span></span></button></div>`);
+    $("#moreMisc").onclick=miscCentre;$("#moreSt").onclick=statementCheck;}}
   el.querySelectorAll("[data-sec]").forEach(b=>b.onclick=()=>openMoreSection(b.dataset.sec));
   if(openMore&&$("#sheet").classList.contains("on")){const sh=$("#sheet"),top=sh.scrollTop;$("#sheetBody").innerHTML=moreSectionHTML(openMore);wireMore(openMore);sh.scrollTop=top;}
 }
@@ -2805,7 +3049,7 @@ async function performGithubSync({manual=false}={},retried){
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));
       if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();pushShops();setTimeout(checkPayLater,400);}
-      setSyncMeta({last:Date.now()});
+      setSyncMeta({last:Date.now()});flushReceipts().catch(()=>{});
       const from=[...new Set(incoming.map(a=>a.who||"the other phone"))].join(" and ");
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
@@ -2851,7 +3095,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){setTimeout(dueCpCheck,900);if(!gh.token&&!gh.signing)setTimeout(()=>{if(!$("#sheet").classList.contains("on"))signPrompt();},1200);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token&&!gh.signing)setTimeout(()=>{if(!$("#sheet").classList.contains("on"))signPrompt();},1200);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -2873,7 +3117,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(!gh.token&&!$("#sheet").classList.contains("on"))signPrompt();},400);},1800));setTimeout(dueCpCheck,2600);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(!gh.token&&!$("#sheet").classList.contains("on"))signPrompt();setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
