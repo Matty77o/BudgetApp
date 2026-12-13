@@ -561,7 +561,7 @@ function loadState(){
   }catch(e){}
   return fillState({});
 }
-function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[]};}
+function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[],bankLog:Array.isArray(p.bankLog)?p.bankLog:[]};}
 let state = loadState();
 normaliseState();
 let settings = Object.assign({colours:"phone",theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false,shopAlerts:false,bankCheck:true,bankHour:18},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
@@ -576,7 +576,8 @@ function renumberBnpl(){
     g.forEach((x,i)=>{if(x.n!==i+1)x.e.label=x.pre+(i+1)+x.post;});});
 }
 function normaliseState(){try{renumberBnpl();}catch(e){}
-  ["recurring","activity","shops","bank","bnplLimits","loans"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
+  ["recurring","activity","shops","bank","bnplLimits","loans","bankLog"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
+  try{seedBankLog();}catch(e){}
   try{migrateLimits();}catch(e){}   // runs again at start-up once everything is defined
   if(state.balance===undefined)state.balance=null;
   state.paydays.forEach(p=>{
@@ -1269,6 +1270,51 @@ function bankSheet(){
     ${chart}<div class="sheet-foot"><button class="btn gold" id="bkUpd">Update balances</button></div>`,{tall:true});
   b.querySelector("#bkUpd").onclick=()=>{closeSheet();go("bank");};
 }
+/* ---------- bank history & insights ---------- */
+function seedBankLog(){
+  const L=state.bankLog;const have=(acc,at)=>L.some(x=>x.acc===acc&&Math.abs(x.at-at)<10000);
+  const byName=new Map(ACCOUNTS.map(a=>[accName(a).toLowerCase(),a.id]));
+  (state.activity||[]).forEach(x=>{const m=(x.text||"").match(/^Updated (.+?) to (-?)£([\d,]+\.?\d*)$/);if(!m)return;const acc=byName.get(m[1].toLowerCase());if(!acc||have(acc,x.at))return;
+    L.push({id:"bl_"+x.id,acc,amount:r2((m[2]?-1:1)*parseFloat(m[3].replace(/,/g,""))),at:x.at,by:x.who||""});});
+  (state.bank||[]).forEach(r=>{if(!have(r.id,r.at))L.push({id:`bl_${r.id}_${r.at}`,acc:r.id,amount:r.amount,at:r.at,by:r.by||""});});
+  L.sort((a,b)=>a.at-b.at);
+}
+function balanceAt(accs,t){let sum=0,n=0;accs.forEach(a=>{let v=null;for(const x of state.bankLog){if(x.acc!==a.id)continue;if(x.at<=t)v=x.amount;else break;}if(v!==null){sum+=v;n++;}});return n?{sum:r2(sum),n}:null;}
+let insightDays=30;
+function bankInsights(){
+  const now=Date.now(),from=now-insightDays*864e5;const spend=ACCOUNTS.filter(a=>!a.savings),pots=ACCOUNTS.filter(a=>a.savings);
+  const log=state.bankLog.filter(x=>spend.some(a=>a.id===x.acc));
+  const chips=`<div class="chips" id="insChips" style="margin:2px 0 12px">${[[7,"7 days"],[30,"30 days"],[90,"3 months"]].map(([d,l])=>`<button class="chip ${insightDays===d?"on":""}" data-d="${d}">${l}</button>`).join("")}</div>`;
+  const first=log.length?log[0].at:null;
+  if(!log.length||now-first<864e5*1.5)return `<div class="panel block"><h2 style="font-size:16px;margin:0 0 6px">Insights</h2><p class="note" style="margin:0">Keep updating the accounts and insights will show up here — how the money's moving, what came in and went out, and anything spent outside the budget. It needs a couple of days of updates first.</p></div>`;
+  const start=Math.max(from,first);
+  // series: total spending money after each update in the window
+  const times=[start,...log.filter(x=>x.at>start).map(x=>x.at),now];const pts=times.map(t=>({t,v:(balanceAt(spend,t)||{sum:0}).sum}));
+  const s0=pts[0].v,s1=pts[pts.length-1].v,chg=r2(s1-s0);
+  const W=320,H=80,vals=pts.map(p=>p.v),mn=Math.min(0,...vals),mx=Math.max(1,...vals);
+  const X=t=>(t-start)/((now-start)||1)*W,Y=v=>H-5-(v-mn)/((mx-mn)||1)*(H-10);
+  let d="";pts.forEach((p,i)=>{d+=i?`H${X(p.t).toFixed(1)}V${Y(p.v).toFixed(1)}`:`M0,${Y(p.v).toFixed(1)}`;});
+  const iso=t=>new Date(t).toISOString().slice(0,10);
+  const covered=log[0].at<=from+864e5;   // history goes back to the start of the window
+  const income=r2(sortedPaydays().filter(p=>!isRestrictedBuyPayday(p)).filter(p=>{const x=new Date(p.date+"T09:00").getTime();return x>start&&x<=now;}).reduce((a,p)=>a+(Number(p.income)||0),0));
+  const paidList=[];sortedPaydays().filter(p=>!isRestrictedBuyPayday(p)).forEach(p=>p.expenses.forEach(e=>{if(!e.done)return;const t=e.paidAt||new Date(p.date+"T09:00").getTime();if(t>start&&t<=now)paidList.push({p,e});}));
+  const paid=r2(paidList.reduce((a,x)=>a+effAmt(x.e),0));
+  const outside=r2(s0+income-paid-s1);
+  const low=pts.reduce((a,p)=>p.v<a.v?p:a,pts[0]);
+  const potRows=pots.map(a=>{const b0=balanceAt([a],start),b1=balanceAt([a],now);if(!b1)return "";const c=b0?r2(b1.sum-b0.sum):0;
+    return `<div class="kv"><span>${esc(accName(a))}</span><span class="num">${fmtMoney(b1.sum)}${c?` <small class="${c>0?"pos":"neg"}">${c>0?"+":""}${fmtShort(c)}</small>`:""}</span></div>`;}).join("");
+  const stale=ACCOUNTS.filter(a=>canEdit(a)).filter(a=>{const r=bankRec(a.id);return !r||now-r.at>3*864e5;});
+  const big=[...paidList].sort((a,b)=>effAmt(b.e)-effAmt(a.e)).slice(0,3);
+  const days=Math.max(1,Math.round((now-start)/864e5));
+  return `<div class="panel block"><div class="block-h" style="margin-bottom:6px"><h2 style="font-size:16px">Insights</h2><span class="aside">${start>from?`since ${new Date(start).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}`:`last ${insightDays} days`}</span></div>${chips}
+    <div style="margin-bottom:4px"><div class="num ${chg<0?"neg":"pos"}" style="font-size:28px;font-weight:800;white-space:nowrap">${chg>=0?"+":"−"}${fmtMoney(Math.abs(chg))}</div><div class="faint" style="font-size:13px">Spending money went from ${fmtMoney(s0)} to ${fmtMoney(s1)}</div></div>
+    <svg class="bal-line" style="height:80px" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${d}" fill="none" stroke="var(--gold)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
+    <div class="stats" style="margin:10px 0 6px"><div class="stat"><div class="stat-l">Came in</div><div class="stat-v num pos">${fmtShort(income)}</div></div><div class="stat"><div class="stat-l">Ticked outgoings</div><div class="stat-v num">${fmtShort(paid)}</div></div><div class="stat"><div class="stat-l">Lowest</div><div class="stat-v num ${low.v<0?"neg":""}">${fmtShort(low.v)}</div></div></div>
+    ${!covered?`<p class="note" style="margin:8px 0">Once there's a full ${insightDays===90?"3 months":insightDays+" days"} of balance updates, this will also show anything spent outside the budget.</p>`:`<div class="verdict ${outside>25?"bad":"ok"}" style="margin:8px 0">${outside>25?`About <strong>${fmtMoney(outside)}</strong> left the accounts that isn't a ticked outgoing — roughly ${fmtMoney(r2(outside/days*7))} a week. Was something not ticked, or spent outside the budget?`:outside<-25?`There's <strong>${fmtMoney(-outside)}</strong> more than the budget expects — maybe an outgoing was ticked before it actually went out, or extra money came in.`:`Everything adds up — the accounts moved in line with what came in and the outgoings you ticked.`}<div class="faint" style="font-size:12px;margin-top:4px">An estimate from the balances you've entered, the paydays (not the Best Start Foods card) and what's ticked.</div></div>`}
+    ${big.length?`<div style="margin-top:10px"><div class="faint" style="font-size:13px;margin-bottom:2px">Biggest outgoings paid</div>${big.map(x=>`<div class="kv"><span>${esc(x.e.label)}</span><span class="num">${fmtMoney(effAmt(x.e))}</span></div>`).join("")}</div>`:""}
+    ${potRows?`<div style="margin-top:10px"><div class="faint" style="font-size:13px;margin-bottom:2px">Savings</div>${potRows}</div>`:""}
+    ${stale.length?`<p class="note" style="margin-top:10px">Not updated for 3+ days: ${stale.map(a=>esc(a.savings?accName(a):accName(a))).join(", ")}.</p>`:""}</div>`;
+}
 function renderBank(){
   const el=$("#v-bank");const bt=bankTotal(),fc=forecast();
   const row=a=>{const r=bankRec(a.id),ok=canEdit(a);return `<button class="brow ${ok?"":"locked"}" data-acc="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span class="bmain"><span class="bname">${a.savings?accName(a):a.who}${a.savings?` <span class="faint" style="font-weight:500;font-size:13px">· ${a.bank}</span>`:""}</span><span class="bmeta">${r?`${agoText(r.at)}${r.by?" · "+esc(r.by):""}`:"not set yet"}${(()=>{const pp=potPlanned(a);return pp&&pp.items.length?`<br>+${fmtMoney(pp.sum)} planned · ${esc((()=>{const m=new Map();pp.items.forEach(i=>{const l=i.e.label.replace(/\s*\(.*\)$/,"");const k=l.toLowerCase().replace(/'s\b/g,"");if(!m.has(k))m.set(k,l);});return [...m.values()].slice(0,3).join(", ");})())}`:a.covers?`<br>${a.id==="acc_baby_revolut"?"Umay's birthday, Umay savings…":"Matt's and Sev's birthdays"}`:"";})()}</span></span><span class="bamt num ${r&&r.amount<0?"neg":""}">${r?fmtMoney(r.amount):"—"}</span>${ok?'<svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>':'<svg class="chev" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg>'}</button>`;};
@@ -1284,7 +1330,8 @@ function renderBank(){
     <div class="lead" style="padding-top:2px"><div class="lead-kicker">Spending money across ${bt?bt.count:0} account${bt&&bt.count===1?"":"s"}</div><h1><span class="amt num">${bt?fmtMoney(bt.amount):"—"}</span></h1>
     <p class="lead-sub">Tap an account to update it.${settings.who?"":" Set whose phone this is in More → This phone first."}</p></div>
     ${group("Monzo",ACCOUNTS.filter(a=>a.bank==="Monzo"&&!a.savings))}${group("Starling",ACCOUNTS.filter(a=>a.bank==="Starling"&&!a.savings))}${group("Savings",ACCOUNTS.filter(a=>a.savings))}
-    <p class="note" style="margin-top:8px">Savings accounts aren't counted in the spending money or the outlook. Only Sev can update the Revolut pots; only Matt can update Birthday Savings.</p>${chart}`;
+    <p class="note" style="margin-top:8px">Savings accounts aren't counted in the spending money or the outlook. Only Sev can update the Revolut pots; only Matt can update Birthday Savings.</p>${bankInsights()}${chart}`;
+  el.querySelectorAll("#insChips .chip").forEach(c=>c.onclick=()=>{insightDays=+c.dataset.d;buzz(4);renderBank();});
   $("#bkBack").onclick=()=>go("home");
   el.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id===x.dataset.acc)));
 }
@@ -1560,7 +1607,7 @@ function accountAmount(a){
   const inp=b.querySelector("#acAmt");setTimeout(()=>inp.focus(),280);
   b.querySelector("#acBack").onclick=closeSheet;
   const save=()=>{const v=parseFloat(inp.value);if(isNaN(v)){toast("Type the balance");return;}
-    commit(()=>{state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:r2(v),at:Date.now(),by:settings.who||""});},`${accName(a)}: ${fmtMoney(v)}`,true,`Updated ${accName(a)} to ${fmtMoney(v)}`);
+    commit(()=>{const at=Date.now();state.bank=state.bank.filter(x=>x.id!==a.id);state.bank.push({id:a.id,amount:r2(v),at,by:settings.who||""});state.bankLog.push({id:`bl_${a.id}_${at}`,acc:a.id,amount:r2(v),at,by:settings.who||""});},`${accName(a)}: ${fmtMoney(v)}`,true,`Updated ${accName(a)} to ${fmtMoney(v)}`);
     closeSheet();};
   b.querySelector("#acSave").onclick=save;inp.onkeydown=e=>{if(e.key==="Enter")save();};
 }
@@ -2632,7 +2679,7 @@ async function ghApi(path,opts={}){
 async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);gh.sha=f.sha;const d=JSON.parse(b64ToUtf8(f.content));
   if(!Array.isArray(d.paydays))throw new Error("The shared budget file isn't in the expected format.");return fillState(d);}
 async function writeRemote(data){const who=settings.who||"phone";
-  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits,loans:data.loans},null,2)),sha:gh.sha})});
+  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,bankLog:data.bankLog,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits,loans:data.loans},null,2)),sha:gh.sha})});
   gh.sha=r.content.sha;}
 async function performGithubSync({manual=false}={}){
   if(!gh.token){if(manual)toast("Sign in under More first");return;}
@@ -2645,13 +2692,13 @@ async function performGithubSync({manual=false}={}){
       const lb=state.balance,rb=remote.balance;
       const merged={paydays:merge3(state.paydays,remote.paydays,base.paydays,{expenses:true}),goals:merge3(state.goals,remote.goals,base.goals,null),
         recurring:merge3(state.recurring,remote.recurring,base.recurring,null),shops:merge3(state.shops,remote.shops,base.shops,null),
-        bank:mergeLatest(state.bank,remote.bank),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),
+        bank:mergeLatest(state.bank,remote.bank),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),bankLog:mergeLatest(state.bankLog,remote.bankLog).sort((x,y)=>x.at-y.at).slice(-1500),
         activity:mergeActivity(state.activity,remote.activity,base.activity),
         balance:(lb&&rb)?((rb.updatedAt||0)>(lb.updatedAt||0)?rb:lb):(lb||rb||null)};
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
       {const keep=state;state=merged;normaliseState();applyRecurring();state=keep;}
       const known=new Set(state.activity.map(a=>a.id));const incoming=merged.activity.filter(a=>!known.has(a.id)&&a.who!==settings.who);
-      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,bank:state.bank,bnplLimits:state.bnplLimits,loans:state.loans,activity:state.activity,balance:state.balance});
+      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,bank:state.bank,bnplLimits:state.bnplLimits,loans:state.loans,activity:state.activity,balance:state.balance,bankLog:state.bankLog});
       const remoteChanged=!same(merged,remote);
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));
@@ -2682,6 +2729,7 @@ $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});
    Boot
    ===================================================================== */
 applyTheme();applyTextSize();applyKeepAwake();
+{const n0=state.bankLog.length;try{seedBankLog();}catch(e){}if(state.bankLog.length!==n0)lsSet(STORAGE_KEY,JSON.stringify(state));}
 {const before=JSON.stringify(state.bnplLimits);migrateLimits();if(JSON.stringify(state.bnplLimits)!==before)lsSet(STORAGE_KEY,JSON.stringify(state));}
 if(applyRecurring())lsSet(STORAGE_KEY,JSON.stringify(state));
 if(native("getSavedToken")){try{const t=window.BudgetNative.getSavedToken();if(t)gh.token=t;}catch(e){}}
