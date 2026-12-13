@@ -236,6 +236,10 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .ucard-t{display:block;font-size:15.5px;font-weight:800}.ucard-t small{font-weight:600;color:var(--muted);font-size:13px}
 .ucard-bar{display:flex;gap:3px;margin:6px 0 5px}.ucard-bar i{flex:1;height:6px;border-radius:3px}
 .ucard-s{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mlv{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:12px}
+.mlv-c{display:flex;flex-direction:column;align-items:center;text-align:center;gap:1px;padding:8px 2px;border-radius:14px;background:var(--surface-2);font-size:11px;line-height:1.25;box-shadow:inset 0 3px 0 var(--c)}
+.mlv-c b{font-size:16px;color:var(--c)}.mlv-n{font-weight:700;font-size:11.5px}.mlv-u{color:var(--muted)}.mlv-a{color:var(--faint)}
+.mlv-c.on{background:color-mix(in srgb,var(--c) 22%,var(--surface-2));box-shadow:inset 0 0 0 1.5px var(--c)}
 .ins-acc{display:flex;align-items:center;gap:10px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);background:none;color:inherit}.ins-acc:last-of-type{border-bottom:0}
 .ins-sec{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}.ins-h{font-weight:700;font-size:14px;margin-bottom:4px}.ins-pot{padding:8px 0;border-bottom:1px solid var(--line)}.ins-pot:last-child{border-bottom:0}
 .chip.on{background:var(--gold-soft);color:var(--gold-text);box-shadow:inset 0 0 0 1.5px var(--gold)}
@@ -1506,6 +1510,7 @@ const MISC_LEVELS=[
   {n:4,name:"Approval",color:"#E5484D",up:"£150 unbudgeted",asks:"As level 3, plus the other person has to approve it."},
   {n:5,name:"Accountant review",color:"#B4232A",up:"£500 unbudgeted",asks:"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."}];
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
+const MISC_SHORT=["","Say why","+ receipt","+ statement","+ OK","+ to Liz"];
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
   state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
   return out.sort((a,b)=>a.at-b.at);}
@@ -1736,18 +1741,18 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
 function miscCentre(){
   const sc=miscScore(),L=MISC_LEVELS[sc.level];const me=settings.who||"";
   const ev=[...sc.events].reverse();const revs=pendingReviews();
-  const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Anything called “Misc” from ${fmtDayMonth(MISC_START)} counts, for both of you. The last 30 days of unbudgeted spending sets the level; every full week with no Misc drops it a level.</p>
-    <div class="panel" style="margin-top:12px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name}</span><span class="num faint">${sc.count} in 30 days · ${fmtMoney(sc.sum)}</span></div>${miscMeter(sc)}</div>
-    <div class="ins-sec"><div class="ins-h">${sc.level?"How to get back down":"Stay at level 0"}</div>${(sc.level?[`Go ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc and you both drop to level ${sc.level-1}. Every clean week after that drops another level.`,`Plan it first: add spending as a proper outgoing (food, a treat, petrol…) before you spend — anything planned doesn't count.`,`Unbudgeted money older than 30 days stops counting, so the total falls on its own.`]:[`Keep putting everything in the budget before you spend it.`,`One Misc puts you both on level 1.`]).map(t=>`<p class="note" style="margin:4px 0">• ${esc(t)}</p>`).join("")}</div>
+  const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Misc from ${fmtDayMonth(MISC_START)} counts for both of you. The last 30 days set the level; each week with no Misc drops one.</p>
+    <div class="panel" style="margin-top:10px;padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name}</span><span class="num faint">${sc.count} in 30 days · ${fmtMoney(sc.sum)}</span></div>${miscMeter(sc)}</div>
+    <p class="note" style="margin:10px 2px 0">${sc.level?`<strong>To get back down:</strong> ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc drops you to level ${sc.level-1}. Plan spending as a proper outgoing first — and Misc older than 30 days stops counting.`:`<strong>Stay at 0:</strong> put everything in the budget before you spend it. One Misc puts you both on level 1.`}</p>
     ${revs.length?`<div class="verdict bad" style="margin-top:12px">📤 Review pack for ${LIZ} waiting to be sent.${me==="Matt"?`<br><button class="btn gold sm" id="mcSend" style="margin-top:8px">Download and send on Messenger</button>`:"<br>Matt sends it from his phone."}</div>`:""}
-    <div class="ins-sec"><div class="ins-h">The levels</div>${MISC_LEVELS.slice(1).map(x=>`<div class="kv" style="align-items:flex-start;${x.n===sc.level?"font-weight:700":""}"><span style="flex:0 0 auto"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${x.color};margin-right:8px"></i>${x.n}. ${x.name}<br><small class="faint" style="font-weight:400;margin-left:17px">from ${esc(x.up)}</small></span><span class="faint" style="font-size:12.5px;text-align:right;max-width:58%">${esc(x.asks)}</span></div>`).join("")}</div>
+    <div class="mlv">${MISC_LEVELS.slice(1).map(x=>`<div class="mlv-c ${x.n===sc.level?"on":""}" style="--c:${x.color}"><b>${x.n}</b><span class="mlv-n">${esc(x.name.replace("Accountant review","Accountant"))}</span><span class="mlv-u">${esc(x.up.replace(" unbudgeted",""))}</span><span class="mlv-a">${MISC_SHORT[x.n]}</span></div>`).join("")}</div>
     <div class="ins-sec"><div class="ins-h">Since ${fmtDayMonth(MISC_START)}</div>${ev.length?ev.map(x=>{const m=x.e.misc||{};const need=m.needsOk&&!m.okBy;
       return `<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span><strong>${esc(m.reason||"No reason given")}</strong><br><small class="faint">${new Date(x.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}${m.by?" · "+esc(m.by):""}${m.level?" · level "+m.level:""}</small></span><span class="num neg">−${fmtMoney(effAmt(x.e))}</span></div>
         ${m.why?`<div class="faint" style="font-size:12.5px">Why: ${esc(m.why)}</div>`:""}${m.noReceipt?`<div class="faint" style="font-size:12.5px">No receipt: ${esc(m.noReceipt)}</div>`:""}
         ${m.statements?`<div class="faint" style="font-size:12.5px">${m.statements.map(s=>`${esc(accName(ACCOUNTS.find(a=>a.id===s.acc)||{title:s.acc}))}: ${s.count} checked, ${s.missing} missing`).join(" · ")}</div>`:""}
         ${m.review?`<div class="faint" style="font-size:12.5px">${m.review.status==="sent"?`Sent to Liz ${new Date(m.review.sentAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}`:"Waiting for Matt to send to Liz"}</div>`:""}
         <div style="display:flex;gap:8px;margin-top:6px">${m.receipt?`<button class="btn sm" data-rc="${esc(m.receipt)}">View receipt</button>`:""}${need?(me&&me!==m.by?`<button class="btn sm gold" data-ok="${x.e.id}">Approve</button>`:`<span class="tag" style="background:var(--bad-soft)">Waiting for ${m.by==="Matt"?"Sev":"Matt"} to approve</span>`):m.okBy?`<span class="tag">Approved by ${esc(m.okBy)}</span>`:""}</div></div>`;}).join(""):`<p class="note">Nothing yet. 🎉</p>`}</div>
-    <div class="sheet-foot"><button class="btn ghost" id="mcClose">Close</button><button class="btn" id="mcSt">Check a statement</button></div>`,{tall:true});
+    <div class="sheet-foot"><button class="btn ghost" id="mcClose">Close</button><button class="btn" id="mcSt">Check statement</button></div>`,{tall:true});
   b.querySelector("#mcClose").onclick=closeSheet;const ms=b.querySelector("#mcSend");if(ms)ms.onclick=sendReviewPack;
   b.querySelectorAll("[data-rc]").forEach(x=>x.onclick=()=>viewReceipt(x.dataset.rc));
   b.querySelectorAll("[data-ok]").forEach(x=>x.onclick=()=>{commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===x.dataset.ok&&e.misc){e.misc.okBy=me;e.misc.okAt=Date.now();}}));},"Approved",true,`${me} approved an unbudgeted spend`);miscCentre();});
