@@ -2794,7 +2794,7 @@ async function performGithubSync({manual=false}={}){
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       break;
     }
-  }catch(e){gh.error=e.message;if(e.status===401){gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();}if(manual)toast(e.message);}
+  }catch(e){gh.error=e.message;if(e.status===401){gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();setTimeout(signPrompt,400);}if(manual)toast(e.message);}
   finally{gh.busy=false;updateSyncDot();if(currentView==="more")renderMore();if(gh.pending){gh.pending=false;scheduleAutoSync(1500);}}
 }
 function scheduleAutoSync(ms=3500){if(!gh.token||!settings.autoSync)return;clearTimeout(gh.timer);gh.timer=setTimeout(()=>performGithubSync(),ms);}
@@ -2802,10 +2802,38 @@ function beginGithubDeviceFlow(){
   if(!native("startGithubSignIn")){toast("Open the Android app to sign in");return;}
   gh.signing=true;gh.error=null;renderMore();window.BudgetNative.startGithubSignIn();
 }
-window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;copyText(code);if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
-window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;if(native("saveToken"))window.BudgetNative.saveToken(token);updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
-window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;updateSyncDot();renderMore();toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){setTimeout(dueCpCheck,900);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+/* ---------- sign-in popup: shown on opening whenever this phone isn't signed in ---------- */
+let signPromptOpen=false;
+function signPromptBody(){
+  const err=gh.signError;
+  return `<div style="font-size:40px;line-height:1">🔑</div><h3 style="margin-top:8px">Sign in to keep the budget in sync</h3>
+    <p class="sub">This phone isn't signed in to GitHub, so changes won't reach ${settings.who==="Sev"?"Matt":settings.who==="Matt"?"Sev":"the other phone"}. It takes a minute.</p>
+    ${gh.code?`<div class="panel" style="margin-top:14px;text-align:center;padding:16px"><div class="faint" style="font-size:13px">Your code (already copied)</div><div class="code num" style="font-size:30px;font-weight:800;letter-spacing:.12em;margin:6px 0">${esc(gh.code)}</div>
+      <div class="faint" style="font-size:12.5px">Paste it on GitHub, press Continue, then Authorize. Come back here after — it finishes by itself.</div>
+      <div class="two" style="margin-top:12px"><button class="btn" id="spCopy">Copy code</button><button class="btn gold" id="spOpen">Open GitHub</button></div>
+      <p class="note" style="margin:10px 0 0" id="spWait">${gh.waitNote||"Waiting for GitHub…"}</p></div>`
+    :`${err?`<p class="note" style="color:var(--bad);font-weight:600">${esc(err)} — try again.</p>`:""}<div class="sheet-foot"><button class="btn gold wide" id="spGo" ${gh.signing?"disabled":""}>${gh.signing?"Getting a code…":"Sign in with GitHub"}</button></div>`}
+    <p style="text-align:center;margin:10px 0 0"><button class="link" id="spLater">Not now</button></p>`;
+}
+function signPrompt(){
+  if(gh.token||!native("startGithubSignIn"))return;
+  if(signPromptOpen&&!($("#sheet").classList.contains("on")&&$("#sheetBody #spLater")))signPromptOpen=false;
+  if(signPromptOpen){const sb=$("#sheetBody");if(sb){sb.innerHTML=signPromptBody();wireSignPrompt(sb);}return;}
+  if($("#sheet").classList.contains("on")&&!signPromptOpen)return;
+  signPromptOpen=true;const b=openSheet(signPromptBody(),{locked:true});wireSignPrompt(b);
+}
+function wireSignPrompt(b){
+  const on=(id,fn)=>{const x=b.querySelector(id);if(x)x.onclick=fn;};
+  on("#spGo",()=>{buzz(10);gh.signError=null;beginGithubDeviceFlow();signPrompt();});
+  on("#spCopy",()=>{copyText(gh.code||"");toast("Code copied");});
+  on("#spOpen",()=>{const u=gh.verify||"https://github.com/login/device";if(native("openExternal"))window.BudgetNative.openExternal(u);else window.open(u,"_blank","noopener");});
+  on("#spLater",()=>{signPromptOpen=false;closeSheet(true);toast("You'll be asked again next time you open the app");});
+}
+window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've already approved it, it'll finish when the connection's back.";const w=$("#spWait");if(w)w.textContent=gh.waitNote;};
+window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
+window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
+window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
+window.onAppResume=function(){setTimeout(dueCpCheck,900);if(!gh.token&&!gh.signing)setTimeout(()=>{if(!$("#sheet").classList.contains("on"))signPrompt();},1200);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -2827,7 +2855,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(maybePromptUpdate,1800));setTimeout(dueCpCheck,2600);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(!gh.token&&!$("#sheet").classList.contains("on"))signPrompt();},400);},1800));setTimeout(dueCpCheck,2600);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing

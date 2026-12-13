@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean signingIn = false;
+    private volatile boolean pollNow = false;
     private static final String APP_URL = "https://matty77o.github.io/BudgetApp/";
     private static final String CLIENT_ID = "Ov23liWdci54bPsm7FjG";
     private static final String PREFS = "budget_secure";
@@ -194,6 +195,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         expectReturn = false;
+        if (signingIn) pollNow = true;   // check GitHub straight away when coming back from the browser
         if (pendingInstall != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
             java.io.File f = pendingInstall; pendingInstall = null; installUpdate(f);
         }
@@ -765,12 +767,26 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(verifyUri))); } catch (Exception ignored) {}
             });
             long deadline = System.currentTimeMillis() + expires * 1000L;
+            int failures = 0;
             while (System.currentTimeMillis() < deadline) {
-                Thread.sleep(interval * 1000L);
-                JSONObject result = postForm("https://github.com/login/oauth/access_token",
-                    "client_id=" + enc(CLIENT_ID) +
-                    "&device_code=" + enc(deviceCode) +
-                    "&grant_type=" + enc("urn:ietf:params:oauth:grant-type:device_code"));
+                // wait for the poll interval, but wake early when the app comes back to the front
+                long until = System.currentTimeMillis() + interval * 1000L;
+                while (System.currentTimeMillis() < until && !pollNow) Thread.sleep(250);
+                pollNow = false;
+                JSONObject result;
+                try {
+                    result = postForm("https://github.com/login/oauth/access_token",
+                        "client_id=" + enc(CLIENT_ID) +
+                        "&device_code=" + enc(deviceCode) +
+                        "&grant_type=" + enc("urn:ietf:params:oauth:grant-type:device_code"));
+                    failures = 0;
+                } catch (java.io.IOException netErr) {
+                    // the phone often blocks network for apps in the background while you're in the browser —
+                    // just try again instead of giving up
+                    failures++;
+                    if (failures % 6 == 0) main.post(() -> webView.evaluateJavascript("window.onGithubWaiting && window.onGithubWaiting()", null));
+                    continue;
+                }
                 String token = result.optString("access_token", "");
                 if (!token.isEmpty()) {
                     prefs().edit().putString(TOKEN_KEY, token).apply();
