@@ -230,6 +230,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .switch.on .sw{background:var(--gold)} .switch.on .sw::after{transform:translateX(18px);background:var(--gold-ink)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:7px 12px;border-radius:999px;background:var(--surface-2);font-size:13.5px;font-weight:600;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.ins-sec{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}.ins-h{font-weight:700;font-size:14px;margin-bottom:4px}.ins-pot{padding:8px 0;border-bottom:1px solid var(--line)}.ins-pot:last-child{border-bottom:0}
 .chip.on{background:var(--gold-soft);color:var(--gold-text);box-shadow:inset 0 0 0 1.5px var(--gold)}
 .chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
 
@@ -1301,6 +1302,39 @@ function bankInsights(){
   const paid=r2(paidList.reduce((a,x)=>a+effAmt(x.e),0));
   const outside=r2(s0+income-paid-s1);
   const low=pts.reduce((a,p)=>p.v<a.v?p:a,pts[0]);
+  /* where it went: ticked outgoings by category */
+  const byCat=new Map();paidList.forEach(x=>{const c=catOf(x.e);byCat.set(c,r2((byCat.get(c)||0)+effAmt(x.e)));});
+  const cats=[...byCat.entries()].sort((a,b)=>b[1]-a[1]);
+  const whereHTML=cats.length&&paid>0?`<div class="ins-sec"><div class="ins-h">Where it went</div>
+    <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;margin:6px 0 8px">${cats.map(([c,v])=>`<i style="flex:${v};background:${CAT_BY_ID[c].color}"></i>`).join("")}</div>
+    ${cats.slice(0,5).map(([c,v])=>`<div class="kv"><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${CAT_BY_ID[c].color};margin-right:8px"></i>${esc(CAT_BY_ID[c].label)}</span><span class="num">${fmtMoney(v)} <small class="faint">${Math.round(v/paid*100)}%</small></span></div>`).join("")}</div>`:"";
+  /* biggest spending days: money that left on each day, from the balances */
+  const dayKey=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+  const dayOut=[];{const seen=new Set();log.filter(x=>x.at>start).forEach(x=>seen.add(dayKey(x.at)));
+    [...seen].sort().forEach(k=>{const d0=new Date(k+"T00:00").getTime(),d1=d0+864e5;const b0=balanceAt(spend,d0),b1=balanceAt(spend,Math.min(d1,now));if(!b0||!b1)return;
+      const inc=sortedPaydays().filter(p=>p.date===k&&!isRestrictedBuyPayday(p)).reduce((a,p)=>a+(Number(p.income)||0),0);
+      const out=r2(b0.sum+inc-b1.sum);if(out>0.5)dayOut.push({k,out,t:d0});});}
+  const topDays=[...dayOut].sort((a,b)=>b.out-a.out).slice(0,3);
+  const wd=[0,0,0,0,0,0,0],wn=[0,0,0,0,0,0,0];dayOut.forEach(d=>{const w=new Date(d.t).getDay();wd[w]+=d.out;wn[w]++;});
+  const WD=["Sundays","Mondays","Tuesdays","Wednesdays","Thursdays","Fridays","Saturdays"];const busiest=wd.indexOf(Math.max(...wd));
+  const wmax=Math.max(1,...wd);const wdOrder=[1,2,3,4,5,6,0];
+  const daysHTML=topDays.length?`<div class="ins-sec"><div class="ins-h">Biggest spending days</div>
+    ${topDays.map(d=>{const tick=paidList.filter(x=>dayKey(x.e.paidAt||new Date(x.p.date+"T09:00").getTime())===d.k).map(x=>x.e.label);
+      return `<div class="kv"><span>${new Date(d.t).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}${tick.length?`<br><small class="faint">${esc(tick.slice(0,2).join(", "))}${tick.length>2?"…":""}</small>`:""}</span><span class="num neg">−${fmtMoney(d.out)}</span></div>`;}).join("")}
+    ${dayOut.length>=5?`<div style="display:flex;gap:6px;align-items:flex-end;height:54px;margin:12px 0 4px">${wdOrder.map(w=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px"><i style="width:100%;border-radius:4px 4px 2px 2px;height:${Math.max(3,wd[w]/wmax*40)}px;background:${w===busiest?"var(--gold)":"var(--surface-2)"}"></i><small class="faint" style="font-size:11px">${WD[w][0]}</small></div>`).join("")}</div>
+      <p class="note" style="margin:2px 0 0">Most money leaves on <strong>${WD[busiest]}</strong>.</p>`:""}</div>`:"";
+  /* savings */
+  const potInfo=pots.map(a=>{const b1=balanceAt([a],now);if(!b1)return null;const b0=balanceAt([a],start);
+    const hist=state.bankLog.filter(x=>x.acc===a.id&&x.at>start);let prev=b0?b0.sum:null,outs=[];hist.forEach(x=>{if(prev!==null&&x.amount<prev-0.5)outs.push({at:x.at,amt:r2(prev-x.amount)});prev=x.amount;});
+    const first=state.bankLog.find(x=>x.acc===a.id);const span=Math.max(1,(now-Math.max(start,first.at))/864e5);
+    const chg=r2(b1.sum-(b0?b0.sum:first.amount));
+    let next=null;if(a.covers){const pp=potPlanned(a);const nx=pp&&pp.items.filter(i=>i.p.date>=getTodayISO()).sort((x,y)=>x.p.date.localeCompare(y.p.date))[0];if(nx)next=nx;}
+    else if(a.id==="acc_umay_revolut"){const nx=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!e.done&&isFundBill(e)&&p.date>=getTodayISO())nx.push({p,e});}));next=nx[0]||null;}
+    return {a,bal:b1.sum,chg,week:r2(chg/span*7),outs,next};}).filter(Boolean);
+  const savTot=r2(potInfo.reduce((x,i)=>x+i.bal,0)),savChg=r2(potInfo.reduce((x,i)=>x+i.chg,0));
+  const savHTML=potInfo.length?`<div class="ins-sec"><div class="ins-h" style="display:flex;justify-content:space-between"><span>Savings</span><span class="num">${fmtMoney(savTot)}${savChg?` <small class="${savChg>0?"pos":"neg"}">${savChg>0?"+":"−"}${fmtShort(Math.abs(savChg))}</small>`:""}</span></div>
+    ${potInfo.map(i=>`<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span><strong>${esc(accName(i.a))}</strong></span><span class="num">${fmtMoney(i.bal)}</span></div>
+      <div class="faint" style="font-size:12.5px;line-height:1.5">${i.chg?`${i.chg>0?"Up":"Down"} ${fmtMoney(Math.abs(i.chg))} · about ${i.week>0?"+":"−"}${fmtMoney(Math.abs(i.week))} a week`:"No change"}${i.next?`<br>Next in: ${fmtMoney(effAmt(i.next.e))} on ${fmtDayMonth(i.next.p.date)} (${esc(i.next.e.label)})`:""}${i.outs.length?`<br><span style="color:var(--bad)">Taken out: ${i.outs.map(o=>`${fmtMoney(o.amt)} on ${new Date(o.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}`).join(", ")}</span>`:""}</div></div>`).join("")}</div>`:"";
   const potRows=pots.map(a=>{const b0=balanceAt([a],start),b1=balanceAt([a],now);if(!b1)return "";const c=b0?r2(b1.sum-b0.sum):0;
     return `<div class="kv"><span>${esc(accName(a))}</span><span class="num">${fmtMoney(b1.sum)}${c?` <small class="${c>0?"pos":"neg"}">${c>0?"+":""}${fmtShort(c)}</small>`:""}</span></div>`;}).join("");
   const stale=ACCOUNTS.filter(a=>canEdit(a)).filter(a=>{const r=bankRec(a.id);return !r||now-r.at>3*864e5;});
@@ -1311,8 +1345,9 @@ function bankInsights(){
     <svg class="bal-line" style="height:80px" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${d}" fill="none" stroke="var(--gold)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
     <div class="stats" style="margin:10px 0 6px"><div class="stat"><div class="stat-l">Came in</div><div class="stat-v num pos">${fmtShort(income)}</div></div><div class="stat"><div class="stat-l">Ticked outgoings</div><div class="stat-v num">${fmtShort(paid)}</div></div><div class="stat"><div class="stat-l">Lowest</div><div class="stat-v num ${low.v<0?"neg":""}">${fmtShort(low.v)}</div></div></div>
     ${!covered?`<p class="note" style="margin:8px 0">Once there's a full ${insightDays===90?"3 months":insightDays+" days"} of balance updates, this will also show anything spent outside the budget.</p>`:`<div class="verdict ${outside>25?"bad":"ok"}" style="margin:8px 0">${outside>25?`About <strong>${fmtMoney(outside)}</strong> left the accounts that isn't a ticked outgoing — roughly ${fmtMoney(r2(outside/days*7))} a week. Was something not ticked, or spent outside the budget?`:outside<-25?`There's <strong>${fmtMoney(-outside)}</strong> more than the budget expects — maybe an outgoing was ticked before it actually went out, or extra money came in.`:`Everything adds up — the accounts moved in line with what came in and the outgoings you ticked.`}<div class="faint" style="font-size:12px;margin-top:4px">An estimate from the balances you've entered, the paydays (not the Best Start Foods card) and what's ticked.</div></div>`}
-    ${big.length?`<div style="margin-top:10px"><div class="faint" style="font-size:13px;margin-bottom:2px">Biggest outgoings paid</div>${big.map(x=>`<div class="kv"><span>${esc(x.e.label)}</span><span class="num">${fmtMoney(effAmt(x.e))}</span></div>`).join("")}</div>`:""}
-    ${potRows?`<div style="margin-top:10px"><div class="faint" style="font-size:13px;margin-bottom:2px">Savings</div>${potRows}</div>`:""}
+    ${whereHTML}${daysHTML}
+    ${big.length?`<div class="ins-sec"><div class="ins-h">Biggest outgoings paid</div>${big.map(x=>`<div class="kv"><span>${esc(x.e.label)}</span><span class="num">${fmtMoney(effAmt(x.e))}</span></div>`).join("")}</div>`:""}
+    ${savHTML}
     ${stale.length?`<p class="note" style="margin-top:10px">Not updated for 3+ days: ${stale.map(a=>esc(a.savings?accName(a):accName(a))).join(", ")}.</p>`:""}</div>`;
 }
 function renderBank(){
