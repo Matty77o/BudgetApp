@@ -231,12 +231,11 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:7px 12px;border-radius:999px;background:var(--surface-2);font-size:13.5px;font-weight:600;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
 .sub+.mmeter{margin-top:14px}
-.mcard{display:block;width:100%;text-align:left;margin:0 0 14px;padding:16px;border-radius:24px;background:linear-gradient(160deg,color-mix(in srgb,var(--mc) 16%,var(--surface)) 0%,var(--surface) 60%);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--mc) 55%,transparent);color:inherit}
-.mcard-top{display:flex;align-items:center;gap:12px;margin-bottom:12px}.mcard-ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:24px;background:color-mix(in srgb,var(--mc) 22%,transparent)}
-.mcard-k{display:block;font-size:12.5px;color:var(--muted);font-weight:600}.mcard-t{display:block;font-size:18px;font-weight:800;font-family:var(--display,inherit)}
-.mcard-amt{font-size:20px;font-weight:800;text-align:right;line-height:1.1}.mcard-amt small{display:block;font-size:11px;font-weight:600;color:var(--faint)}
-.mcard-alert{margin-top:10px;padding:8px 12px;border-radius:12px;background:var(--bad-soft);font-size:13px;font-weight:600}
-.mcard-tips{display:flex;flex-direction:column;gap:4px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);line-height:1.45}.mcard-tips strong{color:var(--text)}.mcard-h{font-weight:700;color:var(--text);font-size:13.5px;margin-bottom:2px}
+.ucard{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:8px 0 14px;padding:12px 14px;border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--mc) 14%,var(--surface)) 0%,var(--surface) 70%);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--mc) 50%,transparent);color:inherit}
+.ucard-ic{flex:0 0 40px;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:21px;background:color-mix(in srgb,var(--mc) 22%,transparent)}
+.ucard-t{display:block;font-size:15.5px;font-weight:800}.ucard-t small{font-weight:600;color:var(--muted);font-size:13px}
+.ucard-bar{display:flex;gap:3px;margin:6px 0 5px}.ucard-bar i{flex:1;height:6px;border-radius:3px}
+.ucard-s{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ins-acc{display:flex;align-items:center;gap:10px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);background:none;color:inherit}.ins-acc:last-of-type{border-bottom:0}
 .ins-sec{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}.ins-h{font-weight:700;font-size:14px;margin-bottom:4px}.ins-pot{padding:8px 0;border-bottom:1px solid var(--line)}.ins-pot:last-child{border-bottom:0}
 .chip.on{background:var(--gold-soft);color:var(--gold-text);box-shadow:inset 0 0 0 1.5px var(--gold)}
@@ -1739,6 +1738,7 @@ function miscCentre(){
   const ev=[...sc.events].reverse();const revs=pendingReviews();
   const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Anything called “Misc” from ${fmtDayMonth(MISC_START)} counts, for both of you. The last 30 days of unbudgeted spending sets the level; every full week with no Misc drops it a level.</p>
     <div class="panel" style="margin-top:12px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name}</span><span class="num faint">${sc.count} in 30 days · ${fmtMoney(sc.sum)}</span></div>${miscMeter(sc)}</div>
+    <div class="ins-sec"><div class="ins-h">${sc.level?"How to get back down":"Stay at level 0"}</div>${(sc.level?[`Go ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc and you both drop to level ${sc.level-1}. Every clean week after that drops another level.`,`Plan it first: add spending as a proper outgoing (food, a treat, petrol…) before you spend — anything planned doesn't count.`,`Unbudgeted money older than 30 days stops counting, so the total falls on its own.`]:[`Keep putting everything in the budget before you spend it.`,`One Misc puts you both on level 1.`]).map(t=>`<p class="note" style="margin:4px 0">• ${esc(t)}</p>`).join("")}</div>
     ${revs.length?`<div class="verdict bad" style="margin-top:12px">📤 Review pack for ${LIZ} waiting to be sent.${me==="Matt"?`<br><button class="btn gold sm" id="mcSend" style="margin-top:8px">Download and send on Messenger</button>`:"<br>Matt sends it from his phone."}</div>`:""}
     <div class="ins-sec"><div class="ins-h">The levels</div>${MISC_LEVELS.slice(1).map(x=>`<div class="kv" style="align-items:flex-start;${x.n===sc.level?"font-weight:700":""}"><span style="flex:0 0 auto"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${x.color};margin-right:8px"></i>${x.n}. ${x.name}<br><small class="faint" style="font-weight:400;margin-left:17px">from ${esc(x.up)}</small></span><span class="faint" style="font-size:12.5px;text-align:right;max-width:58%">${esc(x.asks)}</span></div>`).join("")}</div>
     <div class="ins-sec"><div class="ins-h">Since ${fmtDayMonth(MISC_START)}</div>${ev.length?ev.map(x=>{const m=x.e.misc||{};const need=m.needsOk&&!m.okBy;
@@ -1778,21 +1778,17 @@ function miscOpenPopup(force){
   b.querySelector("#moOk").onclick=closeSheet;const ss=b.querySelector("#moSee");if(ss)ss.onclick=()=>miscCentre();const sd=b.querySelector("#moSend");if(sd)sd.onclick=sendReviewPack;
 }
 
-/* home card: where you are, and how to get back down */
+/* home card: compact — level, a thin meter and one line on how to get back down; tap for the full page */
 function miscHomeCard(){
   const sc=miscScore();const L=MISC_LEVELS[sc.level];const me=settings.who||"";
   const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me).length;const revs=me==="Matt"?pendingReviews().length:0;
   const startDays=Math.ceil((new Date(MISC_START+"T00:00").getTime()-Date.now())/864e5);
-  const tips=sc.level?[
-    `Go <strong>${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"}</strong> with no Misc and you both drop to level ${sc.level-1}.`,
-    `Plan it first: add spending as a proper outgoing (food, petrol, a treat…) before you spend — anything planned doesn't count.`,
-    sc.level>=3?`Unbudgeted money older than 30 days stops counting, so the total falls on its own.`:`Every clean week after that drops another level.`]
-    :[`Keep putting everything in the budget before you spend it.`,`One Misc puts you both on level 1.`];
-  return `<button class="mcard" id="cMisc" style="--mc:${L.color}">
-    <div class="mcard-top"><span class="mcard-ic">${MISC_ICONS[sc.level]}</span><span style="flex:1;min-width:0"><span class="mcard-k">Unbudgeted spending</span><span class="mcard-t">${sc.started?`Level ${sc.level} · ${L.name}`:`Starts ${fmtDayMonth(MISC_START)}`}</span></span><span class="num mcard-amt">${sc.started?fmtShort(sc.sum):`${startDays} day${startDays===1?"":"s"}`}<small>${sc.started?"30 days":"to go"}</small></span></div>
-    ${miscMeter(sc)}
-    ${toApprove?`<div class="mcard-alert">${toApprove} waiting for your approval</div>`:""}${revs?`<div class="mcard-alert">📤 Review pack ready to send to Liz</div>`:""}
-    <div class="mcard-tips"><span class="mcard-h">${sc.level?"How to get back down":"Stay at level 0"}</span>${tips.map(t=>`<span>• ${t}</span>`).join("")}</div></button>`;}
+  const line=toApprove?`<span style="color:var(--bad)">${toApprove} waiting for your approval</span>`:revs?`<span style="color:var(--bad)">📤 Review pack ready for Liz</span>`
+    :!sc.started?`Starts in ${startDays} day${startDays===1?"":"s"} — budget everything first`:sc.level?`${sc.daysToDrop} clean day${sc.daysToDrop===1?"":"s"} → level ${sc.level-1} · ${fmtShort(sc.sum)} in 30 days`:`No Misc — keep budgeting everything`;
+  return `<button class="ucard" id="cMisc" style="--mc:${L.color}"><span class="ucard-ic">${MISC_ICONS[sc.level]}</span>
+    <span style="flex:1;min-width:0"><span class="ucard-t">Unbudgeted · ${sc.started?`level ${sc.level}`:"from 15 Dec"}<small> ${sc.started?esc(L.name):""}</small></span>
+      <span class="ucard-bar">${MISC_LEVELS.slice(1).map(x=>`<i style="background:${x.n<=sc.level?x.color:"var(--surface-2)"}"></i>`).join("")}</span>
+      <span class="ucard-s">${line}</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
 
 /* ---------- per-account insights ---------- */
 let accDays=30;
