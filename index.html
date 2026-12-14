@@ -1896,7 +1896,11 @@ function payIntoName(n){return PAY_INTO[(n||"").trim().toLowerCase().replace(/[�
 function payInto(p){if(p.acc!==undefined)return p.acc||null;return payIntoName(p.name);}
 const PAYER_HINT=[[/\bdwp\b|universal credit|\buc\b/i,/universal credit|\buc\b/i],[/\bdwp\b|carer/i,/carer/i],[/social security scotland|\bsss\b|\bssscot/i,/adp|child payment/i],[/hmrc|\bchb\b|child benefit/i,/child benefit/i]];
 function partyWho(s){s=(s||"").replace(/\([^)]*\)/g," ");const m=/matthew\s+wood|\bmatt\s+wood/i.test(s),v=/sevgi|hudaverdi/i.test(s);return m&&v?"Joint":m?"Matt":v?"Sev":null;}
-function ownAccFor(who,bank,not){const c=ACCOUNTS.filter(a=>!a.savings&&a.who===who&&(!not||a.id!==not.id));return c.find(a=>a.bank===bank)||(c.length===1?c[0]:null);}
+const MAIN_ACC={Matt:"acc_matt_starling",Sev:"acc_sev_monzo",Joint:"acc_joint_starling"};   // where each of you mostly keeps money
+function ownAccFor(who,bank,not){const c=ACCOUNTS.filter(a=>!a.savings&&a.who===who&&(!not||a.id!==not.id));
+  const same=c.find(a=>a.bank===bank);const r=same&&bankRec(same.id);
+  if(same&&(same.id===MAIN_ACC[who]||(r&&Math.abs(r.amount)>=0.005)))return same;   // same bank, and that account's actually in use
+  return c.find(a=>a.id===MAIN_ACC[who])||same||(c.length===1?c[0]:null);}
 function partyAcc(sp,not){const t=(sp.merchant||"").toLowerCase();if(!t)return null;
   const pot=ACCOUNTS.find(a=>a.title&&a.id!==(not&&not.id)&&a.bank===sp.bank&&t.includes(a.title.toLowerCase().split(" ")[0]));if(pot)return pot;
   const who=partyWho(sp.merchant);return who?ownAccFor(who,sp.bank,not):null;}
@@ -1908,9 +1912,10 @@ function incomeFor(acc,sp){const d=new Date(sp.at).toISOString().slice(0,10);
   const score=p=>{let x=Math.abs((Number(p.income)||0)-sp.amount)/Math.max(1,sp.amount);PAYER_HINT.forEach(([who,name])=>{if(who.test(sp.merchant||"")&&name.test(p.name))x-=1;});return x;};
   const best=c.sort((a,b)=>score(a)-score(b))[0];return best&&score(best)<=0.35?best:null;}
 /* money in, or a move between your own accounts: returns a line for the activity log ("" if already counted) */
-function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${sp.bank} notification)`;
+function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${sp.bank} notification)`;const own=partyWho(sp.merchant);
   if(sp.kind==="in"){const from=partyAcc(sp,acc);
     if(from)return moveBetween(from,acc,sp.amount,sp.at,how)?`${fmtMoney(sp.amount)} moved from ${accName(from)} to ${accName(acc)}`:"";
+    if(own){adjustBank(acc.id,sp.amount,`Moved in from ${own==="Joint"?"a joint account":own+"'s account"}${how}`);return `${fmtMoney(sp.amount)} moved into ${accName(acc)} from ${own==="Joint"?"a joint account":own+"'s account"}`;}
     const p=incomeFor(acc,sp);
     if(p){const x=state.paydays.find(q=>q.id===p.id);const before=x.credited;
       if(before!==undefined){const diff=r2(sp.amount-before);if(Math.abs(diff)>=0.01)adjustBank(acc.id,diff,`${x.name} came in at ${fmtMoney(sp.amount)}, not ${fmtMoney(before)}`);}
@@ -1920,7 +1925,17 @@ function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${s
     adjustBank(acc.id,sp.amount,`Money in${sp.merchant?" from "+sp.merchant:""}${how}`);
     return `${fmtMoney(sp.amount)} came into ${accName(acc)}${sp.merchant?" from "+sp.merchant:""}`;}
   const to=partyAcc(sp,acc);
-  return to&&moveBetween(acc,to,sp.amount,sp.at,how)?`${fmtMoney(sp.amount)} moved from ${accName(acc)} to ${accName(to)}`:"";}
+  if(to){const moved=moveBetween(acc,to,sp.amount,sp.at,how);if(moved)tickSavingsFor(to,acc,sp);return moved?`${fmtMoney(sp.amount)} moved from ${accName(acc)} to ${accName(to)}`:"";}
+  if(own){adjustBank(acc.id,-sp.amount,`Moved out to ${own==="Joint"?"a joint account":own+"'s account"}${how}`);return `${fmtMoney(sp.amount)} moved from ${accName(acc)} to ${own==="Joint"?"a joint account":own+"'s account"}`;}
+  return "";}
+/* a move into a savings pot ticks the matching savings outgoing (e.g. Umay Birthday → Baby Savings) — the money's already been moved */
+function tickSavingsFor(pot,from,sp){let hit=null;
+  if(pot.covers){const pl=potPlanned(pot);hit=pl&&pl.items.find(i=>Math.abs(effAmt(i.e)-sp.amount)<0.01);}
+  // or a budgeted payment to that person, e.g. "Sev food money" when the move lands in Sev's account
+  if(!hit){const name=(pot.who||"").toLowerCase();if(!["matt","sev","joint"].includes(name))return;
+    hit=spendCands(sp).filter(c=>c.diff<0.01&&!c.e.done&&!c.e.spend&&wordsOf(c.e.label).includes(name)).sort((x,y)=>x.near-y.near)[0];
+    if(hit)hit={p:hit.p,e:hit.e};}
+  if(!hit)return;bankSyncSkip.add(hit.e.id);linkSpend(sp,hit.p,hit.e,from);}
 /* on payday the budgeted amount goes into its account; the bank's notification corrects it if it's different */
 function creditPaydays(){const t=getTodayISO();
   const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&p.date<=t&&p.credited===undefined&&payInto(p)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
@@ -1932,7 +1947,8 @@ function processSpends(){
   if(!spendOn()||!native("takeBankSpends"))return;
   let got=[];try{got=JSON.parse(window.BudgetNative.takeBankSpends()||"[]");}catch(e){}
   if(!got.length)return;
-  const moves=got.filter(sp=>sp.kind==="in"||partyAcc(sp,notifAcc(sp)));
+  // money in, and moves between your own accounts, only change the Bank page — they're never asked about
+  const moves=got.filter(sp=>sp.kind==="in"||partyWho(sp.merchant)||partyAcc(sp,notifAcc(sp)));
   if(moves.length){const lines=[];
     commit(()=>moves.forEach(sp=>{const l=moneyMove(sp);if(l)lines.push(l);}),null,false,"");
     if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}}
