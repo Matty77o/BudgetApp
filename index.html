@@ -2005,9 +2005,32 @@ function creditPaydays(){const t=getTodayISO();
   commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;adjustBank(payInto(x),Number(x.income)||0,`${x.name} — payday`);x.credited=r2(Number(x.income)||0);}),
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
     due.map(p=>`${p.name} ${fmtMoney(p.income)} added to ${an(p)}`).join("; "));}
+/* ---------- reversals, refunds and declined payments: never asked about ---------- */
+const REV_RE=/\b(?:was |been |has been )?(reversed|refunded|refund|cancell?ed|declined|voided|returned)\b(?: by the merchant)?/i;
+function revKind(sp){if(sp.kind==="declined")return "declined";if(sp.kind==="rev")return "reversed";const m=REV_RE.exec(sp.merchant||"");return m?(/declin/i.test(m[1])?"declined":"reversed"):null;}
+function cleanMerchant(m){return (m||"").replace(REV_RE,"").replace(/\b(was|been|has been|by the merchant|from)\b/gi," ").replace(/\s+/g," ").trim();}
+const sameShop=(a,b)=>{a=(a||"").toLowerCase().replace(/[^a-z0-9]/g,"");b=(b||"").toLowerCase().replace(/[^a-z0-9]/g,"");return !a||!b||a.includes(b)||b.includes(a)||a.slice(0,5)===b.slice(0,5);};
+/* undo the spend it belongs to: drop it from the questions, untick/remove it from the budget, or else it's money back in */
+function handleReversal(sp,q){const kind=revKind(sp)||"reversed",shop=cleanMerchant(sp.merchant);
+  if(kind==="declined")return `${fmtMoney(sp.amount)} at ${shop} was declined — nothing taken`;
+  const i=q.findIndex(x=>x.id!==sp.id&&!revKind(x)&&Math.abs(x.amount-sp.amount)<0.01&&sameShop(x.merchant,shop));
+  if(i>=0){q.splice(i,1);return `${fmtMoney(sp.amount)} at ${shop} was reversed — taken off the list`;}
+  let hit=null;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!hit&&e.spend&&!e.spend.reversed&&sameShop(e.spend.merchant,shop)&&Math.abs(effAmt(e)-sp.amount)<0.01&&Math.abs((e.spend.at||0)-sp.at)<30*864e5)hit={p,e};}));
+  if(hit){const e=hit.e;
+    if(e.spend.added){if(e.done&&e.acc)adjustBank(e.acc,effAmt(e),`${shop} reversed`);hit.p.expenses=hit.p.expenses.filter(x=>x.id!==e.id);}
+    else{e.done=false;delete e.paidAt;delete e.actual;delete e.spend;}
+    return `${fmtMoney(sp.amount)} at ${shop} was reversed — taken back out of the budget`;}
+  const acc=notifAcc(sp);if(acc)adjustBank(acc.id,sp.amount,`${shop||"Refund"} — ${kind==="reversed"?"reversed":"refund"} (${sp.bank} notification)`);
+  return `${fmtMoney(sp.amount)} back from ${shop}${acc?" into "+accName(acc):""}`;}
 function processSpends(){
   if(!spendOn()||!native("takeBankSpends"))return;
   let got=[];try{got=JSON.parse(window.BudgetNative.takeBankSpends()||"[]");}catch(e){}
+  // anything already waiting that was really a reversal or refund comes out of the list too
+  {const q0=spendQ();const bad=q0.filter(x=>revKind(x));if(bad.length){setSpendQ(q0.filter(x=>!revKind(x)));got=got.concat(bad);}}
+  if(!got.length)return;
+  const revs=got.filter(sp=>revKind(sp));got=got.filter(sp=>!revKind(sp));
+  if(revs.length){const q=spendQ();const lines=[];commit(()=>revs.forEach(sp=>lines.push(handleReversal(sp,q))),null,false,"");setSpendQ(q);
+    if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} reversals sorted`);}}
   if(!got.length)return;
   // money in, and moves between your own accounts, only change the Bank page — they're never asked about
   const moves=got.filter(sp=>sp.kind==="in"||partyWho(sp.merchant)||partyAcc(sp,notifAcc(sp)));
@@ -2057,7 +2080,7 @@ function spendPayday(sp){const d=new Date(sp.at).toISOString().slice(0,10);retur
 function addSpendAsMisc(sp,acc,what,ok,back){
   miscGate({amount:sp.amount,what}).then(rec=>{if(!rec){back&&back();return;}
     const p=spendPayday(sp);const id=uid("ex");
-    commit(()=>{p.expenses.push({id,label:"Misc",amount:sp.amount,done:true,paidAt:sp.at,acc:acc?acc.id:undefined,misc:rec,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}});},
+    commit(()=>{p.expenses.push({id,label:"Misc",amount:sp.amount,done:true,paidAt:sp.at,acc:acc?acc.id:undefined,misc:rec,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}});},
       `${fmtMoney(sp.amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} as unbudgeted (Misc) — level ${rec.level}: ${rec.reason}`);
     ok&&ok();});}
 function knownSpend(sp,acc,what,ok,back){
@@ -2083,7 +2106,7 @@ function knownSpend(sp,acc,what,ok,back){
   const save=async(receiptPath)=>{const p=spendPayday(sp);const id=uid("ex");
     const dec=declared(),rest=r2(sp.amount-dec);const ok0=ok;if(rest>=0.01)ok=()=>{toast(`The other ${fmtMoney(rest)} is unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:rest,id:sp.id+"_rest"},acc,`Rest of ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} — not declared`,ok0,ok0),800);};
     if(dec<0.01){ok&&ok();return;}
-    commit(()=>{const ex={id,label:what,amount:dec,done:true,paidAt:sp.at,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;p.expenses.push(ex);},
+    commit(()=>{const ex={id,label:what,amount:dec,done:true,paidAt:sp.at,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;p.expenses.push(ex);},
       `Added ${what} (${fmtMoney(dec)})`,true,`${settings.who||""} added ${what} ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""}${receiptPath?" with a receipt":" — no receipt"}`);
     ok&&ok();};
   b.querySelector("#kGo").onclick=async()=>{if(!data)return;closeSheet(true);toast("Saving the receipt…");const path=await saveReceipt(data);save(path);};

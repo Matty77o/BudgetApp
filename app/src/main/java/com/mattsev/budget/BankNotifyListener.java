@@ -32,6 +32,7 @@ public class BankNotifyListener extends NotificationListenerService {
     }
 
     private static final Pattern ACCT = Pattern.compile("^\\s*([A-Za-z][A-Za-z' ]{1,24}?)\\s*[•·|]\\s+");          // Starling: "Joint • You sent …"
+    private static final Pattern REVERSAL = Pattern.compile("(?i)\\b(reversed|refunded|refund|cancell?ed|declined|voided|returned)\\b");
     private static final Pattern OWN = Pattern.compile("(?i)matthew\\s+wood|matt\\s+wood|sevgi|hudaverdi");
     private static final Pattern IN_FROM = Pattern.compile("(?i)\\bfrom\\s+([^£\\n]{2,60}?)\\s*(?:[.!]|$)");
     private static final Pattern X_SENT_YOU = Pattern.compile("(?i)^\\W*([^£\\n]{2,60}?)\\s+(?:sent|paid|transferred)\\s+you\\b");
@@ -71,8 +72,12 @@ public class BankNotifyListener extends NotificationListenerService {
             // drop the payment reference: Monzo "Carl Owen: rent", Starling "Carl Owen (rent)"
             party = party.replaceAll("\\s*:.*$", "").replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
             if (party.length() > 60) party = party.substring(0, 60);
-            String id = add(this, bank, amount, party, all, sbn.getPostTime(), in ? "in" : "out", acct);
-            if (id != null && !in && !OWN.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party);
+            Matcher rv = REVERSAL.matcher(all);
+            boolean rev = rv.find();
+            if (rev) party = party.replaceAll("(?i)\\s*\\b(was|has been|been)?\\s*(reversed|refunded|cancell?ed|declined|voided|returned)\\b.*$", "").trim();
+            String kind = rev ? (rv.group(1).toLowerCase().startsWith("declin") ? "declined" : "rev") : in ? "in" : "out";
+            String id = add(this, bank, amount, party, all, sbn.getPostTime(), kind, acct);
+            if (id != null && !in && !rev && !OWN.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party);
         } catch (Exception ignored) {}
     }
 
