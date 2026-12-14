@@ -101,11 +101,14 @@ public class BudgetWidget extends AppWidgetProvider {
             v.setTextViewText(R.id.w_today_t, "Upcoming");
             double bankTotal = (bank != null && accs != null && accs.length() > 0) ? bank.optDouble("total") : Double.NaN;
             if (!Double.isNaN(bankTotal)) {
-                double leftAfter = bankTotal - total;
+                double incoming = 0;   // paydays landing in the next 7 days pay for this week's outgoings too
+                if (pays != null) for (int i = 0; i < pays.length(); i++) { JSONObject p = pays.getJSONObject(i); String pd = p.optString("d"); if (pd.compareTo(today) > 0 && pd.compareTo(week) <= 0) incoming += p.optDouble("a"); }
+                double leftAfter = bankTotal + incoming - total;
+                double pot = bankTotal + incoming;
                 v.setViewVisibility(R.id.w_leftbox, View.VISIBLE);
                 v.setTextViewText(R.id.w_left, money(leftAfter));
                 v.setTextColor(R.id.w_left, leftAfter < 0 ? 0xFFFF7A6B : 0xFF4FD8A8);
-                int prog = bankTotal <= 0 ? 0 : (int) Math.max(0, Math.min(1000, Math.round(leftAfter / bankTotal * 1000)));
+                int prog = pot <= 0 ? 0 : (int) Math.max(0, Math.min(1000, Math.round(leftAfter / pot * 1000)));
                 v.setProgressBar(R.id.w_bar, 1000, prog, false);
             } else v.setViewVisibility(R.id.w_leftbox, View.GONE);
             if (up.isEmpty()) {
