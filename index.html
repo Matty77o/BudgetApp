@@ -1262,7 +1262,7 @@ function pushWidget(){if(!native("setWidgetData"))return;clearTimeout(widgetTime
   const t=getTodayISO(),until=addDaysISO(t,62);const accs=ACCOUNTS.filter(a=>!a.savings).map(a=>({a,r:bankRec(a.id)})).filter(x=>x.r);
   const total=r2(accs.reduce((s,x)=>s+x.r.amount,0));const latest=accs.length?Math.max(...accs.map(x=>x.r.at)):0;
   const byBank={};accs.forEach(x=>{byBank[x.a.bank]=r2((byBank[x.a.bank]||0)+x.r.amount);});
-  const sub=Object.entries(byBank).map(([b,v])=>`${b} ${fmtShort(v)}`).join(" · ");
+  const sub=Object.entries(byBank).map(([b,v])=>`${b} £${Math.round(v)}`).join(" · ");
   const items=[];sortedPaydays().forEach(p=>{if(p.date>until)return;p.expenses.forEach(e=>{if(!e.done)items.push({d:p.date,l:e.label,a:effAmt(e),c:CAT_BY_ID[catOf(e)].color});});});
   items.sort((x,y)=>x.d.localeCompare(y.d)||y.a-x.a);
   const pays=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-1)&&!isRestrictedBuyPayday(p)).slice(0,12).map(p=>({d:p.date,n:p.name,a:Number(p.income)||0}));
