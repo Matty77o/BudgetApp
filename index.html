@@ -573,7 +573,7 @@ function loadState(){
   }catch(e){}
   return fillState({});
 }
-function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[],bankLog:Array.isArray(p.bankLog)?p.bankLog:[]};}
+function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[],bankLog:Array.isArray(p.bankLog)?p.bankLog:[],reviews:Array.isArray(p.reviews)?p.reviews:[]};}
 let state = loadState();
 normaliseState();
 let settings = Object.assign({colours:"phone",theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false,shopAlerts:false,bankCheck:true,bankHour:18},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
@@ -588,7 +588,7 @@ function renumberBnpl(){
     g.forEach((x,i)=>{if(x.n!==i+1)x.e.label=x.pre+(i+1)+x.post;});});
 }
 function normaliseState(){try{renumberBnpl();}catch(e){}try{catMemoKey="";}catch(e){}
-  ["recurring","activity","shops","bank","bnplLimits","loans","bankLog"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
+  ["recurring","activity","shops","bank","bnplLimits","loans","bankLog","reviews"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
   try{seedBankLog();}catch(e){}
   try{migrateLimits();}catch(e){}   // runs again at start-up once everything is defined
   if(state.balance===undefined)state.balance=null;
@@ -1410,13 +1410,13 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
-  const miscStrip=miscHomeCard()+spendsCard();
+  const miscStrip=saveCard()+miscHomeCard()+spendsCard();
   el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);wireSaveCard();
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -2064,6 +2064,27 @@ function knownSpend(sp,acc,what,ok,back){
     setTimeout(()=>{const w=openSheet(`<div style="font-size:34px">🧾</div><h3>Please make sure to get receipts</h3><p class="sub">This one's been accepted without a receipt and stays budgeted as ${esc(what)}. This is your one warning: the next spend that isn't in the budget and has no receipt will be marked as Misc, and therefore an unbudgeted expense.</p><div class="sheet-foot"><button class="btn gold wide" id="wOk">OK</button></div>`);w.querySelector("#wOk").onclick=()=>{closeSheet();ok&&0;};},700);};
 }
 
+/* ---------- monthly savings suggestion: once we're in the month, both phones, until one of you answers ---------- */
+function saveSuggest(){const t=getTodayISO(),ym=t.slice(0,7);
+  if((state.reviews||[]).some(r=>r.id==="save_"+ym))return null;
+  const month=monthPaydays(ym);
+  if(month.some(p=>p.expenses.some(e=>catOf(e)==="save"&&/^savings?\b/i.test(e.label||""))))return null;   // already saving this month
+  const ps=month.filter(p=>p.date>=t&&!isRestrictedBuyPayday(p)&&(Number(p.income)||0)>0).map(p=>({p,spare:getPaydaySpare(p)})).filter(x=>x.spare>0);
+  if(!ps.length)return null;
+  const best=ps.sort((a,b)=>b.spare-a.spare)[0];
+  const amount=Math.floor(Math.min(best.spare*0.5,best.spare-30)/5)*5;   // half the spare, always leaving at least £30
+  return amount>=5?{ym,p:best.p,amount,spare:best.spare}:null;}
+function saveCard(){const sg=saveSuggest();if(!sg)return "";
+  const mon=new Date(sg.ym+"-01T12:00").toLocaleDateString("en-GB",{month:"long"});
+  return `<div class="ucard" id="cSave" style="--mc:var(--good);margin:18px 0 12px;display:block;cursor:default"><div style="display:flex;gap:12px;align-items:flex-start"><span class="ucard-ic">🐷</span><span style="flex:1;min-width:0"><span class="ucard-t" style="white-space:normal">Add ${fmtMoney(sg.amount)} to Savings?</span><span class="ucard-s" style="white-space:normal">We reviewed your entire budget for ${mon} and suggest adding ${fmtMoney(sg.amount)} to Savings out of ${esc(sg.p.name)} on ${fmtDayMonth(sg.p.date)} — it'll still leave ${fmtMoney(r2(sg.spare-sg.amount))} spare.</span></span></div>
+    <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end"><button class="btn sm ghost" id="svNo">Ignore</button><button class="btn sm gold" id="svYes">Yes, add it</button></div></div>`;}
+function wireSaveCard(){const y=$("#svYes"),n=$("#svNo");if(!y)return;
+  y.onclick=()=>{const sg=saveSuggest();if(!sg)return renderAll();buzz(10);
+    commit(()=>{const p=state.paydays.find(x=>x.id===sg.p.id);p.expenses.push({id:uid("ex"),label:"Savings",amount:sg.amount,done:false,cat:"save"});
+      state.reviews.push({id:"save_"+sg.ym,choice:"yes",amount:sg.amount,pd:sg.p.id,by:settings.who||"",at:Date.now()});},
+      `Added ${fmtMoney(sg.amount)} Savings to ${sg.p.name}`,true,`${settings.who||"Someone"} added ${fmtMoney(sg.amount)} Savings to ${sg.p.name} (${fmtDayMonth(sg.p.date)}) from the monthly review`);};
+  n.onclick=()=>{const sg=saveSuggest();if(!sg)return renderAll();buzz(6);
+    commit(()=>{state.reviews.push({id:"save_"+sg.ym,choice:"ignore",amount:sg.amount,by:settings.who||"",at:Date.now()});},"OK — not this month",true,`${settings.who||"Someone"} ignored this month's savings suggestion (${fmtMoney(sg.amount)})`);};}
 function spendsCard(){const n=spendQ().length;if(!n||!spendOn())return "";const tot=r2(spendQ().reduce((a,x)=>a+x.amount,0));
   return `<button class="ucard" id="cSpends" style="--mc:#59C2FF;margin-top:0"><span class="ucard-ic">💳</span><span style="flex:1;min-width:0"><span class="ucard-t">${n} spend${n===1?"":"s"} to sort<small> ${fmtMoney(tot)}</small></span><span class="ucard-s">Link to the budget, or say what they were</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
 
@@ -3565,7 +3586,7 @@ async function performGithubSync({manual=false}={},retried){
       const lb=state.balance,rb=remote.balance;
       const merged={paydays:merge3(state.paydays,remote.paydays,base.paydays,{expenses:true}),goals:merge3(state.goals,remote.goals,base.goals,null),
         recurring:merge3(state.recurring,remote.recurring,base.recurring,null),shops:merge3(state.shops,remote.shops,base.shops,null),
-        bank:mergeLatest(state.bank,remote.bank),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),bankLog:mergeLatest(state.bankLog,remote.bankLog).sort((x,y)=>x.at-y.at).slice(-1500),
+        bank:mergeLatest(state.bank,remote.bank),reviews:mergeLatest(state.reviews,remote.reviews),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),bankLog:mergeLatest(state.bankLog,remote.bankLog).sort((x,y)=>x.at-y.at).slice(-1500),
         activity:mergeActivity(state.activity,remote.activity,base.activity),
         balance:(lb&&rb)?((rb.updatedAt||0)>(lb.updatedAt||0)?rb:lb):(lb||rb||null)};
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
