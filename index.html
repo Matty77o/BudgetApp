@@ -1259,14 +1259,15 @@ function renderAll(){renderView(currentView);updateBell();pushWidget();}
 /* feed the home-screen widget */
 let widgetTimer=null;
 function pushWidget(){if(!native("setWidgetData"))return;clearTimeout(widgetTimer);widgetTimer=setTimeout(()=>{try{
-  const t=getTodayISO(),until=addDaysISO(t,62);const accs=ACCOUNTS.filter(a=>!a.savings).map(a=>({a,r:bankRec(a.id)})).filter(x=>x.r);
+  const t=getTodayISO(),until=addDaysISO(t,62);const who=settings.who;
+  // this phone's own accounts plus the joint ones — no savings, nothing at £0
+  const accs=ACCOUNTS.filter(a=>!a.savings&&(!who||a.who===who||a.who==="Joint")).map(a=>({a,r:bankRec(a.id)})).filter(x=>x.r&&Math.abs(x.r.amount)>=0.005).sort((x,y)=>y.r.amount-x.r.amount);
   const total=r2(accs.reduce((s,x)=>s+x.r.amount,0));const latest=accs.length?Math.max(...accs.map(x=>x.r.at)):0;
-  const byBank={};accs.forEach(x=>{byBank[x.a.bank]=r2((byBank[x.a.bank]||0)+x.r.amount);});
-  const sub=Object.entries(byBank).map(([b,v])=>`${b} £${Math.round(v)}`).join(" · ");
+  const accList=accs.slice(0,3).map(x=>({n:x.a.who==="Joint"?`Joint ${x.a.bank}`:x.a.bank,v:x.r.amount,c:BANK_COLOR[x.a.bank]||"#FFFFFF"}));
   const items=[];sortedPaydays().forEach(p=>{if(p.date>until)return;p.expenses.forEach(e=>{if(!e.done)items.push({d:p.date,l:e.label,a:effAmt(e),c:CAT_BY_ID[catOf(e)].color});});});
   items.sort((x,y)=>x.d.localeCompare(y.d)||y.a-x.a);
   const pays=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-1)&&!isRestrictedBuyPayday(p)).slice(0,12).map(p=>({d:p.date,n:p.name,a:Number(p.income)||0}));
-  window.BudgetNative.setWidgetData(JSON.stringify({bank:accs.length?{total,sub,at:latest}:null,items:items.slice(0,200),pays,at:Date.now()}));
+  window.BudgetNative.setWidgetData(JSON.stringify({title:who?`${who}'s money`:"In the bank",bank:accs.length?{total,accs:accList,at:latest}:null,items:items.slice(0,200),pays,at:Date.now()}));
 }catch(e){}},600);}
 function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank})[v]();}
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';

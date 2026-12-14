@@ -41,6 +41,7 @@ public class BudgetWidget extends AppWidgetProvider {
         if (Math.abs(v - Math.rint(v)) < 0.005) f.setMaximumFractionDigits(0);   // £115 not £115.00 — more room for names
         return f.format(v);
     }
+    private static String money2(double v) { return NumberFormat.getCurrencyInstance(Locale.UK).format(v); }
     private static String iso(Calendar c) { return new SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(c.getTime()); }
 
     static RemoteViews build(Context ctx) {
@@ -51,9 +52,9 @@ public class BudgetWidget extends AppWidgetProvider {
         int[] rows = {R.id.w_row0, R.id.w_row1}, labels = {R.id.w_l0, R.id.w_l1}, amts = {R.id.w_a0, R.id.w_a1}, dots = {R.id.w_dot0, R.id.w_dot1};
         if (raw == null) {
             v.setTextViewText(R.id.w_bank, "—");
-            v.setTextViewText(R.id.w_bank_sub, "Open the app once to fill this in");
-            v.setTextViewText(R.id.w_next_when, "NEXT PAYDAY");
+            v.setTextViewText(R.id.w_title, "Open Budget once");
             v.setTextViewText(R.id.w_next, "—");
+            for (int r : new int[]{R.id.w_accrow0, R.id.w_accrow1, R.id.w_accrow2}) v.setViewVisibility(r, View.GONE);
             for (int r : rows) v.setViewVisibility(r, View.GONE);
             v.setTextViewText(R.id.w_today_total, "");
             return v;
@@ -63,12 +64,20 @@ public class BudgetWidget extends AppWidgetProvider {
             Calendar now = Calendar.getInstance();
             String today = iso(now);
 
-            // bank
+            // bank: this phone's own accounts (+ joint), no savings, none at £0
             JSONObject bank = d.optJSONObject("bank");
-            if (bank != null && bank.has("total")) {
-                v.setTextViewText(R.id.w_bank, money(bank.optDouble("total")));
-                v.setTextViewText(R.id.w_bank_sub, bank.optString("sub", ""));
-            } else { v.setTextViewText(R.id.w_bank, "—"); v.setTextViewText(R.id.w_bank_sub, "No balances yet"); }
+            v.setTextViewText(R.id.w_title, d.optString("title", "In the bank"));
+            int[] accRows = {R.id.w_accrow0, R.id.w_accrow1, R.id.w_accrow2}, accN = {R.id.w_accn0, R.id.w_accn1, R.id.w_accn2}, accV = {R.id.w_accv0, R.id.w_accv1, R.id.w_accv2}, accD = {R.id.w_accdot0, R.id.w_accdot1, R.id.w_accdot2};
+            JSONArray accs = bank != null ? bank.optJSONArray("accs") : null;
+            if (bank != null && accs != null && accs.length() > 0) {
+                v.setTextViewText(R.id.w_bank, money2(bank.optDouble("total")));
+                for (int i = 0; i < accRows.length; i++) {
+                    if (i < accs.length()) { JSONObject a = accs.getJSONObject(i);
+                        v.setViewVisibility(accRows[i], View.VISIBLE); v.setTextViewText(accN[i], a.optString("n")); v.setTextViewText(accV[i], money2(a.optDouble("v")));
+                        v.setInt(accD[i], "setColorFilter", android.graphics.Color.parseColor(a.optString("c", "#FFFFFF")));
+                    } else v.setViewVisibility(accRows[i], View.GONE);
+                }
+            } else { v.setTextViewText(R.id.w_bank, "—"); for (int r : accRows) v.setViewVisibility(r, View.GONE); }
 
             // next payday (first one after today)
             JSONArray pays = d.optJSONArray("pays");
@@ -78,10 +87,9 @@ public class BudgetWidget extends AppWidgetProvider {
                 Date nd = new SimpleDateFormat("yyyy-MM-dd", Locale.UK).parse(next.optString("d"));
                 Calendar t0 = Calendar.getInstance(); t0.set(Calendar.HOUR_OF_DAY, 0); t0.set(Calendar.MINUTE, 0); t0.set(Calendar.SECOND, 0); t0.set(Calendar.MILLISECOND, 0);
                 long days = Math.round((nd.getTime() - t0.getTimeInMillis()) / 86400000.0);
-                String when = days == 1 ? "TOMORROW" : "IN " + days + " DAYS";
-                v.setTextViewText(R.id.w_next_when, new SimpleDateFormat("EEE d MMM", Locale.UK).format(nd).toUpperCase(Locale.UK) + " · " + when);
-                v.setTextViewText(R.id.w_next, next.optString("n") + " · " + money(next.optDouble("a")));
-            } else { v.setTextViewText(R.id.w_next_when, "NEXT PAYDAY"); v.setTextViewText(R.id.w_next, "None planned"); }
+                String when = days == 1 ? "Tomorrow" : new SimpleDateFormat("EEE d", Locale.UK).format(nd);
+                v.setTextViewText(R.id.w_next, when + " · " + money(next.optDouble("a")));
+            } else v.setTextViewText(R.id.w_next, "No payday planned");
 
             // to pay today: unpaid outgoings on paydays up to today
             JSONArray items = d.optJSONArray("items");
@@ -94,7 +102,7 @@ public class BudgetWidget extends AppWidgetProvider {
                 for (int r : rows) v.setViewVisibility(r, View.GONE);
                 v.setViewVisibility(R.id.w_more, View.GONE);
                 v.setViewVisibility(R.id.w_clear, View.VISIBLE);
-                v.setTextViewText(R.id.w_today_total, "£0");
+                v.setTextViewText(R.id.w_today_total, "");
             } else {
                 v.setViewVisibility(R.id.w_clear, View.GONE);
                 v.setTextViewText(R.id.w_today_total, money(total));
@@ -112,7 +120,7 @@ public class BudgetWidget extends AppWidgetProvider {
                 else v.setViewVisibility(R.id.w_more, View.GONE);
             }
         } catch (Exception e) {
-            v.setTextViewText(R.id.w_bank_sub, "Open the app to refresh");
+            v.setTextViewText(R.id.w_title, "Open the app to refresh");
         }
         return v;
     }
