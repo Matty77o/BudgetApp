@@ -1102,16 +1102,16 @@ function adjustBank(accId,delta,why){const r=bankRec(accId);if(!r)return false;c
   state.bankLog.push({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why});return true;}
 const bankSyncSkip=new Set();   // outgoings whose money has already come off a balance you typed in
 function syncPaidToBank(before){
-  /* Only ticking (comes off) and unticking (goes back) change a balance. Editing a paid outgoing — its amount, name,
-     or anything else — is a budget correction and leaves the bank alone, because the bank already shows what really left.
-     Moving a paid outgoing to a different account moves the money between those balances. */
+  /* Ticking takes it off the account, unticking puts it back, changing a paid outgoing's amount adjusts by the
+     difference, and moving it to another account moves the money. One combined adjustment per account. */
   const old=new Map();(before.paydays||[]).forEach(p=>(p.expenses||[]).forEach(e=>old.set(e.id,e)));
   const ask=[];const missing=new Set();const delta=new Map();const why=new Map();
   const add=(acc,v,w)=>{delta.set(acc,r2((delta.get(acc)||0)+v));(why.get(acc)||why.set(acc,[]).get(acc)).push(w);};
   state.paydays.forEach(p=>p.expenses.forEach(e=>{const o=old.get(e.id);
     if(bankSyncSkip.has(e.id)){bankSyncSkip.delete(e.id);return;}
     const wasPaid=!!(o&&o.done&&o.acc),isPaid=!!(e.done&&e.acc);
-    if(wasPaid&&isPaid){if(o.acc!==e.acc){add(o.acc,effAmt(o),`${e.label} moved to another account`);add(e.acc,-effAmt(o),`${e.label} paid`);}}
+    if(wasPaid&&isPaid){if(o.acc!==e.acc){add(o.acc,effAmt(o),`${e.label} moved to another account`);add(e.acc,-effAmt(e),`${e.label} paid`);}
+      else if(Math.abs(effAmt(o)-effAmt(e))>=0.005)add(e.acc,r2(effAmt(o)-effAmt(e)),`${e.label} changed ${fmtMoney(effAmt(o))} → ${fmtMoney(effAmt(e))}`);}
     else if(wasPaid&&!isPaid){add(o.acc,effAmt(o),`${e.label} unticked`);}
     else if(!wasPaid&&isPaid){add(e.acc,-effAmt(e),`${e.label} paid`);}
     if(e.done&&!e.acc&&!e.noAcc&&(!o||!o.done)&&settings.who)ask.push(e.id);}));
