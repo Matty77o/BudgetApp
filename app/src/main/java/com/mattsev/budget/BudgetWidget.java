@@ -38,7 +38,7 @@ public class BudgetWidget extends AppWidgetProvider {
 
     private static String money(double v) {
         NumberFormat f = NumberFormat.getCurrencyInstance(Locale.UK);
-        if (Math.abs(v - Math.rint(v)) < 0.005 && Math.abs(v) >= 100) f.setMaximumFractionDigits(0);
+        if (Math.abs(v - Math.rint(v)) < 0.005) f.setMaximumFractionDigits(0);   // £115 not £115.00 — more room for names
         return f.format(v);
     }
     private static String iso(Calendar c) { return new SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(c.getTime()); }
