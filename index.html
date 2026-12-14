@@ -1410,13 +1410,13 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
-  const miscStrip=saveCard()+miscHomeCard()+spendsCard();
+  const miscStrip=miscHomeCard()+spendsCard();
   el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);wireSaveCard();
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -2068,7 +2068,7 @@ function knownSpend(sp,acc,what,ok,back){
 function saveSuggest(){const t=getTodayISO(),ym=t.slice(0,7);
   if((state.reviews||[]).some(r=>r.id==="save_"+ym))return null;
   const month=monthPaydays(ym);
-  if(month.some(p=>p.expenses.some(e=>catOf(e)==="save"&&/^savings?\b/i.test(e.label||""))))return null;   // already saving this month
+  if(month.some(p=>p.expenses.some(e=>isFundBill(e))))return null;   // already saving this month
   const ps=month.filter(p=>p.date>=t&&!isRestrictedBuyPayday(p)&&(Number(p.income)||0)>0).map(p=>({p,spare:getPaydaySpare(p)})).filter(x=>x.spare>0);
   if(!ps.length)return null;
   const best=ps.sort((a,b)=>b.spare-a.spare)[0];
@@ -2076,15 +2076,18 @@ function saveSuggest(){const t=getTodayISO(),ym=t.slice(0,7);
   return amount>=5?{ym,p:best.p,amount,spare:best.spare}:null;}
 function saveCard(){const sg=saveSuggest();if(!sg)return "";
   const mon=new Date(sg.ym+"-01T12:00").toLocaleDateString("en-GB",{month:"long"});
-  return `<div class="ucard" id="cSave" style="--mc:var(--good);margin:18px 0 12px;display:block;cursor:default"><div style="display:flex;gap:12px;align-items:flex-start"><span class="ucard-ic">🐷</span><span style="flex:1;min-width:0"><span class="ucard-t" style="white-space:normal">Add ${fmtMoney(sg.amount)} to Savings?</span><span class="ucard-s" style="white-space:normal">We reviewed your entire budget for ${mon} and suggest adding ${fmtMoney(sg.amount)} to Savings out of ${esc(sg.p.name)} on ${fmtDayMonth(sg.p.date)} — it'll still leave ${fmtMoney(r2(sg.spare-sg.amount))} spare.</span></span></div>
-    <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end"><button class="btn sm ghost" id="svNo">Ignore</button><button class="btn sm gold" id="svYes">Yes, add it</button></div></div>`;}
-function wireSaveCard(){const y=$("#svYes"),n=$("#svNo");if(!y)return;
+  return `<div class="panel" id="cSave" style="margin-top:14px;padding:18px 18px 16px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--good) 55%,transparent)">
+    <div style="display:flex;gap:14px;align-items:flex-start"><span style="font-size:26px;line-height:1;flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--good) 18%,transparent)">🐷</span>
+      <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16.5px">Add ${fmtMoney(sg.amount)} to Savings?</div>
+      <div class="faint" style="font-size:13.5px;line-height:1.5;margin-top:6px">We reviewed your entire budget for ${mon} and suggest adding ${fmtMoney(sg.amount)} to Savings out of ${esc(sg.p.name)} on ${fmtDayMonth(sg.p.date)}. It'll still leave ${fmtMoney(r2(sg.spare-sg.amount))} spare on that payday.</div></div></div>
+    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" id="svNo" style="flex:1">Ignore</button><button class="btn gold" id="svYes" style="flex:1.4">Yes, add it</button></div></div>`;}
+function wireSaveCard(after){const y=$("#svYes"),n=$("#svNo");if(!y)return;
   y.onclick=()=>{const sg=saveSuggest();if(!sg)return renderAll();buzz(10);
     commit(()=>{const p=state.paydays.find(x=>x.id===sg.p.id);p.expenses.push({id:uid("ex"),label:"Savings",amount:sg.amount,done:false,cat:"save"});
       state.reviews.push({id:"save_"+sg.ym,choice:"yes",amount:sg.amount,pd:sg.p.id,by:settings.who||"",at:Date.now()});},
-      `Added ${fmtMoney(sg.amount)} Savings to ${sg.p.name}`,true,`${settings.who||"Someone"} added ${fmtMoney(sg.amount)} Savings to ${sg.p.name} (${fmtDayMonth(sg.p.date)}) from the monthly review`);};
+      `Added ${fmtMoney(sg.amount)} Savings to ${sg.p.name}`,true,`${settings.who||"Someone"} added ${fmtMoney(sg.amount)} Savings to ${sg.p.name} (${fmtDayMonth(sg.p.date)}) from the monthly review`);after&&after();};
   n.onclick=()=>{const sg=saveSuggest();if(!sg)return renderAll();buzz(6);
-    commit(()=>{state.reviews.push({id:"save_"+sg.ym,choice:"ignore",amount:sg.amount,by:settings.who||"",at:Date.now()});},"OK — not this month",true,`${settings.who||"Someone"} ignored this month's savings suggestion (${fmtMoney(sg.amount)})`);};}
+    commit(()=>{state.reviews.push({id:"save_"+sg.ym,choice:"ignore",amount:sg.amount,by:settings.who||"",at:Date.now()});},"OK — not this month",true,`${settings.who||"Someone"} ignored this month's savings suggestion (${fmtMoney(sg.amount)})`);after&&after();};}
 function spendsCard(){const n=spendQ().length;if(!n||!spendOn())return "";const tot=r2(spendQ().reduce((a,x)=>a+x.amount,0));
   return `<button class="ucard" id="cSpends" style="--mc:#59C2FF;margin-top:0"><span class="ucard-ic">💳</span><span style="flex:1;min-width:0"><span class="ucard-t">${n} spend${n===1?"":"s"} to sort<small> ${fmtMoney(tot)}</small></span><span class="ucard-s">Link to the budget, or say what they were</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
 
@@ -2161,7 +2164,7 @@ function fundSheet(){
   const b=openSheet(`<h3>Emergency fund</h3><p class="sub">${er?`<strong class="num">${fmtMoney(er.amount)}</strong> in Emergency Savings (Revolut), updated ${agoText(er.at)}${er.by?" by "+esc(er.by):""}. `:""}Outgoings named “Savings” are what's planned to go in.</p>
     ${canEdit(ACCOUNTS.find(a=>a.id==="acc_umay_revolut"))?`<button class="btn sm" id="fundUpd" style="margin-top:10px">Update Emergency Savings</button>`:""}
     <div class="stats" style="margin-top:14px"><div class="stat"><div class="stat-l">Saved</div><div class="stat-v num pos">${fmtShort(ef.saved)}</div></div><div class="stat"><div class="stat-l">Planned</div><div class="stat-v num">${fmtShort(ef.planned)}</div></div><div class="stat"><div class="stat-l">Total</div><div class="stat-v num">${fmtShort(ef.saved+ef.planned)}</div></div></div>
-    <div id="fundRows" style="margin-top:12px">${list.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2)">${list.map(x=>billRowHTML(x.p,x.e,{showPayday:true,swipe:false})).join("")}</div>`:`<p class="note">No outgoings called “Savings” yet. Add one to a payday to start the fund.</p>`}</div>`,{tall:list.length>5});
+    <div id="fundRows" style="margin-top:12px">${list.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2)">${list.map(x=>billRowHTML(x.p,x.e,{showPayday:true,swipe:false})).join("")}</div>`:`<p class="note">No outgoings called “Savings” yet${saveSuggest()?" — there's a suggestion waiting on the Paydays page":". Add one to a payday to start the fund"}.</p>`}</div>`,{tall:list.length>5});
   wireRows(b.querySelector("#fundRows"));const fu=b.querySelector("#fundUpd");if(fu)fu.onclick=()=>accountAmount(ACCOUNTS.find(a=>a.id==="acc_umay_revolut"));
 }
 function bnplSheet(){
@@ -2195,11 +2198,11 @@ function renderPaydays(){
     ${catEntries.length?`<div class="catbar">${catEntries.map(([c,v])=>`<span style="flex:${v};background:${CAT_BY_ID[c].color}"></span>`).join("")}</div>
     <div class="msum-foot"><span>${t.planned?`${Math.round(t.paid/t.planned*100)}% paid`:"No outgoings yet"}</span><span class="link" style="padding:0">Breakdown</span></div>`:""}</button>`;
   const list=ps.length?ps.map(p=>paydayCardHTML(p,next,today)).join(""):`<div class="empty" style="margin-top:10px"><b>Nothing in ${fmtMonthLabel(selectedMonth)}</b>Use + Payday above, or repeat an earlier payday.</div>`;
-  el.innerHTML=picker+`<div class="block-h" style="margin-top:14px"><h2>${fmtMonthLabel(selectedMonth)}</h2><button class="link" id="addPdBtn">+ Payday</button></div>${summary}<div id="pdList">${list}</div>`;
+  el.innerHTML=picker+`<div class="block-h" style="margin-top:14px"><h2>${fmtMonthLabel(selectedMonth)}</h2><button class="link" id="addPdBtn">+ Payday</button></div>${summary}${selectedMonth===getTodayISO().slice(0,7)?saveCard():""}<div id="pdList">${list}</div>`;
   el.querySelectorAll(".mp").forEach(b=>b.onclick=()=>{selectedMonth=b.dataset.ym;buzz(5);renderPaydays();});
   const ms=$("#months .on");if(ms)ms.scrollIntoView({inline:"center",block:"nearest"});
   $("#addPdBtn").onclick=()=>paydayForm(null);
-  const mb=$("#msum");if(mb)mb.onclick=()=>monthBreakdown(selectedMonth);
+  const mb=$("#msum");if(mb)mb.onclick=()=>monthBreakdown(selectedMonth);wireSaveCard();
   el.querySelectorAll(".pd").forEach(card=>{
     const id=card.dataset.id;
     card.querySelector(".pd-h").onclick=()=>{if(openPaydays.has(id))openPaydays.delete(id);else{openPaydays.add(id);setTimeout(()=>roomHint(state.paydays.find(x=>x.id===id)),250);}card.classList.toggle("open");buzz(4);};
