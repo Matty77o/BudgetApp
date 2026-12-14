@@ -1004,7 +1004,7 @@ function currentPayday(){const t=getTodayISO();const s=sortedPaydays().filter(p=
 /* ---------- Monzo "get paid early": from 4pm on the working day before, the money can arrive a day early ---------- */
 function isMonzoPay(p){const a=ACCOUNTS.find(x=>x.id===payInto(p));return !!(a&&a.bank==="Monzo");}
 function prevWorkingDay(iso){let d=addDaysISO(iso,-1);while([0,6].includes(parseISO(d).getDay()))d=addDaysISO(d,-1);return d;}
-function canBringForward(p){const t=getTodayISO();return isMonzoPay(p)&&!p.early&&p.date>t&&(Number(p.income)||0)>0&&prevWorkingDay(p.date)<=t&&(prevWorkingDay(p.date)<t||new Date().getHours()>=16);}
+function canBringForward(p){const t=getTodayISO();return !spendOn()&&isMonzoPay(p)&&!p.early&&p.date>t&&(Number(p.income)||0)>0&&prevWorkingDay(p.date)<=t&&(prevWorkingDay(p.date)<t||new Date().getHours()>=16);}
 function bringForward(id){const p=state.paydays.find(x=>x.id===id);if(!p||p.early)return;buzz(10);const acc=payInto(p),t=getTodayISO();
   commit(()=>{const x=state.paydays.find(q=>q.id===id);x.early=t;
     if(x.credited===undefined&&acc&&bankRec(acc)){adjustBank(acc,Number(x.income)||0,`${x.name} brought forward by Monzo`);x.credited=r2(Number(x.income)||0);x.earlyCredit=true;}},
@@ -2522,7 +2522,10 @@ function moveBetween(from,to,amt,at,how){const k=`${from.id}>${to.id}>${amt.toFi
 function incomeFor(acc,sp){const d=new Date(sp.at).toISOString().slice(0,10);
   const c=sortedPaydays().filter(p=>payInto(p)===acc.id&&!p.inNote&&p.date>=addDaysISO(d,-4)&&p.date<=addDaysISO(d,5)&&(Number(p.income)||0)>0);
   const score=p=>{let x=Math.abs((Number(p.income)||0)-sp.amount)/Math.max(1,sp.amount);PAYER_HINT.forEach(([who,name])=>{if(who.test(sp.merchant||"")&&name.test(p.name))x-=1;});return x;};
-  const best=c.sort((a,b)=>score(a)-score(b))[0];return best&&score(best)<=0.35?best:null;}
+  const best=c.sort((a,b)=>score(a)-score(b))[0];if(!best||score(best)>0.35)return null;
+  // arriving early (brought forward) only counts if it really is that payday: the amount matches, or it's from the right payer and close
+  if(d<best.date){const off=Math.abs((Number(best.income)||0)-sp.amount)/Math.max(1,sp.amount);if(off>0.05&&!(score(best)<0&&off<=0.35))return null;}
+  return best;}
 /* money in, or a move between your own accounts: returns a line for the activity log ("" if already counted) */
 function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${sp.bank} notification)`;const own=partyWho(sp.merchant);
   if(sp.kind==="in"){const from=partyAcc(sp,acc);
@@ -2532,7 +2535,9 @@ function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${s
     if(p){const x=state.paydays.find(q=>q.id===p.id);const before=x.credited;
       if(before!==undefined){const diff=r2(sp.amount-before);if(Math.abs(diff)>=0.01)adjustBank(acc.id,diff,`${x.name} came in at ${fmtMoney(sp.amount)}, not ${fmtMoney(before)}`);}
       else adjustBank(acc.id,sp.amount,`${x.name} paid in${how}`);
-      x.credited=sp.amount;x.inNote=true;{const d=new Date(sp.at);const iso=toISO(d);if(iso<x.date&&!x.early)x.early=iso;}
+      x.credited=sp.amount;x.inNote=true;let early=false;{const iso=toISO(new Date(sp.at));if(iso<x.date&&!x.early){x.early=iso;x.earlyAuto=true;early=true;}}
+      if(early){
+        return `${x.name} was brought forward automatically — ${fmtMoney(sp.amount)} landed in ${accName(acc)} on ${fmtDayMonth(x.early)} instead of ${fmtDayMonth(x.date)}`+(Math.abs(sp.amount-(Number(x.income)||0))>=0.01?` (the budget says ${fmtMoney(x.income)})`:"");}
       return `${x.name} paid ${fmtMoney(sp.amount)} into ${accName(acc)}`+(Math.abs(sp.amount-(Number(x.income)||0))>=0.01?` (the budget says ${fmtMoney(x.income)})`:"");}
     adjustBank(acc.id,sp.amount,`Money in${sp.merchant?" from "+sp.merchant:""}${how}`);
     newIncomeQs.push({...sp,kind:"in",acc:acc.id});   // ask which payday it belongs to
