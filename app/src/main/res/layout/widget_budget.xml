@@ -2,6 +2,8 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg">
 
+    <FrameLayout android:id="@+id/w_shade" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_shade"/>
+
     <!-- the logo's coloured ring, big and faint in the corner -->
     <ImageView android:layout_width="190dp" android:layout_height="190dp" android:src="@drawable/widget_decor" android:layout_gravity="bottom|end" android:layout_marginEnd="-55dp" android:layout_marginBottom="-60dp"/>
 
@@ -19,7 +21,7 @@
 
             <!-- left: money -->
             <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingEnd="14dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="In the bank" android:textColor="#99FFFFFF" android:textSize="11sp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/w_lbl_bank" android:text="In the bank" android:textColor="#99FFFFFF" android:textSize="11sp"/>
                 <TextView android:id="@+id/w_bank" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="30sp" android:textStyle="bold" android:maxLines="1" android:fontFamily="sans-serif-condensed" android:includeFontPadding="false" android:layout_marginTop="2dp"/>
             <LinearLayout android:id="@+id/w_accrow0" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="5dp">
                 <ImageView android:id="@+id/w_accdot0" android:layout_width="7dp" android:layout_height="7dp" android:src="@drawable/widget_dot" android:layout_marginEnd="7dp"/>
@@ -39,14 +41,14 @@
                 <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
                 <LinearLayout android:id="@+id/w_leftbox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/widget_card" android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="8dp" android:paddingBottom="10dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="After this week" android:textColor="#B3FFFFFF" android:textSize="11sp" android:maxLines="1"/>
+                        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:id="@+id/w_lbl_after" android:text="After this week" android:textColor="#B3FFFFFF" android:textSize="11sp" android:maxLines="1"/>
                         <TextView android:id="@+id/w_left" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FF4FD8A8" android:textSize="12sp" android:textStyle="bold" android:maxLines="1"/>
                     </LinearLayout>
                     <ProgressBar android:id="@+id/w_bar" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="7dp" android:layout_marginTop="6dp" android:max="1000" android:progressDrawable="@drawable/widget_bar"/>
                 </LinearLayout>
             </LinearLayout>
 
-            <FrameLayout android:layout_width="1dp" android:layout_height="match_parent" android:background="#1FFFFFFF"/>
+            <FrameLayout android:id="@+id/w_div" android:layout_width="1dp" android:layout_height="match_parent" android:background="#FF353B6B"/>
 
             <!-- right: upcoming outgoings -->
             <LinearLayout android:layout_width="0dp" android:layout_weight="1.2" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="14dp">

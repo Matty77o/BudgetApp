@@ -749,6 +749,7 @@ window.onCurrentPlace=function(lat,lng,acc){
 function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),dn=toR(d-b);const h=Math.sin(dl/2)**2+Math.cos(toR(a))*Math.cos(toR(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
 window.onQuickSpend=function(){
   if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}
+    if(act==="spendon"){turnSpendOn();toast("Spending alerts on");renderAll();return;}
     if(act&&act.startsWith("spend:")){processSpends();const i=spendQ().findIndex(x=>x.id===act.slice(6));if(i>=0){closeSheet(true);setTimeout(()=>sortSpend(i),300);}return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
@@ -973,6 +974,7 @@ function permChecks(){
       fix:()=>{BN.askSms();setTimeout(()=>{const s2=permStatus();if(s2&&!s2.sms)BN.openAppSettings();},1200);}},
     {id:"install",icon:"⬆️",name:"Install updates",why:"Installing the update that's waiting",need:!!upd,ok:!!st.install,fix:()=>BN.openInstallSettings()},
     {id:"spend",icon:"💳",name:"Notification access",why:"Spending alerts from your banking apps",need:!!spendOn()&&native("spendAccessOn"),ok:!!(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()),fix:()=>window.BudgetNative.openSpendAccess()},
+    {id:"overlay",icon:"🪟",name:"Display over other apps",why:"The spending pop-up that shows over other apps",need:!!spendOn()&&native("overlayOn")&&BN.overlayOn(),ok:!!(native("overlayAllowed")&&BN.overlayAllowed()),fix:()=>BN.openOverlaySettings()},
     {id:"battery",icon:"🔋",name:"Unrestricted battery",why:"Stops the phone delaying reminders and shop alerts",need:notifUse,ok:!!st.battery,soft:true,fix:()=>BN.openBatterySettings()}
   ].filter(x=>x.need);
 }
@@ -1032,9 +1034,11 @@ function openCentre(){
     const pin=upd&&(ncat==="all")?`<button class="ncard pinned" id="updCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">⬆️</span><div class="nbody"><div class="ntext"><strong>Update available</strong> — ${esc(upd.name)}</div><div class="nmeta">${updSkips()>=3?"Required now":"Tap to update · "+(3-updSkips())+" skip"+(3-updSkips()===1?"":"s")+" left"}</div></div></button>`:"";
     const pbad=permChecks().filter(x=>!x.ok);
     const ppin=pbad.length&&ncat==="all"?`<button class="ncard pinned perm" id="permCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--bad-soft)">⚠️</span><div class="nbody"><div class="ntext"><strong>${pbad.length} permission${pbad.length===1?"":"s"} to check</strong></div><div class="nmeta">${pbad.map(x=>x.name).join(", ")} · tap to fix</div></div></button>`:"";
-    $("#nList").innerHTML=ppin+pin+(groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
-      :(pin||ppin?"":`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`));
+    const bpin=!spendOn()&&native("takeBankSpends")&&ncat==="all"?`<button class="ncard pinned" id="bankPin" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">💳</span><div class="nbody"><div class="ntext"><strong>Spending alerts are off</strong></div><div class="nmeta">Turn them on so spends, transfers and paydays update the budget by themselves · tap to turn on</div></div></button>`:"";
+    $("#nList").innerHTML=bpin+ppin+pin+(groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
+      :(pin||ppin||bpin?"":`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`));
     const uc=$("#updCard");if(uc)uc.onclick=()=>updatePrompt();const pc=$("#permCard");if(pc)pc.onclick=permSheet;
+    const bp=$("#bankPin");if(bp)bp.onclick=()=>{buzz(8);toast("Spending alerts on");turnSpendOn();updateBell();draw();};
     $("#nList").querySelectorAll(".ncard:not(.pinned)").forEach(card=>{
       const go=()=>{card.classList.add("gone");buzz(6);setTimeout(()=>{dismiss([card.dataset.id]);updateBell();draw();},180);};
       card.querySelector(".nx").onclick=go;
@@ -1099,9 +1103,9 @@ function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();const pai
    (unticking puts it back); with no account chosen, the phone that ticked it asks which one. */
 function accChoices(who,keep){const list=ACCOUNTS.filter(a=>!a.savings&&(who?a.who===who:true));
   const nz=list.filter(a=>{const r=bankRec(a.id);return !r||Math.abs(r.amount)>0.004||a.id===keep;});return nz.length?nz:list;}
-function adjustBank(accId,delta,why){const r=bankRec(accId);if(!r)return false;const at=Date.now();const amount=r2(r.amount+delta);
+function adjustBank(accId,delta,why,extra){const r=bankRec(accId);if(!r)return false;const at=Date.now();const amount=r2(r.amount+delta);
   state.bank=state.bank.filter(x=>x.id!==accId);state.bank.push({id:accId,amount,at,by:settings.who||"",auto:true});
-  state.bankLog.push({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why});return true;}
+  state.bankLog.push(Object.assign({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why},extra||{}));return true;}
 const bankSyncSkip=new Set();   // outgoings whose money has already come off a balance you typed in
 function syncPaidToBank(before){
   /* Ticking takes it off the account, unticking puts it back, changing a paid outgoing's amount adjusts by the
@@ -1260,6 +1264,9 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet();});
 function renderAll(){renderView(currentView);updateBell();pushWidget();}
 /* feed the home-screen widget */
 let widgetTimer=null;
+/* the app's colours right now (budget gold, or the phone's own), so the widget and the pop-up match */
+function widgetPal(){const cs=getComputedStyle(document.documentElement),cv=k=>{const v=(cs.getPropertyValue(k)||"").trim();return /^#[0-9a-f]{6}$/i.test(v)?v:"";};
+  return {bg:cv("--bg"),surface:cv("--surface"),s2:cv("--surface-2"),s3:cv("--surface-3"),line:cv("--line"),text:cv("--text"),muted:cv("--muted"),faint:cv("--faint"),gold:cv("--gold"),goldInk:cv("--gold-ink"),goldText:cv("--gold-text"),good:cv("--good"),bad:cv("--bad"),light:document.documentElement.dataset.theme==="light"};}
 function pushWidget(){if(!native("setWidgetData"))return;clearTimeout(widgetTimer);widgetTimer=setTimeout(()=>{try{
   const t=getTodayISO(),until=addDaysISO(t,62);const who=settings.who;
   // this phone's own accounts plus the joint ones — no savings, nothing at £0
@@ -1269,7 +1276,7 @@ function pushWidget(){if(!native("setWidgetData"))return;clearTimeout(widgetTime
   const items=[];sortedPaydays().forEach(p=>{if(p.date>until)return;p.expenses.forEach(e=>{if(!e.done)items.push({d:p.date,l:e.label,a:effAmt(e),c:CAT_BY_ID[catOf(e)].color});});});
   items.sort((x,y)=>x.d.localeCompare(y.d)||y.a-x.a);
   const pays=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-1)&&!isRestrictedBuyPayday(p)).slice(0,12).map(p=>({d:p.date,n:p.name,a:Number(p.income)||0}));
-  window.BudgetNative.setWidgetData(JSON.stringify({title:who?`${who}'s money`:"In the bank",bank:accs.length?{total,accs:accList,at:latest}:null,items:items.slice(0,200),pays,at:Date.now()}));
+  window.BudgetNative.setWidgetData(JSON.stringify({title:who?`${who}'s money`:"In the bank",bank:accs.length?{total,accs:accList,at:latest}:null,items:items.slice(0,200),pays,pal:widgetPal(),at:Date.now()}));
 }catch(e){}},600);}
 function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank})[v]();}
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
@@ -1826,6 +1833,9 @@ function miscHomeCard(){
 /* ================= Bank connections: spending alerts + Starling balances ================= */
 /* spending alerts are on unless someone turns them off */
 function spendOn(){return settings.spendAlerts!==false;}
+/* while spending alerts are off, a quiet sticky note sits in the phone's notification shade */
+function syncSpendNag(){try{if(native("setSpendNag"))window.BudgetNative.setSpendNag(!spendOn());}catch(e){}}
+function turnSpendOn(){settings.spendAlerts=true;saveSettings();syncSpendNag();if(!(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();}
 /* ---------- "what's new" after an update ---------- */
 function whatsNew(force){
   const b0=myBuild();if(!b0&&!force)return;let seen=0;try{seen=+localStorage.getItem("budget_seen_build")||0;}catch(e){}
@@ -1834,19 +1844,19 @@ function whatsNew(force){
   const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn(),ov=native("overlayOn")&&window.BudgetNative.overlayOn(),ovOk=native("overlayAllowed")&&window.BudgetNative.overlayAllowed();
   const item=(ic,t,d)=>`<div style="display:flex;gap:12px;align-items:flex-start;margin-top:12px"><span style="font-size:22px;line-height:1.2">${ic}</span><span><strong>${t}</strong><br><span class="faint" style="font-size:13px;line-height:1.45">${d}</span></span></div>`;
   const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Budget</h3><p class="sub">You've just updated. Here's what it does now.</p>
-    ${item("💳","Spending alerts","When you spend with Monzo, Starling or Revolut, Budget reads the bank's notification. If it matches an outgoing, it's ticked for you. If not, you're asked once a day what it was — link it, type what it was (with a receipt), or it goes in as unbudgeted. Only those three apps are read and nothing leaves your phone.")}
+    ${item("💳","Spending alerts","When you spend with Monzo, Starling or Revolut, Budget reads the bank's notification. If it matches an outgoing, it's ticked for you. If not, you're asked once a day what it was: link it, or type what it was and add a receipt. If you don't know, it goes in as unbudgeted. Only those three apps are read and nothing leaves your phone.")}
     <div class="panel" style="padding:10px 12px;margin-top:8px">${sw("wnSp",spendOn(),"Spending alerts",spendOn()&&!acc?'<span class="neg">Needs notification access — tap Allow below</span>':"On by default — switch off any time in Settings → Bank connections")}
       ${spendOn()&&!acc?`<button class="btn sm gold" id="wnAcc" style="margin-top:6px">Allow notification access</button>`:""}
       ${native("overlayOn")?sw("wnOv",ov,"Pop up over other apps",ov&&!ovOk?'<span class="neg">Needs “Display over other apps” — tap Allow below</span>':"A small card the moment you spend something that isn't in the budget"):""}
       ${native("overlayOn")&&ov&&!ovOk?`<button class="btn sm gold" id="wnOvOk" style="margin-top:6px">Allow display over other apps</button>`:""}</div>
-    ${item("🧾","Receipts check the amount","The receipt photo is read and compared with what you say it was for. Anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
-    ${item("🏦","Starling balances by themselves","Connect Starling in Settings → Bank connections and your balance updates straight from the bank.")}
+    ${item("🧾","Receipts for impulse spends","Spent on something that isn't in the budget? Add the receipt. Forget once and you get a one-time warning — it's still accepted. Forget again and that one goes in as unbudgeted. The receipt is read and checked against what you say, and anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
+    ${item("🏦","Paydays and transfers move the money","When a payday lands, it's added to the right account on the Bank page. Moving money between your own accounts (like Personal → Joint) moves it on the Bank page too.")}
     ${item("📱","Home-screen widget","Long-press your home screen → Widgets → Budget: your money, what's coming up and the next payday.")}
     ${item("🔒","App lock that isn't annoying","Pop into Starling and back without your fingerprint — choose how long in Settings → This phone.")}
     <div class="sheet-foot"><button class="btn gold wide" id="wnOk">Got it</button></div>`,{tall:true});
   const re=()=>{closeSheet(true);setTimeout(()=>whatsNew(true),150);};
   const on=(id,f)=>{const x=b.querySelector(id);if(x)x.onclick=f;};
-  on("#wnSp",()=>{settings.spendAlerts=!spendOn();saveSettings();if(spendOn()&&!acc)window.BudgetNative.openSpendAccess();re();});
+  on("#wnSp",()=>{settings.spendAlerts=!spendOn();saveSettings();syncSpendNag();if(spendOn()&&!acc)window.BudgetNative.openSpendAccess();re();});
   on("#wnAcc",()=>window.BudgetNative.openSpendAccess());
   on("#wnOv",()=>{const w=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(w);if(w&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();re();});
   on("#wnOvOk",()=>window.BudgetNative.openOverlaySettings());
@@ -1855,15 +1865,18 @@ function whatsNew(force){
 }
 function spendQ(){try{return JSON.parse(localStorage.getItem("budget_spend_q")||"[]");}catch(e){return [];}}
 function setSpendQ(a){try{localStorage.setItem("budget_spend_q",JSON.stringify(a.slice(-200)));}catch(e){}}
+/* which account in the budget a notification is about ("Joint • …", "Personal • …") */
+function notifAcc(sp){const h=(sp.acct||"").toLowerCase().trim();
+  if(h){const named=ACCOUNTS.find(a=>a.bank===sp.bank&&a.title&&a.title.toLowerCase().split(" ")[0]===h.split(" ")[0]);if(named)return named;
+    if(/joint/.test(h))return ACCOUNTS.find(a=>a.bank===sp.bank&&a.who==="Joint")||null;}
+  return myAccFor(sp.bank);}
 function myAccFor(bank){const who=settings.who;return ACCOUNTS.find(a=>!a.savings&&a.bank===bank&&a.who===who)||ACCOUNTS.find(a=>!a.savings&&a.bank===bank&&a.who==="Joint")||null;}
-function starlingCfg(){try{return JSON.parse(localStorage.getItem("budget_starling")||"null");}catch(e){return null;}}
-function autoBalanced(accId){const c=starlingCfg();return !!(c&&c.map&&Object.values(c.map).includes(accId));}
 const wordsOf=s=>(s||"").toLowerCase().replace(/[^a-z ]/g," ").split(/\s+/).filter(w=>w.length>=3);
 function spendCands(sp){const d=new Date(sp.at).toISOString().slice(0,10);const out=[];
   sortedPaydays().forEach(p=>{if(p.date<addDaysISO(d,-21)||p.date>addDaysISO(d,7))return;p.expenses.forEach(e=>out.push({p,e,diff:Math.abs(effAmt(e)-sp.amount),near:Math.abs(new Date(p.date)-new Date(d))}));});
   return out;}
 /* returns "skip" (already accounted for), {link:...} (auto) or null (ask) */
-function autoMatch(sp){const acc=myAccFor(sp.bank);const exact=spendCands(sp).filter(c=>c.diff<0.01);
+function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(c=>c.diff<0.01);
   if(exact.some(c=>c.e.spend||(c.e.done&&c.e.paidAt&&Math.abs(c.e.paidAt-sp.at)<4*864e5&&(!acc||c.e.acc===acc.id))))return "skip";
   const open=exact.filter(c=>!c.e.done).sort((a,b)=>a.near-b.near);
   if(!sp.merchant||!open.length)return null;
@@ -1871,16 +1884,58 @@ function autoMatch(sp){const acc=myAccFor(sp.bank);const exact=spendCands(sp).fi
   const fit=open.find(c=>catOf(c.e)===mc&&mc!=="other"||wordsOf(c.e.label).some(w=>mw.includes(w)));
   return fit?{link:fit,acc}:null;}
 function linkSpend(sp,p,e,acc,extra){
-  if(acc&&autoBalanced(acc.id))bankSyncSkip.add(e.id);   // Starling balance comes from the bank itself
   const x=state.paydays.find(q=>q.id===p.id).expenses.find(y=>y.id===e.id);
   x.done=true;x.paidAt=x.paidAt||sp.at;if(acc){x.acc=acc.id;delete x.noAcc;}x.spend={id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at};
   if(sp.amount<effAmt(x)-0.005)x.actual=sp.amount;Object.assign(x,extra||{});}
+/* ---------- paydays, money in and moves between your own accounts ---------- */
+const AUTO_IN_START="2026-12-15";
+const PAY_INTO={"universal credit":"acc_joint_starling","uc":"acc_joint_starling","matt adp":"acc_matt_starling","sev adp":"acc_sev_monzo","carer's allowance":"acc_matt_starling","carers allowance":"acc_matt_starling","child benefit":"acc_sev_monzo","child payment":"acc_sev_monzo","scottish child payment":"acc_sev_monzo"};
+function payIntoName(n){return PAY_INTO[(n||"").trim().toLowerCase().replace(/[’`]/g,"'")]||null;}
+function payInto(p){if(p.acc!==undefined)return p.acc||null;return payIntoName(p.name);}
+const PAYER_HINT=[[/\bdwp\b|universal credit|\buc\b/i,/universal credit|\buc\b/i],[/\bdwp\b|carer/i,/carer/i],[/social security scotland|\bsss\b|\bssscot/i,/adp|child payment/i],[/hmrc|\bchb\b|child benefit/i,/child benefit/i]];
+function partyWho(s){s=(s||"").replace(/\([^)]*\)/g," ");const m=/matthew\s+wood|\bmatt\s+wood/i.test(s),v=/sevgi|hudaverdi/i.test(s);return m&&v?"Joint":m?"Matt":v?"Sev":null;}
+function ownAccFor(who,bank,not){const c=ACCOUNTS.filter(a=>!a.savings&&a.who===who&&(!not||a.id!==not.id));return c.find(a=>a.bank===bank)||(c.length===1?c[0]:null);}
+function partyAcc(sp,not){const t=(sp.merchant||"").toLowerCase();if(!t)return null;
+  const pot=ACCOUNTS.find(a=>a.title&&a.id!==(not&&not.id)&&a.bank===sp.bank&&t.includes(a.title.toLowerCase().split(" ")[0]));if(pot)return pot;
+  const who=partyWho(sp.merchant);return who?ownAccFor(who,sp.bank,not):null;}
+function moveBetween(from,to,amt,at,how){const k=`${from.id}>${to.id}>${amt.toFixed(2)}`;
+  if(state.bankLog.some(l=>l.xf===k&&Math.abs((l.xfAt||l.at)-at)<45*60000))return false;   // the other side of this move was already counted
+  const x={xf:k,xfAt:at};adjustBank(from.id,-amt,`Moved to ${accName(to)}${how}`,x);adjustBank(to.id,amt,`Moved from ${accName(from)}${how}`,x);return true;}
+function incomeFor(acc,sp){const d=new Date(sp.at).toISOString().slice(0,10);
+  const c=sortedPaydays().filter(p=>payInto(p)===acc.id&&!p.inNote&&p.date>=addDaysISO(d,-4)&&p.date<=addDaysISO(d,5)&&(Number(p.income)||0)>0);
+  const score=p=>{let x=Math.abs((Number(p.income)||0)-sp.amount)/Math.max(1,sp.amount);PAYER_HINT.forEach(([who,name])=>{if(who.test(sp.merchant||"")&&name.test(p.name))x-=1;});return x;};
+  const best=c.sort((a,b)=>score(a)-score(b))[0];return best&&score(best)<=0.35?best:null;}
+/* money in, or a move between your own accounts: returns a line for the activity log ("" if already counted) */
+function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${sp.bank} notification)`;
+  if(sp.kind==="in"){const from=partyAcc(sp,acc);
+    if(from)return moveBetween(from,acc,sp.amount,sp.at,how)?`${fmtMoney(sp.amount)} moved from ${accName(from)} to ${accName(acc)}`:"";
+    const p=incomeFor(acc,sp);
+    if(p){const x=state.paydays.find(q=>q.id===p.id);const before=x.credited;
+      if(before!==undefined){const diff=r2(sp.amount-before);if(Math.abs(diff)>=0.01)adjustBank(acc.id,diff,`${x.name} came in at ${fmtMoney(sp.amount)}, not ${fmtMoney(before)}`);}
+      else adjustBank(acc.id,sp.amount,`${x.name} paid in${how}`);
+      x.credited=sp.amount;x.inNote=true;
+      return `${x.name} paid ${fmtMoney(sp.amount)} into ${accName(acc)}`+(Math.abs(sp.amount-(Number(x.income)||0))>=0.01?` (the budget says ${fmtMoney(x.income)})`:"");}
+    adjustBank(acc.id,sp.amount,`Money in${sp.merchant?" from "+sp.merchant:""}${how}`);
+    return `${fmtMoney(sp.amount)} came into ${accName(acc)}${sp.merchant?" from "+sp.merchant:""}`;}
+  const to=partyAcc(sp,acc);
+  return to&&moveBetween(acc,to,sp.amount,sp.at,how)?`${fmtMoney(sp.amount)} moved from ${accName(acc)} to ${accName(to)}`:"";}
+/* on payday the budgeted amount goes into its account; the bank's notification corrects it if it's different */
+function creditPaydays(){const t=getTodayISO();
+  const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&p.date<=t&&p.credited===undefined&&payInto(p)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
+  if(!due.length)return;const an=p=>accName(ACCOUNTS.find(a=>a.id===payInto(p)));
+  commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;adjustBank(payInto(x),Number(x.income)||0,`${x.name} — payday`);x.credited=r2(Number(x.income)||0);}),
+    due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
+    due.map(p=>`${p.name} ${fmtMoney(p.income)} added to ${an(p)}`).join("; "));}
 function processSpends(){
   if(!spendOn()||!native("takeBankSpends"))return;
   let got=[];try{got=JSON.parse(window.BudgetNative.takeBankSpends()||"[]");}catch(e){}
   if(!got.length)return;
+  const moves=got.filter(sp=>sp.kind==="in"||partyAcc(sp,notifAcc(sp)));
+  if(moves.length){const lines=[];
+    commit(()=>moves.forEach(sp=>{const l=moneyMove(sp);if(l)lines.push(l);}),null,false,"");
+    if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}}
   const q=spendQ();const linked=[];
-  got.forEach(sp=>{if(q.some(x=>x.id===sp.id))return;const m=autoMatch(sp);
+  got.filter(sp=>!moves.includes(sp)).forEach(sp=>{if(q.some(x=>x.id===sp.id))return;const m=autoMatch(sp);
     if(m==="skip")return;
     if(m&&m.link){linked.push({sp,m});return;}
     q.push(sp);});
@@ -1890,8 +1945,8 @@ function processSpends(){
     linked.map(({sp,m})=>`${fmtMoney(sp.amount)} at ${sp.merchant} (${sp.bank}) linked to ${m.link.e.label}`).join("; "));
   else renderAll();
 }
-function noRecStrike(){try{return localStorage.getItem("budget_norec_strike")==="1";}catch(e){return false;}}
-function setNoRecStrike(on){try{if(on)localStorage.setItem("budget_norec_strike","1");else localStorage.removeItem("budget_norec_strike");}catch(e){}}
+/* one warning each, ever: once an impulse spend has been accepted without a receipt, the next one without a receipt is Misc */
+function noRecStrike(){const who=settings.who||"";return state.paydays.some(p=>p.expenses.some(e=>e.noReceipt&&e.spend&&(e.by||"")===who));}
 function maybeAskSpends(force){
   const q=spendQ();if(!q.length)return;const t=getTodayISO();
   if(!force){let last="";try{last=localStorage.getItem("budget_spend_ask")||"";}catch(e){}if(last===t)return;if($("#sheet").classList.contains("on"))return;}
@@ -1899,7 +1954,7 @@ function maybeAskSpends(force){
   sortSpend(0);}
 function sortSpend(i){
   const q=spendQ();if(i>=q.length){toast("All sorted 👍");renderAll();return;}
-  const sp=q[i];const acc=myAccFor(sp.bank);const d=new Date(sp.at);
+  const sp=q[i];const acc=notifAcc(sp);const d=new Date(sp.at);
   const cands=spendCands(sp).filter(c=>!c.e.done&&!c.e.spend).sort((a,b)=>a.diff-b.diff||a.near-b.near).slice(0,4);
   const b=openSheet(`<div class="faint" style="font-size:13px">${q.length>1?`${i+1} of ${q.length} · `:""}${esc(sp.bank)}${acc?` · ${esc(accName(acc))}`:""}</div>
     <h3 style="margin-top:4px">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""}</h3>
@@ -1920,15 +1975,15 @@ function sortSpend(i){
 function spendPayday(sp){const d=new Date(sp.at).toISOString().slice(0,10);return [...sortedPaydays()].reverse().find(q=>q.date<=d)||sortedPaydays()[0];}
 function addSpendAsMisc(sp,acc,what,ok,back){
   miscGate({amount:sp.amount,what}).then(rec=>{if(!rec){back&&back();return;}
-    const p=spendPayday(sp);const id=uid("ex");if(acc&&autoBalanced(acc.id))bankSyncSkip.add(id);
+    const p=spendPayday(sp);const id=uid("ex");
     commit(()=>{p.expenses.push({id,label:"Misc",amount:sp.amount,done:true,paidAt:sp.at,acc:acc?acc.id:undefined,misc:rec,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}});},
       `${fmtMoney(sp.amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} as unbudgeted (Misc) — level ${rec.level}: ${rec.reason}`);
     ok&&ok();});}
 function knownSpend(sp,acc,what,ok,back){
   const strike=noRecStrike();
-  const b=openSheet(`<h3>Receipt for ${esc(what)}</h3><p class="sub">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""} — add a photo of the receipt.</p>
+  const b=openSheet(`<h3>Receipt for ${esc(what)}</h3><p class="sub">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""} wasn't in the budget, so it needs a receipt. Add a photo of it.</p>
     <div class="field" style="margin-top:10px"><label for="kAmt">How much of it was for ${esc(what)}?</label><div class="money-inp"><span>£</span><input class="inp num" id="kAmt" type="number" inputmode="decimal" step="0.01" value="${sp.amount.toFixed(2)}"></div><div class="faint" id="kRest" style="font-size:12.5px;margin-top:4px"></div></div>
-    ${strike?`<p class="verdict bad" style="margin-top:10px">Last time there was no receipt. Without one this time, it'll be marked as Misc (unbudgeted).</p>`:""}
+    ${strike?`<p class="verdict bad" style="margin-top:10px">You've already had your one warning. Without a receipt, this one goes in as Misc (unbudgeted).</p>`:""}
     <div class="field" style="margin-top:10px"><input type="file" id="kRec" accept="image/*" capture="environment" class="inp"><div id="kRecOut" class="faint" style="font-size:12.5px;margin-top:4px"></div></div>
     <div class="sheet-foot"><button class="btn ghost" id="kNo">No receipt</button><button class="btn gold" id="kGo" disabled>Save</button></div>
     <p style="text-align:center;margin:8px 0 0"><button class="link" id="kBack">Back</button></p>`,{locked:true});
@@ -1944,56 +1999,19 @@ function knownSpend(sp,acc,what,ok,back){
       if(!rtotal)o.textContent="Got it ✓ (couldn't read a total from it)";
       else if(Math.abs(rtotal-dec)<=0.05)o.innerHTML=`<span class="pos">Receipt says ${fmtMoney(rtotal)} ✓ matches</span>`;
       else o.innerHTML=`<span class="neg">The receipt says ${fmtMoney(rtotal)} but ${fmtMoney(dec)} is declared — ${rtotal>dec?`the extra ${fmtMoney(r2(Math.min(rtotal,sp.amount)-dec))} is unbudgeted`:"check the amount"}.</span>`;});};
-  const save=async(receiptPath)=>{const p=spendPayday(sp);const id=uid("ex");if(acc&&autoBalanced(acc.id))bankSyncSkip.add(id);
+  const save=async(receiptPath)=>{const p=spendPayday(sp);const id=uid("ex");
     const dec=declared(),rest=r2(sp.amount-dec);const ok0=ok;if(rest>=0.01)ok=()=>{toast(`The other ${fmtMoney(rest)} is unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:rest,id:sp.id+"_rest"},acc,`Rest of ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} — not declared`,ok0,ok0),800);};
     if(dec<0.01){ok&&ok();return;}
-    commit(()=>{const ex={id,label:what,amount:dec,done:true,paidAt:sp.at,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;p.expenses.push(ex);},
+    commit(()=>{const ex={id,label:what,amount:dec,done:true,paidAt:sp.at,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;p.expenses.push(ex);},
       `Added ${what} (${fmtMoney(dec)})`,true,`${settings.who||""} added ${what} ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""}${receiptPath?" with a receipt":" — no receipt"}`);
     ok&&ok();};
-  b.querySelector("#kGo").onclick=async()=>{if(!data)return;closeSheet(true);toast("Saving the receipt…");const path=await saveReceipt(data);setNoRecStrike(false);save(path);};
+  b.querySelector("#kGo").onclick=async()=>{if(!data)return;closeSheet(true);toast("Saving the receipt…");const path=await saveReceipt(data);save(path);};
   b.querySelector("#kNo").onclick=()=>{closeSheet(true);
-    if(strike){setNoRecStrike(false);toast("No receipt again — it's going in as Misc");addSpendAsMisc(sp,acc,`${what} (no receipt)`,ok,back);return;}
-    setNoRecStrike(true);save(null);
-    setTimeout(()=>{const w=openSheet(`<div style="font-size:34px">🧾</div><h3>Please make sure to get receipts</h3><p class="sub">This one's been accepted without a receipt. The next one without a receipt will be marked as Misc, and therefore an unbudgeted expense.</p><div class="sheet-foot"><button class="btn gold wide" id="wOk">OK</button></div>`);w.querySelector("#wOk").onclick=()=>{closeSheet();ok&&0;};},700);};
+    if(strike){toast("No receipt again — it's going in as Misc");addSpendAsMisc(sp,acc,`${what} (no receipt)`,ok,back);return;}
+    save(null);
+    setTimeout(()=>{const w=openSheet(`<div style="font-size:34px">🧾</div><h3>Please make sure to get receipts</h3><p class="sub">This one's been accepted without a receipt and stays budgeted as ${esc(what)}. This is your one warning: the next spend that isn't in the budget and has no receipt will be marked as Misc, and therefore an unbudgeted expense.</p><div class="sheet-foot"><button class="btn gold wide" id="wOk">OK</button></div>`);w.querySelector("#wOk").onclick=()=>{closeSheet();ok&&0;};},700);};
 }
 
-/* ---------- Starling: balances straight from the bank (personal access token, read-only) ---------- */
-const starlingCbs={};let starlingN=0;
-window.onStarling=function(id,code,body){const f=starlingCbs[id];delete starlingCbs[id];if(f)f(code,body);};
-function starlingGet(token,path){return new Promise((res,rej)=>{if(!native("starlingGet")){rej(new Error("Update the app to connect Starling"));return;}const id="s"+(++starlingN);
-  starlingCbs[id]=(code,body)=>{let j=null;try{j=JSON.parse(body);}catch(e){}if(code>=200&&code<300)res(j);else rej(new Error(code===401||code===403?"Starling didn't accept that token":"Couldn't reach Starling ("+(code||"offline")+")"));};
-  setTimeout(()=>{if(starlingCbs[id]){delete starlingCbs[id];rej(new Error("Starling took too long"));}},30000);
-  window.BudgetNative.starlingGet(token,path,id);});}
-async function starlingAccounts(token){const a=await starlingGet(token,"/api/v2/accounts");const list=(a&&a.accounts)||[];
-  for(const x of list){try{const bal=await starlingGet(token,`/api/v2/accounts/${x.accountUid}/balance`);x._bal=r2(((bal.effectiveBalance||bal.clearedBalance||{}).minorUnits||0)/100);}catch(e){x._bal=null;}}return list;}
-let starlingBusy=false;
-async function starlingSync(force){
-  const c=starlingCfg();if(!c||!c.token||starlingBusy)return;let last=0;try{last=+localStorage.getItem("budget_starling_last")||0;}catch(e){}
-  if(!force&&Date.now()-last<15*60000)return;starlingBusy=true;
-  try{const list=await starlingAccounts(c.token);try{localStorage.setItem("budget_starling_last",String(Date.now()));}catch(e){}
-    const changes=list.filter(x=>c.map[x.accountUid]&&x._bal!==null).map(x=>({acc:c.map[x.accountUid],v:x._bal})).filter(ch=>{const r=bankRec(ch.acc);return !r||Math.abs(r.amount-ch.v)>=0.005;});
-    if(changes.length)commit(()=>changes.forEach(ch=>{const at=Date.now();state.bank=state.bank.filter(x=>x.id!==ch.acc);state.bank.push({id:ch.acc,amount:ch.v,at,by:settings.who||"",auto:true,src:"Starling"});
-        state.bankLog.push({id:`bl_${ch.acc}_${at}_st`,acc:ch.acc,amount:ch.v,at,by:settings.who||"",auto:true,why:"From Starling"});}),null,false,
-      `Starling balances updated: ${changes.map(ch=>`${accName(ACCOUNTS.find(a=>a.id===ch.acc))} ${fmtMoney(ch.v)}`).join(", ")}`);
-    if(force)toast(changes.length?"Starling balances updated":"Starling balances are up to date");
-  }catch(e){if(force)toast(e.message);}finally{starlingBusy=false;}}
-function starlingSetup(){
-  const c=starlingCfg();const mine=ACCOUNTS.filter(a=>a.bank==="Starling"&&!a.savings&&canEdit(a));
-  const b=openSheet(`<h3>Connect Starling</h3><p class="sub">Read-only — the app can see balances, nothing else. On a computer, sign in at developer.starlingbank.com, connect your Starling account, then under <strong>Personal Access</strong> create a token with <strong>account:read</strong> and <strong>balance:read</strong> ticked, and paste it here.</p>
-    <div class="field" style="margin-top:10px"><label for="stTok">Personal access token</label><input class="inp" id="stTok" autocomplete="off" placeholder="eyJ…" value="${esc(c&&c.token||"")}"></div>
-    <div id="stOut"></div>
-    <div class="sheet-foot"><button class="btn ghost" id="stX">${c?"Disconnect":"Cancel"}</button><button class="btn gold" id="stGo">Connect</button></div>`,{tall:true});
-  b.querySelector("#stX").onclick=()=>{if(c){try{localStorage.removeItem("budget_starling");}catch(e){}toast("Starling disconnected");renderMore();}closeSheet();};
-  b.querySelector("#stGo").onclick=async()=>{const token=b.querySelector("#stTok").value.trim();if(token.length<20){toast("Paste the whole token");return;}
-    const out=b.querySelector("#stOut");out.innerHTML=`<p class="note">Talking to Starling…</p>`;
-    let list;try{list=await starlingAccounts(token);}catch(e){out.innerHTML=`<p class="note neg">${esc(e.message)}</p>`;return;}
-    if(!list.length){out.innerHTML=`<p class="note neg">No accounts found on that token.</p>`;return;}
-    const def=(x,k)=>(c&&c.map&&c.map[x.accountUid])||(k===0&&mine.find(a=>a.who===settings.who)?mine.find(a=>a.who===settings.who).id:"");
-    out.innerHTML=`<p class="note">Which account in the budget is each one?</p>${list.map((x,k)=>`<div class="field"><label>${esc(x.name||x.accountType||"Starling account")} · ${x._bal===null?"?":fmtMoney(x._bal)}</label><select class="inp" data-uid="${x.accountUid}"><option value="">Don't use</option>${mine.map(a=>`<option value="${a.id}" ${def(x,k)===a.id?"selected":""}>${esc(accName(a))}</option>`).join("")}</select></div>`).join("")}`;
-    const go=b.querySelector("#stGo");go.textContent="Save";go.onclick=()=>{const map={};b.querySelectorAll("[data-uid]").forEach(s=>{if(s.value)map[s.dataset.uid]=s.value;});
-      if(!Object.keys(map).length){toast("Pick at least one account");return;}
-      try{localStorage.setItem("budget_starling",JSON.stringify({token,map}));}catch(e){}closeSheet();toast("Starling connected");starlingSync(true);renderMore();};};
-}
 function spendsCard(){const n=spendQ().length;if(!n||!spendOn())return "";const tot=r2(spendQ().reduce((a,x)=>a+x.amount,0));
   return `<button class="ucard" id="cSpends" style="--mc:#59C2FF;margin-top:0"><span class="ucard-ic">💳</span><span style="flex:1;min-width:0"><span class="ucard-t">${n} spend${n===1?"":"s"} to sort<small> ${fmtMoney(tot)}</small></span><span class="ucard-s">Link to the budget, or say what they were</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
 
@@ -2277,9 +2295,11 @@ function paydayForm(id){
     <div class="field"><label for="pName">Name</label><input class="inp" id="pName" list="dlPd" autocomplete="off" placeholder="e.g. Universal Credit" value="${esc(p.name)}">${datalist("dlPd",state.paydays.map(x=>x.name))}</div>
     <div class="two"><div class="field"><label for="pDate">Date</label><input class="inp" id="pDate" type="date" value="${esc(defDate)}"></div>
     <div class="field"><label for="pInc">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="pInc" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${p.income===""?"":p.income}"></div></div></div>
+    <div class="field"><label for="pAcc">Paid into</label><select class="inp" id="pAcc"><option value="">Don't add it to the Bank page</option>${ACCOUNTS.filter(a=>!a.savings).map(a=>`<option value="${a.id}" ${(isNew?"":payInto(p))===a.id?"selected":""}>${esc(accName(a))}</option>`).join("")}</select></div>
     <div class="sheet-foot"><button class="btn ghost" id="pCancel">Cancel</button><button class="btn gold" id="pSave">${isNew?"Add payday":"Save"}</button></div>`);
-  const nm=b.querySelector("#pName"),inc=b.querySelector("#pInc");
-  nm.oninput=()=>{if(isNew&&!inc.value){const m=sortedPaydays().reverse().find(x=>x.name.toLowerCase()===nm.value.trim().toLowerCase());if(m)inc.value=m.income;}};
+  const nm=b.querySelector("#pName"),inc=b.querySelector("#pInc"),accSel=b.querySelector("#pAcc");let accTouched=false;accSel.onchange=()=>accTouched=true;
+  nm.oninput=()=>{if(isNew&&!inc.value){const m=sortedPaydays().reverse().find(x=>x.name.toLowerCase()===nm.value.trim().toLowerCase());if(m)inc.value=m.income;}
+    if(isNew&&!accTouched){const m=sortedPaydays().reverse().find(x=>x.name.toLowerCase()===nm.value.trim().toLowerCase());accSel.value=(m?payInto(m):payIntoName(nm.value))||"";}};
   if(isNew)setTimeout(()=>nm.focus(),280);
   b.querySelector("#pCancel").onclick=closeSheet;
   b.querySelector("#pSave").onclick=()=>{
@@ -2289,8 +2309,8 @@ function paydayForm(id){
     if(!isNew&&date!==p.date&&p.expenses.some(e=>isLocked(e)&&!e.done)&&!lockOpen()){closeSheet();lockGate(()=>paydayForm(id));return;}
     if(!isNew&&(income||0)<plannedOf(p)-0.005){toast(`Its outgoings add up to ${fmtMoney(plannedOf(p))} — move some first, there's no overdraft`);buzz(30);return;}
     closeSheet();buzz(10);let newId=null;
-    commit(()=>{if(isNew){newId=uid("pd");state.paydays.push({id:newId,month:date.slice(0,7),date,name,income:income||0,expenses:[]});openPaydays.add(newId);}
-      else{p.name=name;p.date=date;p.month=date.slice(0,7);p.income=income||0;}
+    commit(()=>{if(isNew){newId=uid("pd");const np={id:newId,month:date.slice(0,7),date,name,income:income||0,expenses:[]};if(accSel.value!==(payIntoName(name)||""))np.acc=accSel.value;state.paydays.push(np);openPaydays.add(newId);}
+      else{p.name=name;p.date=date;p.month=date.slice(0,7);p.income=income||0;if(accSel.value!==(payIntoName(name)||""))p.acc=accSel.value;else delete p.acc;}
       selectedMonth=date.slice(0,7);},isNew?`Added ${name} on ${fmtDayMonth(date)}`:null);
     if(currentView!=="paydays")go("paydays");scrollToPayday(newId||id);
   };
@@ -3209,21 +3229,20 @@ const MORE={
       on("#fixLoc",()=>{if(locStatus()==="foreground")window.BudgetNative.openAppSettings();else window.BudgetNative.askLocation();});
       r.querySelectorAll("[data-delshop]").forEach(b=>b.onclick=()=>{const x=state.shops.find(y=>y.id===b.dataset.delshop);commit(()=>{state.shops=state.shops.filter(y=>y!==x);},`Removed ${x.name}`);});}},
   banks:{t:"Bank connections",native:"takeBankSpends",
-    st(){const c=starlingCfg();return [spendOn()?(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()?"Spending alerts on":'<span class="neg">Spending alerts need access</span>'):"Spending alerts off",c?"Starling connected":""].filter(Boolean).join(" · ");},
-    html(){const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn();const c=starlingCfg();
-      return `<p class="sub">Both optional, and only on this phone.</p>
-      ${sw("spSw",spendOn(),"Spending alerts","Reads Monzo, Starling and Revolut notifications on this phone. Matching outgoings are ticked automatically; anything else is asked about once a day.")}
+    st(){return spendOn()?(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()?"Spending alerts on":'<span class="neg">Spending alerts need access</span>'):"Spending alerts off";},
+    html(){const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn();
+      return `<p class="sub">Reads the bank apps' notifications on this phone — nothing is sent anywhere.</p>
+      ${sw("spSw",spendOn(),"Spending alerts","Reads Monzo, Starling and Revolut notifications. Spends that match an outgoing are ticked, moves between your own accounts move the money on the Bank page, and money coming in is added. Anything else is asked about once a day.")}
       ${spendOn()&&!acc?`<button class="btn sm gold" id="spFix" style="margin:4px 0 8px">Allow notification access</button><p class="faint" style="font-size:12.5px;margin:0 0 8px">Find Budget in the list and switch it on. Only the three banking apps are read.</p>`:""}
       ${spendOn()&&native("overlayAllowed")?sw("ovSw",window.BudgetNative.overlayOn(),"Pop up over other apps",window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?'<span class="neg">Needs “Display over other apps” — tap Fix</span>':"A small card appears straight away when you spend, unless it already matches the budget"):""}
       ${spendOn()&&native("overlayAllowed")&&window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?`<button class="btn sm gold" id="ovFix" style="margin:4px 0 8px">Fix</button>`:""}
       ${spendOn()&&spendQ().length?`<button class="btn sm" id="spSort" style="margin-bottom:8px">Sort ${spendQ().length} spend${spendQ().length===1?"":"s"} now</button>`:""}
-      <div class="ins-sec"><div class="ins-h">Starling balances</div><p class="faint" style="font-size:12.5px;margin:0 0 8px">${c?`Connected — balances update by themselves (every 15 minutes while the app's open).`:"Update your Starling balance automatically, straight from Starling."}</p>
-      <div style="display:flex;gap:8px"><button class="btn sm ${c?"":"gold"}" id="stSet">${c?"Change":"Connect Starling"}</button>${c?`<button class="btn sm" id="stNow">Update now</button>`:""}</div></div>`;},
-    wire(r,on){on("#spSw",()=>{settings.spendAlerts=!spendOn();saveSettings();if(spendOn()&&!(window.BudgetNative.spendAccessOn&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();renderMore();});
+      <div class="ins-sec"><div class="ins-h">Paydays go into</div>${sortedPaydays().filter((x,i,a)=>a.findIndex(y=>y.name===x.name)===i&&payInto(x)).map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin:3px 0"><span>${esc(x.name)}</span><span class="faint">${esc(accName(ACCOUNTS.find(a=>a.id===payInto(x))))}</span></div>`).join("")}
+      <p class="faint" style="font-size:12.5px;margin:6px 0 0">On payday the money is added to that account on the Bank page by itself (from 15 Dec). Change it by editing the payday.</p></div>`;},
+    wire(r,on){on("#spSw",()=>{settings.spendAlerts=!spendOn();saveSettings();syncSpendNag();if(spendOn()&&!(window.BudgetNative.spendAccessOn&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();renderMore();});
       on("#spFix",()=>window.BudgetNative.openSpendAccess());
       on("#ovSw",()=>{const want=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(want);if(want&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();renderMore();});
-      on("#ovFix",()=>window.BudgetNative.openOverlaySettings());on("#spSort",()=>{closeSheet();maybeAskSpends(true);});
-      on("#stSet",()=>{closeSheet();setTimeout(starlingSetup,200);});on("#stNow",()=>starlingSync(true));}},
+      on("#ovFix",()=>window.BudgetNative.openOverlaySettings());on("#spSort",()=>{closeSheet();maybeAskSpends(true);});}},
   repeat:{t:"Repeating outgoings",
     st(){return state.recurring.length?`${state.recurring.length} set up`:"None yet";},
     html(){return `<p class="sub">Added to every future payday they're set on.</p>${state.recurring.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:12px">${state.recurring.map(r=>`<button class="row" data-rule="${esc(r.id)}" style="width:100%"><span class="row-main"><span class="row-t" style="display:block">${esc(r.label)}</span><span class="row-s" style="display:block">${r.freq==="monthly"?"First "+esc(r.paydayName)+" each month":"Every "+esc(r.paydayName)}</span></span><span class="row-amt num">${fmtMoney(r.amount)}</span></button>`).join("")}</div>`:`<p class="note">Turn on “Repeat” when adding a bill, or add one here.</p>`}
@@ -3402,6 +3421,7 @@ function applyTheme(){
   const bg=applyPalette(t)||(t==="light"?"#F4F3FA":"#14172E");
   document.querySelector('meta[name="theme-color"]').content=bg;
   if(native("setSystemBars"))window.BudgetNative.setSystemBars(bg,t==="light");
+  try{if(typeof pushWidget==="function"&&state)pushWidget();}catch(e){}
 }
 if(mq&&mq.addEventListener)mq.addEventListener("change",()=>{if(settings.theme==="system")applyTheme();});
 
@@ -3545,7 +3565,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew(true);},300);}setTimeout(()=>{try{processSpends();starlingSync();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew(true);},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -3567,7 +3587,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(gh.token&&!$("#sheet").classList.contains("on"))whatsNew();},1200);setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();starlingSync();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(gh.token&&!$("#sheet").classList.contains("on"))whatsNew();},1200);setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing

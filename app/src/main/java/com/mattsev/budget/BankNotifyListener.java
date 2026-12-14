@@ -20,8 +20,8 @@ import java.util.regex.Pattern;
 public class BankNotifyListener extends NotificationListenerService {
     static final String PREFS = "bank_spends";
     private static final Pattern AMOUNT = Pattern.compile("[-−]?\\s?£\\s?([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{2})?|[0-9]+(?:\\.[0-9]{2})?)");
-    private static final Pattern INCOMING = Pattern.compile("(?i)\\b(received|paid you|sent you|refund|refunded|credited|top ?up|topped up|deposit|money in|you got|incoming|interest|cashback|salary)\\b");
-    private static final Pattern NOT_SPEND = Pattern.compile("(?i)\\b(balance is|your balance|declined|failed|limit|reminder|statement|security|log ?in|sign ?in|verify|code|savings goal|round ?up|pot)\\b");
+    private static final Pattern INCOMING = Pattern.compile("(?i)\\b(received|paid you|sent you|transferred you|refund|refunded|credited|top ?up|topped up|deposit|money in|you got|you.ve got|incoming|interest|cashback|salary|has arrived|arrived)\\b");
+    private static final Pattern NOT_SPEND = Pattern.compile("(?i)\\b(balance is|your balance|declined|failed|limit|reminder|statement|security (alert|check|update)|log ?in|sign ?in|verify|code|savings goal|round ?up|pot|requested|request|owe)\\b");
 
     static String bankOf(String pkg) {
         if (pkg == null) return null;
@@ -31,39 +31,58 @@ public class BankNotifyListener extends NotificationListenerService {
         return null;
     }
 
+    private static final Pattern ACCT = Pattern.compile("^\\s*([A-Za-z][A-Za-z' ]{1,24}?)\\s*[•·|]\\s+");          // Starling: "Joint • You sent …"
+    private static final Pattern OWN = Pattern.compile("(?i)matthew\\s+wood|matt\\s+wood|sevgi|hudaverdi");
+    private static final Pattern IN_FROM = Pattern.compile("(?i)\\bfrom\\s+([^£\\n]{2,60}?)\\s*(?:[.!]|$)");
+    private static final Pattern X_SENT_YOU = Pattern.compile("(?i)^\\W*([^£\\n]{2,60}?)\\s+(?:sent|paid|transferred)\\s+you\\b");
+    private static final Pattern OUT_TO = Pattern.compile("(?i)\\b(?:to|into|at)\\s+([^£\\n]{2,60}?)\\s*(?:[.!]|$)");
+
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             String bank = bankOf(sbn.getPackageName());
             if (bank == null) return;
             Bundle ex = sbn.getNotification().extras;
             CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE), x = ex.getCharSequence(Notification.EXTRA_TEXT), big = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
-            String title = t == null ? "" : t.toString(), text = big != null ? big.toString() : (x == null ? "" : x.toString());
+            String title = t == null ? "" : t.toString().trim(), text = (big != null ? big.toString() : (x == null ? "" : x.toString())).trim();
+            if (title.equalsIgnoreCase(bank)) title = "";                       // Starling's title is just "Starling"
+            String acct = "";
+            Matcher am = ACCT.matcher(text);
+            if (am.find()) { acct = am.group(1).trim(); text = text.substring(am.end()); }
+            else { am = ACCT.matcher(title); if (am.find()) { acct = am.group(1).trim(); title = title.substring(am.end()); } }
+            if (acct.isEmpty() && Pattern.compile("(?i)\\bjoint\\b").matcher(title).find()) acct = "Joint";
             String all = (title + " " + text).trim();
-            if (all.isEmpty() || INCOMING.matcher(all).find() || NOT_SPEND.matcher(all).find()) return;
+            if (all.isEmpty() || NOT_SPEND.matcher(all).find()) return;
             Matcher m = AMOUNT.matcher(all);
             if (!m.find()) return;
             double amount = Double.parseDouble(m.group(1).replace(",", ""));
             if (amount <= 0) return;
-            // merchant: "at Tesco", "to Greggs", or the other line of the notification
-            String merchant = "";
-            Matcher at = Pattern.compile("(?i)\\b(?:at|to|from)\\s+([^.£\\n]{2,40})").matcher(all);
-            if (at.find()) merchant = at.group(1).trim();
-            else { String other = AMOUNT.matcher(title).find() ? text : title; merchant = other.replaceAll("£\\s?[0-9.,]+", "").replaceAll("(?i)you spent|spent|payment|paid", "").trim(); }
-            if (merchant.length() > 40) merchant = merchant.substring(0, 40);
-            String id = add(this, bank, amount, merchant, all, sbn.getPostTime());
-            if (id != null) SpendOverlay.maybeShow(this, id, bank, amount, merchant);
+            boolean in = INCOMING.matcher(all).find();
+            String party = "";
+            if (in) {
+                Matcher f = IN_FROM.matcher(all); Matcher sy = X_SENT_YOU.matcher(text); Matcher sy2 = X_SENT_YOU.matcher(title);
+                if (f.find()) party = f.group(1); else if (sy.find()) party = sy.group(1); else if (sy2.find()) party = sy2.group(1);
+                else party = AMOUNT.matcher(title).find() ? text : title;
+            } else {
+                Matcher to = OUT_TO.matcher(all);
+                if (to.find()) party = to.group(1);
+                else { String other = AMOUNT.matcher(title).find() ? text : title; party = other; }
+            }
+            party = party.replaceAll("£\\s?[0-9.,]+", "").replaceAll("(?i)\\b(you('ve)? (spent|sent|received|paid)|spent|payment|paid|received)\\b", "").replaceAll("[\\p{So}\\p{Cn}]", "").trim();
+            if (party.length() > 60) party = party.substring(0, 60);
+            String id = add(this, bank, amount, party, all, sbn.getPostTime(), in ? "in" : "out", acct);
+            if (id != null && !in && !OWN.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party.replaceAll("\\s*\\([^)]*\\)", ""));
         } catch (Exception ignored) {}
     }
 
-    static synchronized String add(Context c, String bank, double amount, String merchant, String raw, long at) {
+    static synchronized String add(Context c, String bank, double amount, String merchant, String raw, long at, String kind, String acct) {
         try {
             SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             JSONArray q = new JSONArray(p.getString("q", "[]"));
-            String key = bank + "|" + amount + "|" + merchant + "|" + (at / 60000);   // same spend posted twice within a minute
+            String key = bank + "|" + kind + "|" + acct + "|" + amount + "|" + merchant + "|" + (at / 60000);   // same spend posted twice within a minute
             for (int i = 0; i < q.length(); i++) if (key.equals(q.getJSONObject(i).optString("key"))) return null;
             JSONObject o = new JSONObject();
             o.put("key", key); o.put("id", "sp_" + at + "_" + Math.abs(key.hashCode() % 100000)); o.put("bank", bank); o.put("amount", amount);
-            o.put("merchant", merchant); o.put("raw", raw.length() > 160 ? raw.substring(0, 160) : raw); o.put("at", at);
+            o.put("merchant", merchant); o.put("kind", kind); o.put("acct", acct); o.put("raw", raw.length() > 160 ? raw.substring(0, 160) : raw); o.put("at", at);
             q.put(o);
             while (q.length() > 300) q.remove(0);
             p.edit().putString("q", q.toString()).apply();

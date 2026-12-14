@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.os.Build;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -44,11 +46,35 @@ public class BudgetWidget extends AppWidgetProvider {
     private static String money2(double v) { return NumberFormat.getCurrencyInstance(Locale.UK).format(v); }
     private static String iso(Calendar c) { return new SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(c.getTime()); }
 
+    private static void tint(RemoteViews v, int id, int c) {
+        if (Build.VERSION.SDK_INT >= 31) v.setColorStateList(id, "setBackgroundTintList", ColorStateList.valueOf(c));
+    }
+    /** colour everything to match the app */
+    private static void paint(RemoteViews v, Pal p) {
+        tint(v, R.id.w_root, p.surface);
+        tint(v, R.id.w_leftbox, p.s2);
+        tint(v, R.id.w_next, Pal.mix(p.surface, p.gold, p.light ? 0.16f : 0.2f));
+        v.setTextColor(R.id.w_next, p.light ? p.goldText : p.gold);
+        for (int id : new int[]{R.id.w_day0, R.id.w_day1, R.id.w_day2, R.id.w_day3}) tint(v, id, p.s3);
+        v.setInt(R.id.w_div, "setBackgroundColor", p.line);
+        if (Build.VERSION.SDK_INT >= 31) {
+            v.setColorStateList(R.id.w_bar, "setProgressTintList", ColorStateList.valueOf(p.good));
+            v.setColorStateList(R.id.w_bar, "setProgressBackgroundTintList", ColorStateList.valueOf(p.s3));
+        }
+        v.setTextColor(R.id.w_title, p.text); v.setTextColor(R.id.w_bank, p.text);
+        for (int id : new int[]{R.id.w_lbl_bank, R.id.w_today_t, R.id.w_more}) v.setTextColor(id, p.faint);
+        for (int id : new int[]{R.id.w_accn0, R.id.w_accn1, R.id.w_accn2, R.id.w_lbl_after, R.id.w_today_total}) v.setTextColor(id, p.muted);
+        for (int id : new int[]{R.id.w_accv0, R.id.w_accv1, R.id.w_accv2, R.id.w_l0, R.id.w_l1, R.id.w_l2, R.id.w_l3, R.id.w_a0, R.id.w_a1, R.id.w_a2, R.id.w_a3}) v.setTextColor(id, p.text);
+        v.setTextColor(R.id.w_clear, p.good);
+    }
+
     static RemoteViews build(Context ctx) {
         RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_budget);
         Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         String raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null);
+        Pal pal = Pal.load(ctx);
+        paint(v, pal);
         int[] rows = {R.id.w_row0, R.id.w_row1, R.id.w_row2, R.id.w_row3}, labels = {R.id.w_l0, R.id.w_l1, R.id.w_l2, R.id.w_l3}, amts = {R.id.w_a0, R.id.w_a1, R.id.w_a2, R.id.w_a3}, dots = {R.id.w_dot0, R.id.w_dot1, R.id.w_dot2, R.id.w_dot3}, daysV = {R.id.w_day0, R.id.w_day1, R.id.w_day2, R.id.w_day3};
         if (raw == null) {
             v.setTextViewText(R.id.w_bank, "—");
@@ -108,7 +134,7 @@ public class BudgetWidget extends AppWidgetProvider {
                 double pot = bankTotal + incoming;
                 v.setViewVisibility(R.id.w_leftbox, View.VISIBLE);
                 v.setTextViewText(R.id.w_left, money(leftAfter));
-                v.setTextColor(R.id.w_left, leftAfter < 0 ? 0xFFFF7A6B : 0xFF4FD8A8);
+                v.setTextColor(R.id.w_left, leftAfter < 0 ? pal.bad : pal.good);
                 int prog = pot <= 0 ? 0 : (int) Math.max(0, Math.min(1000, Math.round(leftAfter / pot * 1000)));
                 v.setProgressBar(R.id.w_bar, 1000, prog, false);
             } else v.setViewVisibility(R.id.w_leftbox, View.GONE);
@@ -128,10 +154,10 @@ public class BudgetWidget extends AppWidgetProvider {
                         String when = late ? "?" : dd.equals(today) ? "TODAY" : dayF.format(inF.parse(dd)).toUpperCase(Locale.UK);
                         v.setViewVisibility(rows[i], View.VISIBLE);
                         v.setTextViewText(daysV[i], when);
-                        v.setTextColor(daysV[i], late ? 0xFFFF7A6B : dd.equals(today) ? 0xFFFFB547 : 0xCCFFFFFF);
+                        v.setTextColor(daysV[i], late ? pal.bad : dd.equals(today) ? pal.goldText : pal.muted);
                         v.setTextViewText(labels[i], it.optString("l"));
                         v.setTextViewText(amts[i], money(it.optDouble("a")));
-                        v.setInt(dots[i], "setColorFilter", late ? 0xFFFF7A6B : android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
+                        v.setInt(dots[i], "setColorFilter", late ? pal.bad : android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
                     } else v.setViewVisibility(rows[i], View.GONE);
                 }
                 int moreWeek = 0; for (int i = rows.length; i < up.size(); i++) if (up.get(i).optString("d").compareTo(week) <= 0) moreWeek++;

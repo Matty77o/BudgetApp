@@ -67,6 +67,18 @@ public class SpendOverlay {
             lp.gravity = Gravity.TOP;
             lp.y = (int) (28 * ctx.getResources().getDisplayMetrics().density);
             View card = v.findViewById(R.id.ov_card);
+            Pal pal = Pal.load(ctx);
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{pal.s2, pal.surface, pal.light ? pal.surface : pal.bg});
+            bg.setCornerRadius(26 * dp); bg.setStroke(Math.max(1, Math.round(dp)), pal.line);
+            card.setBackground(bg);
+            ((TextView) v.findViewById(R.id.ov_title)).setTextColor(pal.text);
+            ((TextView) v.findViewById(R.id.ov_sub)).setTextColor(pal.muted);
+            ((TextView) v.findViewById(R.id.ov_msg)).setTextColor(pal.muted);
+            ((TextView) v.findViewById(R.id.ov_x)).setTextColor(pal.faint);
+            TextView later = v.findViewById(R.id.ov_later), go = v.findViewById(R.id.ov_go);
+            android.graphics.drawable.GradientDrawable lb = new android.graphics.drawable.GradientDrawable(); lb.setCornerRadius(18 * dp); lb.setColor(pal.s3); later.setBackground(lb); later.setTextColor(pal.text);
+            android.graphics.drawable.GradientDrawable gb = new android.graphics.drawable.GradientDrawable(); gb.setCornerRadius(18 * dp); gb.setColor(pal.gold); go.setBackground(gb); go.setTextColor(pal.goldInk);
             Runnable close = () -> { card.animate().translationY(-card.getHeight() - 200).alpha(0f).setDuration(220).withEndAction(() -> hide(wm)).start(); };
             v.findViewById(R.id.ov_x).setOnClickListener(x -> close.run());
             v.findViewById(R.id.ov_later).setOnClickListener(x -> close.run());

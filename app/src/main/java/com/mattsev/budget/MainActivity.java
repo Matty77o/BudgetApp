@@ -844,6 +844,7 @@ public class MainActivity extends Activity {
             main.post(() -> { try { expectReturn = true; startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception e) { openAppSettings(); } });
         }
         @JavascriptInterface public String takeBankSpends() { return BankNotifyListener.take(MainActivity.this); }
+        @JavascriptInterface public void setSpendNag(boolean show) { SpendNag.set(MainActivity.this, show); }
         @JavascriptInterface public boolean overlayAllowed() { return SpendOverlay.allowed(MainActivity.this); }
         @JavascriptInterface public boolean overlayOn() { return SpendOverlay.enabled(MainActivity.this); }
         @JavascriptInterface public void setOverlayOn(boolean on) { getSharedPreferences(BankNotifyListener.PREFS, Context.MODE_PRIVATE).edit().putBoolean("overlay", on).apply(); }
