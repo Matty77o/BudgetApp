@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="12dp" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/ov_card" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/overlay_bg" android:elevation="14dp" android:padding="16dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:layout_width="36dp" android:layout_height="36dp" android:src="@mipmap/ic_launcher_round"/>
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="12dp">
+                <TextView android:id="@+id/ov_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#B3FFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"/>
+                <TextView android:id="@+id/ov_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+            </LinearLayout>
+            <TextView android:id="@+id/ov_x" android:layout_width="32dp" android:layout_height="32dp" android:gravity="center" android:text="✕" android:textColor="#99FFFFFF" android:textSize="16sp"/>
+        </LinearLayout>
+        <TextView android:id="@+id/ov_msg" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#CCFFFFFF" android:textSize="13sp" android:layout_marginTop="10dp" android:text="This isn't in the budget yet. Want to sort it now?"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="12dp">
+            <TextView android:id="@+id/ov_later" android:layout_width="0dp" android:layout_weight="1" android:layout_height="40dp" android:gravity="center" android:background="@drawable/overlay_btn2" android:text="Later" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold"/>
+            <FrameLayout android:layout_width="10dp" android:layout_height="1dp"/>
+            <TextView android:id="@+id/ov_go" android:layout_width="0dp" android:layout_weight="1.4" android:layout_height="40dp" android:gravity="center" android:background="@drawable/overlay_btn" android:text="Sort it now" android:textColor="#1B1F3B" android:textSize="14sp" android:textStyle="bold"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

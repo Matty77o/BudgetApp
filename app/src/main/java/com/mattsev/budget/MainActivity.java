@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        SpendOverlay.appInFront = true;
         expectReturn = false;
         if (signingIn) pollNow = true;   // check GitHub straight away when coming back from the browser
         if (pendingInstall != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
@@ -246,6 +247,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        SpendOverlay.appInFront = false;
         stoppedAt = System.currentTimeMillis();
         leftForReal = !expectReturn && !authInProgress;
         // with no grace period, lock straight away as before
@@ -833,13 +835,46 @@ public class MainActivity extends Activity {
             });
         }
 
+        // ---------- bank spending alerts (reads Monzo / Starling / Revolut notifications) ----------
+        @JavascriptInterface public boolean spendAccessOn() {
+            String flat = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return flat != null && flat.contains(getPackageName());
+        }
+        @JavascriptInterface public void openSpendAccess() {
+            main.post(() -> { try { expectReturn = true; startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception e) { openAppSettings(); } });
+        }
+        @JavascriptInterface public String takeBankSpends() { return BankNotifyListener.take(MainActivity.this); }
+        @JavascriptInterface public boolean overlayAllowed() { return SpendOverlay.allowed(MainActivity.this); }
+        @JavascriptInterface public boolean overlayOn() { return SpendOverlay.enabled(MainActivity.this); }
+        @JavascriptInterface public void setOverlayOn(boolean on) { getSharedPreferences(BankNotifyListener.PREFS, Context.MODE_PRIVATE).edit().putBoolean("overlay", on).apply(); }
+        @JavascriptInterface public void openOverlaySettings() {
+            main.post(() -> { try { expectReturn = true; startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { openAppSettings(); } });
+        }
+
+        /** Starling personal access token calls go through here (the bank's API won't talk to a web page directly). */
+        @JavascriptInterface public void starlingGet(String token, String path, String cbId) {
+            new Thread(() -> {
+                int code = 0; String body = "";
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://api.starlingbank.com" + path).openConnection();
+                    c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                    c.setRequestProperty("Authorization", "Bearer " + token); c.setRequestProperty("Accept", "application/json");
+                    code = c.getResponseCode();
+                    java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (in != null) { java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) bo.write(b, 0, n); body = bo.toString("UTF-8"); }
+                } catch (Exception e) { body = String.valueOf(e.getMessage()); }
+                final String js = "window.onStarling && window.onStarling(" + JSONObject.quote(cbId) + "," + code + "," + JSONObject.quote(body) + ")";
+                main.post(() -> { if (webView != null) webView.evaluateJavascript(js, null); });
+            }).start();
+        }
+
         /** Home-screen widget data (bank, today's outgoings, next paydays). */
         @JavascriptInterface public void setWidgetData(String json) { BudgetWidget.save(MainActivity.this, json); }
 
         /** Close the app completely (used when someone won't sign in). */
         @JavascriptInterface public void closeApp() { main.post(() -> finishAndRemoveTask()); }
 
-        @JavascriptInterface public int bridgeVersion() { return 11; }
+        @JavascriptInterface public int bridgeVersion() { return 12; }
     }
 
     private void runDeviceFlow() {

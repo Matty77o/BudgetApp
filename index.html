@@ -748,7 +748,8 @@ window.onCurrentPlace=function(lat,lng,acc){
 };
 function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),dn=toR(d-b);const h=Math.sin(dl/2)**2+Math.cos(toR(a))*Math.cos(toR(c))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
 window.onQuickSpend=function(){
-  if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}}
+  if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}
+    if(act&&act.startsWith("spend:")){processSpends();const i=spendQ().findIndex(x=>x.id===act.slice(6));if(i>=0){closeSheet(true);setTimeout(()=>sortSpend(i),300);}return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
   if(currentView!=="home")go("home");billForm(p.id,null,{label:place,done:true,title:`Spent at ${place}?`});};
@@ -971,6 +972,7 @@ function permChecks(){
     {id:"sms",icon:"💬",name:"Send texts",why:"Texting the person you borrowed from when a repayment goes",need:loansLive,ok:!!st.sms,
       fix:()=>{BN.askSms();setTimeout(()=>{const s2=permStatus();if(s2&&!s2.sms)BN.openAppSettings();},1200);}},
     {id:"install",icon:"⬆️",name:"Install updates",why:"Installing the update that's waiting",need:!!upd,ok:!!st.install,fix:()=>BN.openInstallSettings()},
+    {id:"spend",icon:"💳",name:"Notification access",why:"Spending alerts from your banking apps",need:!!spendOn()&&native("spendAccessOn"),ok:!!(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()),fix:()=>window.BudgetNative.openSpendAccess()},
     {id:"battery",icon:"🔋",name:"Unrestricted battery",why:"Stops the phone delaying reminders and shop alerts",need:notifUse,ok:!!st.battery,soft:true,fix:()=>BN.openBatterySettings()}
   ].filter(x=>x.need);
 }
@@ -1391,13 +1393,13 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
-  const miscStrip=miscHomeCard();
+  const miscStrip=miscHomeCard()+spendsCard();
   el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -1820,6 +1822,180 @@ function miscHomeCard(){
     <span style="flex:1;min-width:0"><span class="ucard-t">Unbudgeted · ${sc.started?`level ${sc.level}`:"from 15 Dec"}<small> ${sc.started?esc(L.name):""}</small></span>
       <span class="ucard-bar">${MISC_LEVELS.slice(1).map(x=>`<i style="background:${x.n<=sc.level?x.color:"var(--surface-2)"}"></i>`).join("")}</span>
       <span class="ucard-s">${line}</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
+
+/* ================= Bank connections: spending alerts + Starling balances ================= */
+/* spending alerts are on unless someone turns them off */
+function spendOn(){return settings.spendAlerts!==false;}
+/* ---------- "what's new" after an update ---------- */
+function whatsNew(force){
+  const b0=myBuild();if(!b0&&!force)return;let seen=0;try{seen=+localStorage.getItem("budget_seen_build")||0;}catch(e){}
+  if(!force&&seen>=b0)return;if(!force&&$("#sheet").classList.contains("on"))return;
+  try{localStorage.setItem("budget_seen_build",String(b0));}catch(e){}
+  const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn(),ov=native("overlayOn")&&window.BudgetNative.overlayOn(),ovOk=native("overlayAllowed")&&window.BudgetNative.overlayAllowed();
+  const item=(ic,t,d)=>`<div style="display:flex;gap:12px;align-items:flex-start;margin-top:12px"><span style="font-size:22px;line-height:1.2">${ic}</span><span><strong>${t}</strong><br><span class="faint" style="font-size:13px;line-height:1.45">${d}</span></span></div>`;
+  const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Budget</h3><p class="sub">You've just updated. Here's what it does now.</p>
+    ${item("💳","Spending alerts","When you spend with Monzo, Starling or Revolut, Budget reads the bank's notification. If it matches an outgoing, it's ticked for you. If not, you're asked once a day what it was — link it, type what it was (with a receipt), or it goes in as unbudgeted. Only those three apps are read and nothing leaves your phone.")}
+    <div class="panel" style="padding:10px 12px;margin-top:8px">${sw("wnSp",spendOn(),"Spending alerts",spendOn()&&!acc?'<span class="neg">Needs notification access — tap Allow below</span>':"On by default — switch off any time in Settings → Bank connections")}
+      ${spendOn()&&!acc?`<button class="btn sm gold" id="wnAcc" style="margin-top:6px">Allow notification access</button>`:""}
+      ${native("overlayOn")?sw("wnOv",ov,"Pop up over other apps",ov&&!ovOk?'<span class="neg">Needs “Display over other apps” — tap Allow below</span>':"A small card the moment you spend something that isn't in the budget"):""}
+      ${native("overlayOn")&&ov&&!ovOk?`<button class="btn sm gold" id="wnOvOk" style="margin-top:6px">Allow display over other apps</button>`:""}</div>
+    ${item("🧾","Receipts check the amount","The receipt photo is read and compared with what you say it was for. Anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
+    ${item("🏦","Starling balances by themselves","Connect Starling in Settings → Bank connections and your balance updates straight from the bank.")}
+    ${item("📱","Home-screen widget","Long-press your home screen → Widgets → Budget: your money, what's coming up and the next payday.")}
+    ${item("🔒","App lock that isn't annoying","Pop into Starling and back without your fingerprint — choose how long in Settings → This phone.")}
+    <div class="sheet-foot"><button class="btn gold wide" id="wnOk">Got it</button></div>`,{tall:true});
+  const re=()=>{closeSheet(true);setTimeout(()=>whatsNew(true),150);};
+  const on=(id,f)=>{const x=b.querySelector(id);if(x)x.onclick=f;};
+  on("#wnSp",()=>{settings.spendAlerts=!spendOn();saveSettings();if(spendOn()&&!acc)window.BudgetNative.openSpendAccess();re();});
+  on("#wnAcc",()=>window.BudgetNative.openSpendAccess());
+  on("#wnOv",()=>{const w=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(w);if(w&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();re();});
+  on("#wnOvOk",()=>window.BudgetNative.openOverlaySettings());
+  on("#wnOk",()=>{closeSheet();updateBell();});
+  window.__wnOpen=true;
+}
+function spendQ(){try{return JSON.parse(localStorage.getItem("budget_spend_q")||"[]");}catch(e){return [];}}
+function setSpendQ(a){try{localStorage.setItem("budget_spend_q",JSON.stringify(a.slice(-200)));}catch(e){}}
+function myAccFor(bank){const who=settings.who;return ACCOUNTS.find(a=>!a.savings&&a.bank===bank&&a.who===who)||ACCOUNTS.find(a=>!a.savings&&a.bank===bank&&a.who==="Joint")||null;}
+function starlingCfg(){try{return JSON.parse(localStorage.getItem("budget_starling")||"null");}catch(e){return null;}}
+function autoBalanced(accId){const c=starlingCfg();return !!(c&&c.map&&Object.values(c.map).includes(accId));}
+const wordsOf=s=>(s||"").toLowerCase().replace(/[^a-z ]/g," ").split(/\s+/).filter(w=>w.length>=3);
+function spendCands(sp){const d=new Date(sp.at).toISOString().slice(0,10);const out=[];
+  sortedPaydays().forEach(p=>{if(p.date<addDaysISO(d,-21)||p.date>addDaysISO(d,7))return;p.expenses.forEach(e=>out.push({p,e,diff:Math.abs(effAmt(e)-sp.amount),near:Math.abs(new Date(p.date)-new Date(d))}));});
+  return out;}
+/* returns "skip" (already accounted for), {link:...} (auto) or null (ask) */
+function autoMatch(sp){const acc=myAccFor(sp.bank);const exact=spendCands(sp).filter(c=>c.diff<0.01);
+  if(exact.some(c=>c.e.spend||(c.e.done&&c.e.paidAt&&Math.abs(c.e.paidAt-sp.at)<4*864e5&&(!acc||c.e.acc===acc.id))))return "skip";
+  const open=exact.filter(c=>!c.e.done).sort((a,b)=>a.near-b.near);
+  if(!sp.merchant||!open.length)return null;
+  const mc=detectCat(sp.merchant),mw=wordsOf(sp.merchant);
+  const fit=open.find(c=>catOf(c.e)===mc&&mc!=="other"||wordsOf(c.e.label).some(w=>mw.includes(w)));
+  return fit?{link:fit,acc}:null;}
+function linkSpend(sp,p,e,acc,extra){
+  if(acc&&autoBalanced(acc.id))bankSyncSkip.add(e.id);   // Starling balance comes from the bank itself
+  const x=state.paydays.find(q=>q.id===p.id).expenses.find(y=>y.id===e.id);
+  x.done=true;x.paidAt=x.paidAt||sp.at;if(acc){x.acc=acc.id;delete x.noAcc;}x.spend={id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at};
+  if(sp.amount<effAmt(x)-0.005)x.actual=sp.amount;Object.assign(x,extra||{});}
+function processSpends(){
+  if(!spendOn()||!native("takeBankSpends"))return;
+  let got=[];try{got=JSON.parse(window.BudgetNative.takeBankSpends()||"[]");}catch(e){}
+  if(!got.length)return;
+  const q=spendQ();const linked=[];
+  got.forEach(sp=>{if(q.some(x=>x.id===sp.id))return;const m=autoMatch(sp);
+    if(m==="skip")return;
+    if(m&&m.link){linked.push({sp,m});return;}
+    q.push(sp);});
+  setSpendQ(q);
+  if(linked.length)commit(()=>linked.forEach(({sp,m})=>linkSpend(sp,m.link.p,m.link.e,m.acc)),
+    linked.length===1?`Linked ${fmtMoney(linked[0].sp.amount)} at ${linked[0].sp.merchant} to ${linked[0].m.link.e.label}`:`Linked ${linked.length} spends to the budget`,true,
+    linked.map(({sp,m})=>`${fmtMoney(sp.amount)} at ${sp.merchant} (${sp.bank}) linked to ${m.link.e.label}`).join("; "));
+  else renderAll();
+}
+function noRecStrike(){try{return localStorage.getItem("budget_norec_strike")==="1";}catch(e){return false;}}
+function setNoRecStrike(on){try{if(on)localStorage.setItem("budget_norec_strike","1");else localStorage.removeItem("budget_norec_strike");}catch(e){}}
+function maybeAskSpends(force){
+  const q=spendQ();if(!q.length)return;const t=getTodayISO();
+  if(!force){let last="";try{last=localStorage.getItem("budget_spend_ask")||"";}catch(e){}if(last===t)return;if($("#sheet").classList.contains("on"))return;}
+  try{localStorage.setItem("budget_spend_ask",t);}catch(e){}
+  sortSpend(0);}
+function sortSpend(i){
+  const q=spendQ();if(i>=q.length){toast("All sorted 👍");renderAll();return;}
+  const sp=q[i];const acc=myAccFor(sp.bank);const d=new Date(sp.at);
+  const cands=spendCands(sp).filter(c=>!c.e.done&&!c.e.spend).sort((a,b)=>a.diff-b.diff||a.near-b.near).slice(0,4);
+  const b=openSheet(`<div class="faint" style="font-size:13px">${q.length>1?`${i+1} of ${q.length} · `:""}${esc(sp.bank)}${acc?` · ${esc(accName(acc))}`:""}</div>
+    <h3 style="margin-top:4px">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""}</h3>
+    <p class="sub">${d.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"short"})}, ${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}. What was it?</p>
+    ${cands.length?`<div class="ins-h" style="margin-top:12px">Link it to an outgoing</div>${cands.map((c,k)=>`<button class="menu-item" data-k="${k}" style="display:flex;align-items:center;gap:10px"><span class="bdot" style="background:${CAT_BY_ID[catOf(c.e)].color}"></span><span style="flex:1;text-align:left">${esc(c.e.label)}<br><small class="faint">${esc(c.p.name)} · ${fmtDayMonth(c.p.date)}</small></span><span class="num ${c.diff<0.01?"pos":""}">${fmtMoney(effAmt(c.e))}</span></button>`).join("")}`:""}
+    <div class="ins-h" style="margin-top:14px">Or it's something else</div>
+    <div class="field" style="margin-top:4px"><input class="inp" id="spWhat" placeholder="What was it? e.g. Bus fare, lunch" value="${esc(sp.merchant||"")}"></div>
+    <div class="two"><button class="btn" id="spKnown">I know what it was</button><button class="btn ghost" id="spMisc">Don't know</button></div>
+    <p style="text-align:center;margin:10px 0 0"><button class="link" id="spLater">Ask me tomorrow</button></p>`,{tall:true});
+  const done=()=>{const q2=spendQ().filter(x=>x.id!==sp.id);setSpendQ(q2);closeSheet(true);setTimeout(()=>sortSpend(i),250);};
+  b.querySelectorAll("[data-k]").forEach(x=>x.onclick=()=>{const c=cands[+x.dataset.k];closeSheet(true);const over=r2(sp.amount-effAmt(c.e));
+    commit(()=>linkSpend(sp,c.p,c.e,acc),`Linked to ${c.e.label}`,true,`${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} linked to ${c.e.label}`);
+    if(over>=0.01){toast(`${fmtMoney(over)} more than budgeted — that part's unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:over,id:sp.id+"_over"},acc,`Over the budget for ${c.e.label}`,()=>done(),()=>done()),900);}else done();});
+  b.querySelector("#spLater").onclick=()=>{closeSheet(true);setTimeout(()=>sortSpend(i+1),200);};
+  b.querySelector("#spMisc").onclick=()=>{closeSheet(true);addSpendAsMisc(sp,acc,`Don't know — ${sp.merchant||sp.bank}`,()=>done(),()=>sortSpend(i));};
+  b.querySelector("#spKnown").onclick=()=>{const what=b.querySelector("#spWhat").value.trim();if(what.length<2){toast("Say what it was");return;}closeSheet(true);knownSpend(sp,acc,what,()=>done(),()=>sortSpend(i));};
+}
+function spendPayday(sp){const d=new Date(sp.at).toISOString().slice(0,10);return [...sortedPaydays()].reverse().find(q=>q.date<=d)||sortedPaydays()[0];}
+function addSpendAsMisc(sp,acc,what,ok,back){
+  miscGate({amount:sp.amount,what}).then(rec=>{if(!rec){back&&back();return;}
+    const p=spendPayday(sp);const id=uid("ex");if(acc&&autoBalanced(acc.id))bankSyncSkip.add(id);
+    commit(()=>{p.expenses.push({id,label:"Misc",amount:sp.amount,done:true,paidAt:sp.at,acc:acc?acc.id:undefined,misc:rec,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}});},
+      `${fmtMoney(sp.amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} as unbudgeted (Misc) — level ${rec.level}: ${rec.reason}`);
+    ok&&ok();});}
+function knownSpend(sp,acc,what,ok,back){
+  const strike=noRecStrike();
+  const b=openSheet(`<h3>Receipt for ${esc(what)}</h3><p class="sub">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""} — add a photo of the receipt.</p>
+    <div class="field" style="margin-top:10px"><label for="kAmt">How much of it was for ${esc(what)}?</label><div class="money-inp"><span>£</span><input class="inp num" id="kAmt" type="number" inputmode="decimal" step="0.01" value="${sp.amount.toFixed(2)}"></div><div class="faint" id="kRest" style="font-size:12.5px;margin-top:4px"></div></div>
+    ${strike?`<p class="verdict bad" style="margin-top:10px">Last time there was no receipt. Without one this time, it'll be marked as Misc (unbudgeted).</p>`:""}
+    <div class="field" style="margin-top:10px"><input type="file" id="kRec" accept="image/*" capture="environment" class="inp"><div id="kRecOut" class="faint" style="font-size:12.5px;margin-top:4px"></div></div>
+    <div class="sheet-foot"><button class="btn ghost" id="kNo">No receipt</button><button class="btn gold" id="kGo" disabled>Save</button></div>
+    <p style="text-align:center;margin:8px 0 0"><button class="link" id="kBack">Back</button></p>`,{locked:true});
+  let data=null,rtotal=null;const amtI=b.querySelector("#kAmt");
+  const declared=()=>Math.min(sp.amount,Math.max(0,r2(parseFloat(amtI.value)||0)));
+  const showRest=()=>{const rest=r2(sp.amount-declared());b.querySelector("#kRest").innerHTML=rest>=0.01?`<span class="neg">The other ${fmtMoney(rest)} will be unbudgeted (Misc).</span>`:"";};
+  amtI.oninput=showRest;
+  b.querySelector("#kBack").onclick=()=>{closeSheet(true);back&&back();};
+  b.querySelector("#kRec").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const o=b.querySelector("#kRecOut");o.textContent="Getting the photo ready…";
+    try{data=await compressImage(f);o.textContent="Got it ✓";b.querySelector("#kGo").disabled=false;}catch(e){o.textContent="Couldn't open that photo";}
+    o.textContent="Got it ✓ — reading the total…";
+    readReceiptTotal(f).then(rr=>{rtotal=rr&&rr.total;const dec=declared();
+      if(!rtotal)o.textContent="Got it ✓ (couldn't read a total from it)";
+      else if(Math.abs(rtotal-dec)<=0.05)o.innerHTML=`<span class="pos">Receipt says ${fmtMoney(rtotal)} ✓ matches</span>`;
+      else o.innerHTML=`<span class="neg">The receipt says ${fmtMoney(rtotal)} but ${fmtMoney(dec)} is declared — ${rtotal>dec?`the extra ${fmtMoney(r2(Math.min(rtotal,sp.amount)-dec))} is unbudgeted`:"check the amount"}.</span>`;});};
+  const save=async(receiptPath)=>{const p=spendPayday(sp);const id=uid("ex");if(acc&&autoBalanced(acc.id))bankSyncSkip.add(id);
+    const dec=declared(),rest=r2(sp.amount-dec);const ok0=ok;if(rest>=0.01)ok=()=>{toast(`The other ${fmtMoney(rest)} is unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:rest,id:sp.id+"_rest"},acc,`Rest of ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} — not declared`,ok0,ok0),800);};
+    if(dec<0.01){ok&&ok();return;}
+    commit(()=>{const ex={id,label:what,amount:dec,done:true,paidAt:sp.at,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;p.expenses.push(ex);},
+      `Added ${what} (${fmtMoney(dec)})`,true,`${settings.who||""} added ${what} ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""}${receiptPath?" with a receipt":" — no receipt"}`);
+    ok&&ok();};
+  b.querySelector("#kGo").onclick=async()=>{if(!data)return;closeSheet(true);toast("Saving the receipt…");const path=await saveReceipt(data);setNoRecStrike(false);save(path);};
+  b.querySelector("#kNo").onclick=()=>{closeSheet(true);
+    if(strike){setNoRecStrike(false);toast("No receipt again — it's going in as Misc");addSpendAsMisc(sp,acc,`${what} (no receipt)`,ok,back);return;}
+    setNoRecStrike(true);save(null);
+    setTimeout(()=>{const w=openSheet(`<div style="font-size:34px">🧾</div><h3>Please make sure to get receipts</h3><p class="sub">This one's been accepted without a receipt. The next one without a receipt will be marked as Misc, and therefore an unbudgeted expense.</p><div class="sheet-foot"><button class="btn gold wide" id="wOk">OK</button></div>`);w.querySelector("#wOk").onclick=()=>{closeSheet();ok&&0;};},700);};
+}
+
+/* ---------- Starling: balances straight from the bank (personal access token, read-only) ---------- */
+const starlingCbs={};let starlingN=0;
+window.onStarling=function(id,code,body){const f=starlingCbs[id];delete starlingCbs[id];if(f)f(code,body);};
+function starlingGet(token,path){return new Promise((res,rej)=>{if(!native("starlingGet")){rej(new Error("Update the app to connect Starling"));return;}const id="s"+(++starlingN);
+  starlingCbs[id]=(code,body)=>{let j=null;try{j=JSON.parse(body);}catch(e){}if(code>=200&&code<300)res(j);else rej(new Error(code===401||code===403?"Starling didn't accept that token":"Couldn't reach Starling ("+(code||"offline")+")"));};
+  setTimeout(()=>{if(starlingCbs[id]){delete starlingCbs[id];rej(new Error("Starling took too long"));}},30000);
+  window.BudgetNative.starlingGet(token,path,id);});}
+async function starlingAccounts(token){const a=await starlingGet(token,"/api/v2/accounts");const list=(a&&a.accounts)||[];
+  for(const x of list){try{const bal=await starlingGet(token,`/api/v2/accounts/${x.accountUid}/balance`);x._bal=r2(((bal.effectiveBalance||bal.clearedBalance||{}).minorUnits||0)/100);}catch(e){x._bal=null;}}return list;}
+let starlingBusy=false;
+async function starlingSync(force){
+  const c=starlingCfg();if(!c||!c.token||starlingBusy)return;let last=0;try{last=+localStorage.getItem("budget_starling_last")||0;}catch(e){}
+  if(!force&&Date.now()-last<15*60000)return;starlingBusy=true;
+  try{const list=await starlingAccounts(c.token);try{localStorage.setItem("budget_starling_last",String(Date.now()));}catch(e){}
+    const changes=list.filter(x=>c.map[x.accountUid]&&x._bal!==null).map(x=>({acc:c.map[x.accountUid],v:x._bal})).filter(ch=>{const r=bankRec(ch.acc);return !r||Math.abs(r.amount-ch.v)>=0.005;});
+    if(changes.length)commit(()=>changes.forEach(ch=>{const at=Date.now();state.bank=state.bank.filter(x=>x.id!==ch.acc);state.bank.push({id:ch.acc,amount:ch.v,at,by:settings.who||"",auto:true,src:"Starling"});
+        state.bankLog.push({id:`bl_${ch.acc}_${at}_st`,acc:ch.acc,amount:ch.v,at,by:settings.who||"",auto:true,why:"From Starling"});}),null,false,
+      `Starling balances updated: ${changes.map(ch=>`${accName(ACCOUNTS.find(a=>a.id===ch.acc))} ${fmtMoney(ch.v)}`).join(", ")}`);
+    if(force)toast(changes.length?"Starling balances updated":"Starling balances are up to date");
+  }catch(e){if(force)toast(e.message);}finally{starlingBusy=false;}}
+function starlingSetup(){
+  const c=starlingCfg();const mine=ACCOUNTS.filter(a=>a.bank==="Starling"&&!a.savings&&canEdit(a));
+  const b=openSheet(`<h3>Connect Starling</h3><p class="sub">Read-only — the app can see balances, nothing else. On a computer, sign in at developer.starlingbank.com, connect your Starling account, then under <strong>Personal Access</strong> create a token with <strong>account:read</strong> and <strong>balance:read</strong> ticked, and paste it here.</p>
+    <div class="field" style="margin-top:10px"><label for="stTok">Personal access token</label><input class="inp" id="stTok" autocomplete="off" placeholder="eyJ…" value="${esc(c&&c.token||"")}"></div>
+    <div id="stOut"></div>
+    <div class="sheet-foot"><button class="btn ghost" id="stX">${c?"Disconnect":"Cancel"}</button><button class="btn gold" id="stGo">Connect</button></div>`,{tall:true});
+  b.querySelector("#stX").onclick=()=>{if(c){try{localStorage.removeItem("budget_starling");}catch(e){}toast("Starling disconnected");renderMore();}closeSheet();};
+  b.querySelector("#stGo").onclick=async()=>{const token=b.querySelector("#stTok").value.trim();if(token.length<20){toast("Paste the whole token");return;}
+    const out=b.querySelector("#stOut");out.innerHTML=`<p class="note">Talking to Starling…</p>`;
+    let list;try{list=await starlingAccounts(token);}catch(e){out.innerHTML=`<p class="note neg">${esc(e.message)}</p>`;return;}
+    if(!list.length){out.innerHTML=`<p class="note neg">No accounts found on that token.</p>`;return;}
+    const def=(x,k)=>(c&&c.map&&c.map[x.accountUid])||(k===0&&mine.find(a=>a.who===settings.who)?mine.find(a=>a.who===settings.who).id:"");
+    out.innerHTML=`<p class="note">Which account in the budget is each one?</p>${list.map((x,k)=>`<div class="field"><label>${esc(x.name||x.accountType||"Starling account")} · ${x._bal===null?"?":fmtMoney(x._bal)}</label><select class="inp" data-uid="${x.accountUid}"><option value="">Don't use</option>${mine.map(a=>`<option value="${a.id}" ${def(x,k)===a.id?"selected":""}>${esc(accName(a))}</option>`).join("")}</select></div>`).join("")}`;
+    const go=b.querySelector("#stGo");go.textContent="Save";go.onclick=()=>{const map={};b.querySelectorAll("[data-uid]").forEach(s=>{if(s.value)map[s.dataset.uid]=s.value;});
+      if(!Object.keys(map).length){toast("Pick at least one account");return;}
+      try{localStorage.setItem("budget_starling",JSON.stringify({token,map}));}catch(e){}closeSheet();toast("Starling connected");starlingSync(true);renderMore();};};
+}
+function spendsCard(){const n=spendQ().length;if(!n||!spendOn())return "";const tot=r2(spendQ().reduce((a,x)=>a+x.amount,0));
+  return `<button class="ucard" id="cSpends" style="--mc:#59C2FF;margin-top:0"><span class="ucard-ic">💳</span><span style="flex:1;min-width:0"><span class="ucard-t">${n} spend${n===1?"":"s"} to sort<small> ${fmtMoney(tot)}</small></span><span class="ucard-s">Link to the budget, or say what they were</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
 
 /* ---------- per-account insights ---------- */
 let accDays=30;
@@ -2981,6 +3157,7 @@ const IC={
   phone:'<path d="M17 1H7c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zm0 18H7V5h10v14z"/>',
   shop:'<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/>',
   repeat:'<path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>',
+  banks:'<path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/>',
   display:'<path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/>',
   backup:'<path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>',
   activity:'<path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>'
@@ -3031,6 +3208,22 @@ const MORE={
       on("#shopSw",()=>{settings.shopAlerts=!settings.shopAlerts;saveSettings();if(settings.shopAlerts&&locStatus()!=="background")window.BudgetNative.askLocation();if(settings.shopAlerts&&native("askNotifications"))window.BudgetNative.askNotifications();pushShops();renderMore();});
       on("#fixLoc",()=>{if(locStatus()==="foreground")window.BudgetNative.openAppSettings();else window.BudgetNative.askLocation();});
       r.querySelectorAll("[data-delshop]").forEach(b=>b.onclick=()=>{const x=state.shops.find(y=>y.id===b.dataset.delshop);commit(()=>{state.shops=state.shops.filter(y=>y!==x);},`Removed ${x.name}`);});}},
+  banks:{t:"Bank connections",native:"takeBankSpends",
+    st(){const c=starlingCfg();return [spendOn()?(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()?"Spending alerts on":'<span class="neg">Spending alerts need access</span>'):"Spending alerts off",c?"Starling connected":""].filter(Boolean).join(" · ");},
+    html(){const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn();const c=starlingCfg();
+      return `<p class="sub">Both optional, and only on this phone.</p>
+      ${sw("spSw",spendOn(),"Spending alerts","Reads Monzo, Starling and Revolut notifications on this phone. Matching outgoings are ticked automatically; anything else is asked about once a day.")}
+      ${spendOn()&&!acc?`<button class="btn sm gold" id="spFix" style="margin:4px 0 8px">Allow notification access</button><p class="faint" style="font-size:12.5px;margin:0 0 8px">Find Budget in the list and switch it on. Only the three banking apps are read.</p>`:""}
+      ${spendOn()&&native("overlayAllowed")?sw("ovSw",window.BudgetNative.overlayOn(),"Pop up over other apps",window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?'<span class="neg">Needs “Display over other apps” — tap Fix</span>':"A small card appears straight away when you spend, unless it already matches the budget"):""}
+      ${spendOn()&&native("overlayAllowed")&&window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?`<button class="btn sm gold" id="ovFix" style="margin:4px 0 8px">Fix</button>`:""}
+      ${spendOn()&&spendQ().length?`<button class="btn sm" id="spSort" style="margin-bottom:8px">Sort ${spendQ().length} spend${spendQ().length===1?"":"s"} now</button>`:""}
+      <div class="ins-sec"><div class="ins-h">Starling balances</div><p class="faint" style="font-size:12.5px;margin:0 0 8px">${c?`Connected — balances update by themselves (every 15 minutes while the app's open).`:"Update your Starling balance automatically, straight from Starling."}</p>
+      <div style="display:flex;gap:8px"><button class="btn sm ${c?"":"gold"}" id="stSet">${c?"Change":"Connect Starling"}</button>${c?`<button class="btn sm" id="stNow">Update now</button>`:""}</div></div>`;},
+    wire(r,on){on("#spSw",()=>{settings.spendAlerts=!spendOn();saveSettings();if(spendOn()&&!(window.BudgetNative.spendAccessOn&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();renderMore();});
+      on("#spFix",()=>window.BudgetNative.openSpendAccess());
+      on("#ovSw",()=>{const want=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(want);if(want&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();renderMore();});
+      on("#ovFix",()=>window.BudgetNative.openOverlaySettings());on("#spSort",()=>{closeSheet();maybeAskSpends(true);});
+      on("#stSet",()=>{closeSheet();setTimeout(starlingSetup,200);});on("#stNow",()=>starlingSync(true));}},
   repeat:{t:"Repeating outgoings",
     st(){return state.recurring.length?`${state.recurring.length} set up`:"None yet";},
     html(){return `<p class="sub">Added to every future payday they're set on.</p>${state.recurring.length?`<div class="rows" style="--row-bg:var(--surface-2);background:var(--surface-2);margin-top:12px">${state.recurring.map(r=>`<button class="row" data-rule="${esc(r.id)}" style="width:100%"><span class="row-main"><span class="row-t" style="display:block">${esc(r.label)}</span><span class="row-s" style="display:block">${r.freq==="monthly"?"First "+esc(r.paydayName)+" each month":"Every "+esc(r.paydayName)}</span></span><span class="row-amt num">${fmtMoney(r.amount)}</span></button>`).join("")}</div>`:`<p class="note">Turn on “Repeat” when adding a bill, or add one here.</p>`}
@@ -3352,7 +3545,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew(true);},300);}setTimeout(()=>{try{processSpends();starlingSync();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -3374,7 +3567,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(gh.token&&!$("#sheet").classList.contains("on"))whatsNew();},1200);setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();starlingSync();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
