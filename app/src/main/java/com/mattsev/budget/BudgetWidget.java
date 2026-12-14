@@ -132,7 +132,8 @@ public class BudgetWidget extends AppWidgetProvider {
                         v.setInt(dots[i], "setColorFilter", android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
                     } else v.setViewVisibility(rows[i], View.GONE);
                 }
-                if (up.size() > rows.length) { v.setViewVisibility(R.id.w_more, View.VISIBLE); v.setTextViewText(R.id.w_more, "+" + (up.size() - rows.length) + " more coming up"); }
+                int moreWeek = 0; for (int i = rows.length; i < up.size(); i++) if (up.get(i).optString("d").compareTo(week) <= 0) moreWeek++;
+                if (up.size() > rows.length) { v.setViewVisibility(R.id.w_more, View.VISIBLE); v.setTextViewText(R.id.w_more, moreWeek > 0 ? "+" + moreWeek + " more this week" : "Tap to see what's next"); }
                 else v.setViewVisibility(R.id.w_more, View.GONE);
             }
         } catch (Exception e) {
