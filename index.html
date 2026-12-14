@@ -983,10 +983,11 @@ function flushAdjustments(force){try{
     t+=` · ${fmtMoney(getPaydaySpare(m.a.p))} spare on ${m.a.name}, ${fmtMoney(getPaydaySpare(m.b.p))} on ${m.b.name}`;lines.push(t);});
   per.forEach(g=>{const {down,up}=g;if(!down.length&&!up.length)return;
     const sd=r2(down.reduce((t,x)=>t+x.d,0)),su=r2(up.reduce((t,x)=>t+x.d,0));let t;
+    // only money moving between outgoings, or from an outgoing into spare, is worth telling the other phone about
     if(down.length&&up.length){t=`moved ${fmtMoney(Math.min(sd,su))} from ${down.map(x=>x.l).join(", ")} to ${up.map(x=>x.l).join(", ")} (${[...down,...up].map(desc).join("; ")})`;
-      if(sd-su>=0.005)t+=` — ${fmtMoney(r2(sd-su))} left as spare`;else if(su-sd>=0.005)t+=` — ${fmtMoney(r2(su-sd))} more taken from spare`;}
+      if(sd-su>=0.005)t+=` — ${fmtMoney(r2(sd-su))} left as spare`;}
     else if(down.length)t=`${down.length===1&&!down[0].gone?"reduced ":""}${down.map(desc).join("; ")} — ${fmtMoney(sd)} left as spare`;
-    else t=`${up.length===1&&!up[0].isNew?"increased ":""}${up.map(desc).join("; ")} — ${fmtMoney(su)} ${up.every(x=>x.isNew)?"":"more "}from spare`;
+    else return;   // just added or raised something — the normal activity line covers it
     lines.push(`${who} ${t} on ${where(g)}${g.p?` · ${fmtMoney(getPaydaySpare(g.p))} spare now`:""}`);});
   lines.forEach(text=>state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text,kind:"adjust"}));
   saveState();if(currentView==="home"||$("#nList"))renderAll();
