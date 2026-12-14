@@ -822,7 +822,10 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public int bridgeVersion() { return 10; }
+        /** Close the app completely (used when someone won't sign in). */
+        @JavascriptInterface public void closeApp() { main.post(() -> finishAndRemoveTask()); }
+
+        @JavascriptInterface public int bridgeVersion() { return 11; }
     }
 
     private void runDeviceFlow() {

@@ -3309,11 +3309,11 @@ function signPromptBody(){
       <div class="two" style="margin-top:12px"><button class="btn" id="spCopy">Copy code</button><button class="btn gold" id="spOpen">Open GitHub</button></div>
       <p class="note" style="margin:10px 0 0" id="spWait">${gh.waitNote||"Waiting for GitHub…"}</p></div>`
     :`${err?`<p class="note" style="color:var(--bad);font-weight:600">${esc(err)} — try again.</p>`:""}<div class="sheet-foot"><button class="btn gold wide" id="spGo" ${gh.signing?"disabled":""}>${gh.signing?"Getting a code…":"Sign in with GitHub"}</button></div>`}
-    <p style="text-align:center;margin:10px 0 0"><button class="link" id="spLater">Not now</button></p>`;
+    <p style="text-align:center;margin:10px 0 0"><button class="link" id="spLater">Close the app</button></p>
+    <p class="faint" style="text-align:center;font-size:12px;margin:4px 0 0">The app can't be used without signing in.</p>`;
 }
 function signPrompt(force){
   if(gh.token||!native("startGithubSignIn"))return;
-  if(!force&&!signPromptOpen){let snooze=0;try{snooze=+localStorage.getItem("budget_sign_snooze")||0;}catch(e){}if(Date.now()<snooze)return;}
   if(signPromptOpen&&!($("#sheet").classList.contains("on")&&$("#sheetBody #spLater")))signPromptOpen=false;
   if(signPromptOpen){const sb=$("#sheetBody");if(sb){sb.innerHTML=signPromptBody();wireSignPrompt(sb);}return;}
   if($("#sheet").classList.contains("on")&&!signPromptOpen)return;
@@ -3324,13 +3324,13 @@ function wireSignPrompt(b){
   on("#spGo",()=>{buzz(10);gh.signError=null;beginGithubDeviceFlow();signPrompt();});
   on("#spCopy",()=>{copyText(gh.code||"");toast("Code copied");});
   on("#spOpen",()=>{const u=gh.verify||"https://github.com/login/device";if(native("openExternal"))window.BudgetNative.openExternal(u);else window.open(u,"_blank","noopener");});
-  on("#spLater",()=>{signPromptOpen=false;closeSheet(true);try{localStorage.setItem("budget_sign_snooze",String(Date.now()+12*36e5));}catch(e){}toast("OK — it'll ask again in 12 hours. Changes stay on this phone until then.");});
+  on("#spLater",()=>{if(native("closeApp"))window.BudgetNative.closeApp();else toast("Sign in to use the app");});
 }
 window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've already approved it, it'll finish when the connection's back.";const w=$("#spWait");if(w)w.textContent=gh.waitNote;};
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
-window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");localStorage.removeItem("budget_sign_snooze");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
+window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token&&!gh.signing)setTimeout(()=>{if(!$("#sheet").classList.contains("on"))signPrompt();},1200);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -3352,7 +3352,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(!gh.token&&!$("#sheet").classList.contains("on"))signPrompt();setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
