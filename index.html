@@ -556,6 +556,207 @@ input[type=number]{-moz-appearance:textfield}
 "use strict";
 /* In a web browser the budget is only kept for this tab: everything goes in session storage and is gone when the tab closes.
    (The Android app keeps its copy in its own private storage, as before.) */
+/* ---------- Liz's review: a read-only dashboard opened from a one-time link ----------
+   The link is …/BudgetApp/#liz=<id>.<key>. The review (budget, unbudgeted spending, receipts, statements) sits
+   scrambled on a hidden branch of the public repo; only the key after the # can open it, and the key never
+   leaves her browser. Built for a laptop first; nothing here can change the budget. */
+(function(){const m=/^#liz=([a-z0-9]+)\.([A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m)return;
+  history.replaceState(null,"",location.pathname);
+  const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const money=(v,dp=2)=>(v<0?"−":"")+"£"+Math.abs(Number(v)||0).toLocaleString("en-GB",{minimumFractionDigits:dp,maximumFractionDigits:dp});
+  const k0=v=>money(v,Math.abs(v)>=1000?0:2);
+  const day=iso=>new Date((iso||"").length===10?iso+"T12:00":iso).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+  const dshort=ms=>new Date(ms).toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+  const when=ms=>new Date(ms).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  const css=`
+  html,body{background:var(--bg)}
+  .lz{min-height:100vh;color:var(--text);font-family:inherit}
+  .lz-wrap{max-width:1200px;margin:0 auto;padding:0 28px 80px}
+  .lz-top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .lz-bar{max-width:1200px;margin:0 auto;padding:16px 28px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .lz-bar img{width:36px;height:36px}
+  .lz-title{font-size:20px;font-weight:800;letter-spacing:-.01em}
+  .lz-meta{color:var(--muted);font-size:13px}
+  .lz-ro{margin-left:auto;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 12px;white-space:nowrap}
+  .lz-tabs{max-width:1200px;margin:0 auto;padding:12px 28px 0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+  .lz-tab{flex:none;border:0;background:none;color:var(--muted);font:inherit;font-size:14.5px;font-weight:650;padding:10px 14px 12px;cursor:pointer;border-bottom:2.5px solid transparent}
+  .lz-tab.on{color:var(--text);border-bottom-color:var(--gold)}
+  .lz-tab kbd{font:inherit;font-size:11px;color:var(--faint);margin-left:6px}
+  .lz-page{display:none;padding-top:24px;animation:lzIn .25s ease}
+  .lz-page.on{display:block}
+  @keyframes lzIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.lz-page{animation:none}}
+  .lz-g{display:grid;gap:16px}
+  .lz-k4{grid-template-columns:repeat(4,1fr)}
+  .lz-2{grid-template-columns:1.35fr 1fr}
+  .lz-2e{grid-template-columns:1fr 1fr}
+  @media (max-width:900px){.lz-k4{grid-template-columns:1fr 1fr}.lz-2,.lz-2e{grid-template-columns:1fr}.lz-wrap,.lz-bar,.lz-tabs{padding-left:16px;padding-right:16px}}
+  .lz-card{background:var(--surface);border-radius:22px;padding:20px 22px;min-width:0}
+  .lz-h{font-size:13px;color:var(--muted);margin:0 0 4px;font-weight:600}
+  .lz-h2{font-size:16px;font-weight:750;margin:0 0 2px}
+  .lz-note{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+  .lz-kpi{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+  .lz-sub{color:var(--muted);font-size:12.5px;margin-top:4px}
+  .lz-ins{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5}
+  .lz-ins:first-of-type{border-top:0;padding-top:4px}
+  .lz-ins i{font-style:normal;font-size:18px;flex:none;width:28px;text-align:center}
+  table.lz-t{width:100%;border-collapse:collapse;font-size:13.5px}
+  .lz-t th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface)}
+  .lz-t td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  .lz-t td.n,.lz-t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .lz-t tr:last-child td{border-bottom:0}
+  .lz-scroll{max-height:560px;overflow:auto;margin:0 -10px}
+  .lz-pill{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+  .lz-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+  .lz-ok{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+  .lz-mut{background:var(--surface-2);color:var(--muted)}
+  .lz-link{border:0;background:none;color:var(--gold-text);font:inherit;font-weight:650;cursor:pointer;padding:0}
+  .lz-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .lz-legend span{display:inline-flex;align-items:center;gap:6px}
+  .lz-legend b{width:10px;height:10px;border-radius:3px;display:inline-block}
+  svg.lz-c{width:100%;height:auto;display:block;overflow:visible}
+  svg.lz-c text{fill:var(--muted);font-size:11px;font-family:inherit}
+  .lz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+  .lz-th{border:0;padding:0;background:var(--surface);border-radius:18px;overflow:hidden;cursor:pointer;color:inherit;font:inherit;text-align:left}
+  .lz-th img{width:100%;height:200px;object-fit:cover;display:block;background:var(--surface-2)}
+  .lz-th span{display:block;padding:10px 12px;font-size:13px}
+  .lz-box{position:fixed;inset:0;z-index:20;background:rgba(5,6,15,.94);display:none;flex-direction:column}
+  .lz-box.on{display:flex}
+  .lz-box img,.lz-box iframe{flex:1;min-height:0;object-fit:contain;width:100%;border:0}
+  .lz-box nav{display:flex;align-items:center;gap:10px;padding:14px 18px;color:#fff}
+  .lz-box nav button{border:0;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:700;border-radius:999px;padding:10px 18px;cursor:pointer}
+  .lz-msg{max-width:420px;margin:20vh auto 0;text-align:center;padding:24px}
+  .lz-dl{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:999px;background:var(--surface-2);color:var(--text);text-decoration:none;font-weight:700;font-size:14px}`;
+  document.head.insertAdjacentHTML("beforeend",`<style>${css}</style>`);
+  const shell=inner=>{document.body.innerHTML=`<div class="lz">${inner}</div>`;};
+  shell(`<div class="lz-msg"><div style="font-size:40px">🔐</div><h2 style="margin:12px 0 6px">Opening the review…</h2><p style="color:var(--muted)">Unlocking it in this browser.</p></div>`);
+  const fail=(t,d)=>shell(`<div class="lz-msg"><div style="font-size:40px">⏳</div><h2 style="margin:12px 0 6px">${esc(t)}</h2><p style="color:var(--muted);line-height:1.5">${esc(d)}</p></div>`);
+  (async()=>{let d;try{
+    const r=await fetch(`https://api.github.com/repos/Matty77o/BudgetApp/contents/review.bin?ref=review-${m[1]}`,{headers:{Accept:"application/vnd.github.raw"},cache:"no-store"});
+    if(r.status===404)return fail("This link has run out","Review links only work for 24 hours. Ask Matt to send a new one.");
+    if(!r.ok)return fail("Couldn't open the review","GitHub didn't answer just now — try again in a minute.");
+    const u8=new Uint8Array(await r.arrayBuffer());
+    const kb=m[2].replace(/-/g,"+").replace(/_/g,"/");const key=Uint8Array.from(atob(kb+"===".slice((kb.length+3)%4)),c=>c.charCodeAt(0));
+    const k=await crypto.subtle.importKey("raw",key,{name:"AES-GCM"},false,["decrypt"]);
+    d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u8.subarray(0,12)},k,u8.subarray(12))));
+  }catch(e){return fail("Couldn't open the review","The link may be incomplete — make sure the whole link was copied.");}
+    if(Date.now()>d.expires)return fail("This link has run out","Review links only work for 24 hours. Ask Matt to send a new one.");
+    render(d);})();
+
+  /* ---- little SVG charts ---- */
+  const PAL=["#FFB547","#6FD3C1","#8B6CF0","#FF7A6B","#59C2FF","#F5D76E","#FF8FC7","#9BE564","#B9A8FF","#7FA8FF"];
+  const niceMax=v=>{if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));const n=v/p;return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p;};
+  function bars(groups,series,{h=240}={}){   // groups:[{label,values:[...] }], series:[{name,color}]
+    const W=720,pad={l:56,r:10,t:10,b:34},iw=W-pad.l-pad.r,ih=h-pad.t-pad.b;const mx=niceMax(Math.max(1,...groups.flatMap(g=>g.values)));
+    const gw=iw/Math.max(1,groups.length),bw=Math.min(26,(gw-10)/series.length);let o=`<svg class="lz-c" viewBox="0 0 ${W} ${h}" role="img">`;
+    for(let i=0;i<=4;i++){const y=pad.t+ih-ih*i/4;o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pad.l-8}" y="${y+4}" text-anchor="end">${money(mx*i/4,0)}</text>`;}
+    groups.forEach((g,i)=>{const x0=pad.l+gw*i+(gw-bw*series.length)/2;g.values.forEach((v,j)=>{const bh=ih*Math.max(0,v)/mx;
+      o+=`<rect x="${x0+j*bw+1}" y="${pad.t+ih-bh}" width="${bw-2}" height="${bh}" rx="4" fill="${series[j].color}"><title>${esc(g.label)} · ${esc(series[j].name)}: ${money(v)}</title></rect>`;});
+      o+=`<text x="${pad.l+gw*i+gw/2}" y="${h-12}" text-anchor="middle">${esc(g.label)}</text>`;});
+    return o+`</svg><div class="lz-legend">${series.map(s=>`<span><b style="background:${s.color}"></b>${esc(s.name)}</span>`).join("")}</div>`;}
+  function lines(series,{h=260,from,to}={}){   // series:[{name,color,pts:[[t,v]]}]
+    const W=720,pad={l:62,r:14,t:12,b:30},iw=W-pad.l-pad.r,ih=h-pad.t-pad.b;const all=series.flatMap(s=>s.pts);if(!all.length)return `<p class="lz-note">Not enough history yet.</p>`;
+    const t0=from||Math.min(...all.map(p=>p[0])),t1=to||Math.max(...all.map(p=>p[0]),t0+864e5);const mn=Math.min(0,...all.map(p=>p[1]));const step=niceMax((Math.max(1,...all.map(p=>p[1]))-mn)/4);const lo=Math.floor(mn/step)*step,hi=lo+step*4;
+    const X=t=>pad.l+iw*(t-t0)/(t1-t0||1),Y=v=>pad.t+ih-ih*(v-lo)/(hi-lo||1);let o=`<svg class="lz-c" viewBox="0 0 ${W} ${h}" role="img">`;
+    for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pad.l-8}" y="${y+4}" text-anchor="end">${money(v,0)}</text>`;}
+    if(lo<0)o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)" stroke-dasharray="3 4"/>`;
+    for(let i=0;i<=5;i++){const t=t0+(t1-t0)*i/5;o+=`<text x="${X(t)}" y="${h-8}" text-anchor="middle">${dshort(t)}</text>`;}
+    series.forEach(s=>{if(!s.pts.length)return;const pts=[...s.pts].sort((a,b)=>a[0]-b[0]);let dd="";pts.forEach((p,i)=>{const x=X(p[0]),y=Y(p[1]);dd+=i?`H${x.toFixed(1)}V${y.toFixed(1)}`:`M${x.toFixed(1)},${y.toFixed(1)}`;});
+      dd+=`H${X(t1).toFixed(1)}`;o+=`<path d="${dd}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round"/>`;
+      pts.forEach(p=>o+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="${s.color}"><title>${esc(s.name)} · ${when(p[0])}: ${money(p[1])}</title></circle>`);});
+    return o+`</svg><div class="lz-legend">${series.filter(s=>s.pts.length).map(s=>`<span><b style="background:${s.color}"></b>${esc(s.name)}</span>`).join("")}</div>`;}
+  function donut(segs,{size=210,center=""}={}){const tot=segs.reduce((a,s)=>a+s.v,0)||1;const R=80,r=52,c=105;let a0=-Math.PI/2,o=`<svg class="lz-c" viewBox="0 0 210 210" style="max-width:${size}px;margin:0 auto">`;
+    segs.forEach(s=>{const a1=a0+2*Math.PI*s.v/tot;const big=a1-a0>Math.PI?1:0;const p=(rr,a)=>`${(c+rr*Math.cos(a)).toFixed(2)},${(c+rr*Math.sin(a)).toFixed(2)}`;
+      if(s.v>0)o+=`<path d="M${p(R,a0)}A${R},${R} 0 ${big} 1 ${p(R,a1-0.0001)}L${p(r,a1-0.0001)}A${r},${r} 0 ${big} 0 ${p(r,a0)}Z" fill="${s.color}"><title>${esc(s.name)}: ${money(s.v)} (${Math.round(s.v/tot*100)}%)</title></path>`;a0=a1;});
+    return o+`<text x="105" y="102" text-anchor="middle" style="fill:var(--text);font-size:17px;font-weight:800">${center}</text><text x="105" y="122" text-anchor="middle">total</text></svg>`;}
+  function hbars(rows,{color="var(--gold)"}={}){const mx=Math.max(1,...rows.map(r=>r.v));
+    return rows.map(r=>`<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;font-size:13.5px;gap:10px"><span>${esc(r.name)}</span><b style="font-variant-numeric:tabular-nums${r.neg?";color:var(--bad)":""}">${r.disp||money(r.v)}</b></div>
+      <div style="height:8px;border-radius:5px;background:var(--surface-2);margin-top:5px;overflow:hidden"><i style="display:block;height:100%;width:${(r.v/mx*100).toFixed(1)}%;background:${r.color||color};border-radius:5px"></i></div>${r.sub?`<div class="lz-sub">${esc(r.sub)}</div>`:""}</div>`).join("");}
+
+  function render(d){
+    const files=d.files||[];const src=f=>`data:${f.mime};base64,${f.b64}`;const lv=d.level;const misc=d.misc||[];
+    const hrs=Math.max(1,Math.round((d.expires-Date.now())/36e5));
+    const pds=d.paydays||[];const past=pds.filter(p=>p.date<=d.day),ahead=pds.filter(p=>p.date>d.day);
+    // spending by category (past paydays + this month)
+    const cats={};pds.filter(p=>p.date<=d.day||p.date.slice(0,7)===d.day.slice(0,7)).forEach(p=>p.items.forEach(e=>{const c=e.misc?"Unbudgeted (Misc)":e.cat;cats[c]=(cats[c]||0)+e.amount;}));
+    const catRows=Object.entries(cats).map(([name,v],i)=>({name,v:Math.round(v*100)/100})).sort((a,b)=>b.v-a.v);
+    catRows.forEach((r,i)=>r.color=r.name==="Unbudgeted (Misc)"?"var(--bad)":PAL[i%PAL.length]);
+    const catTot=catRows.reduce((a,r)=>a+r.v,0);
+    // unbudgeted over time: running total
+    let run=0;const cum=misc.slice().sort((a,b)=>a.at-b.at).map(x=>[x.at,run=Math.round((run+x.amount)*100)/100]);
+    const withRec=misc.filter(x=>x.receipt!=null).length;const byWho={};misc.forEach(x=>{const w=x.by||"Unknown";byWho[w]=(byWho[w]||0)+x.amount;});
+    const byWhy={};misc.forEach(x=>{const k=(x.reason||"Other").trim().toLowerCase().replace(/^\w/,c=>c.toUpperCase());byWhy[k]=(byWhy[k]||0)+x.amount;});
+    // bank balances over time
+    const accNames=[...new Set((d.bankLog||[]).map(x=>x.acc))];
+    const balSeries=accNames.filter(n=>(d.bankLog||[]).some(x=>x.acc===n&&Math.abs(x.amount)>=0.005)).map((n,i)=>({name:n,pts:(d.bankLog||[]).filter(x=>x.acc===n).map(x=>[x.at,x.amount])}));
+    // insights in plain words
+    const ins=[];
+    const biggest=misc.slice().sort((a,b)=>b.amount-a.amount)[0];
+    ins.push(["🚦",`They're at <b>level ${lv.level} of 5</b> for unbudgeted spending: <b>${money(lv.sum)}</b> across ${lv.count} payment${lv.count===1?"":"s"} in the last 30 days.`]);
+    if(biggest)ins.push(["🔺",`The biggest single unbudgeted payment was <b>${money(biggest.amount)}</b> — “${esc(biggest.reason||"no reason given")}” on ${dshort(biggest.at)}${biggest.by?` (${esc(biggest.by)})`:""}.`]);
+    if(misc.length)ins.push(["🧾",`<b>${withRec} of ${misc.length}</b> unbudgeted payments have a receipt (${Math.round(withRec/misc.length*100)}%).`]);
+    const whoRows=Object.entries(byWho).sort((a,b)=>b[1]-a[1]);if(whoRows.length>1)ins.push(["👥",whoRows.map(([w,v])=>`${esc(w)} ${money(v)}`).join(" · ")+" unbudgeted."]);
+    if(d.month.income)ins.push(["📅",`This month <b>${money(d.month.income)}</b> comes in, <b>${money(d.month.out)}</b> is budgeted to go out and <b>${money(d.month.misc)}</b> went out unbudgeted — leaving <b>${money(d.month.spare)}</b> spare.`]);
+    const tight=ahead.filter(p=>p.spare<10);if(tight.length)ins.push(["⚠️",`${tight.length} upcoming payday${tight.length===1?" has":"s have"} less than £10 spare: ${tight.slice(0,4).map(p=>`${esc(p.name)} (${dshort(p.date+"T12:00")}, ${money(p.spare)})`).join(", ")}.`]);
+    if(catRows[0])ins.push(["🍰",`The largest share of spending is <b>${esc(catRows[0].name)}</b> at ${money(catRows[0].v)} (${Math.round(catRows[0].v/(catTot||1)*100)}%).`]);
+    const totBank=d.bank.reduce((a,b)=>a+b.amount,0);
+    const wk={};pds.forEach(p=>{const dt=new Date(p.date+"T12:00");dt.setDate(dt.getDate()-((dt.getDay()+6)%7));const key=dt.toISOString().slice(0,10);
+      const w=wk[key]=wk[key]||[0,0,0];w[0]+=p.income;p.items.forEach(e=>{w[e.misc?2:1]+=e.amount;});});
+    const weeks=Object.keys(wk).sort().map(k=>({label:"w/c "+dshort(k+"T12:00"),values:wk[k].map(v=>Math.round(v*100)/100)}));
+    const used=d.bank.filter(a=>Math.abs(a.amount)>=0.005||(d.bankLog||[]).some(x=>x.acc===a.name&&Math.abs(x.amount)>=0.005));
+    const accCol=Object.fromEntries(d.bank.map((a,i)=>[a.name,PAL[(i+2)%PAL.length]]));
+    const pages=[
+      ["Overview",`<div class="lz-g lz-k4">
+          <div class="lz-card"><p class="lz-h">Unbudgeted · 30 days</p><div class="lz-kpi" style="color:var(--bad)">${money(lv.sum)}</div><div class="lz-sub">${lv.count} payments · level ${lv.level} (${esc(lv.name)})</div>
+            <div style="display:flex;gap:4px;margin-top:12px">${[1,2,3,4,5].map(n=>`<i style="flex:1;height:8px;border-radius:4px;background:${n<=lv.level?lv.colors[n]:"var(--surface-2)"}"></i>`).join("")}</div></div>
+          <div class="lz-card"><p class="lz-h">Coming in this month</p><div class="lz-kpi">${money(d.month.income)}</div><div class="lz-sub">${money(d.month.out)} budgeted out</div></div>
+          <div class="lz-card"><p class="lz-h">Spare this month</p><div class="lz-kpi" style="color:${d.month.spare<0?"var(--bad)":"var(--good)"}">${money(d.month.spare)}</div><div class="lz-sub">after budgeted outgoings</div></div>
+          <div class="lz-card"><p class="lz-h">In the bank now</p><div class="lz-kpi">${money(totBank)}</div><div class="lz-sub">across ${used.length} account${used.length===1?"":"s"} in use</div></div></div>
+        <div class="lz-g lz-2" style="margin-top:16px">
+          <div class="lz-card"><p class="lz-h2">What stands out</p><p class="lz-note">Worked out from their budget</p>${ins.map(([i,t])=>`<div class="lz-ins"><i>${i}</i><div>${t}</div></div>`).join("")}</div>
+          <div class="lz-card"><p class="lz-h2">Where the money goes</p><p class="lz-note">Recent paydays, by category</p>${donut(catRows,{center:k0(catTot)})}<div class="lz-legend" style="justify-content:center">${catRows.slice(0,8).map(r=>`<span><b style="background:${r.color}"></b>${esc(r.name)}</span>`).join("")}</div></div></div>
+        <div class="lz-card" style="margin-top:16px"><p class="lz-h2">Week by week: in vs out</p><p class="lz-note">Money coming in, budgeted outgoings and unbudgeted spending, grouped by the week of each payday</p>
+          ${bars(weeks,[{name:"Coming in",color:"#6FD3C1"},{name:"Budgeted out",color:"#8B6CF0"},{name:"Unbudgeted",color:"#FF7A6B"}])}</div>`],
+      ["Unbudgeted",`<div class="lz-g lz-2">
+          <div class="lz-card"><p class="lz-h2">Unbudgeted spending building up</p><p class="lz-note">Running total since 15 Dec</p>${lines([{name:"Unbudgeted so far",color:"#FF7A6B",pts:cum}],{h:240})}</div>
+          <div class="lz-card"><p class="lz-h2">What it was for</p><p class="lz-note">As they described it</p>${hbars(Object.entries(byWhy).map(([name,v])=>({name,v:Math.round(v*100)/100})).sort((a,b)=>b.v-a.v).slice(0,8),{color:"#FF7A6B"})||`<p class="lz-note">None.</p>`}
+            ${whoRows.length?`<p class="lz-h2" style="margin-top:18px">Who</p>${hbars(whoRows.map(([name,v])=>({name,v:Math.round(v*100)/100})),{color:"#FFB547"})}`:""}</div></div>
+        <div class="lz-card" style="margin-top:16px"><p class="lz-h2">Every unbudgeted payment</p><p class="lz-note">${misc.length} since 15 Dec · ${withRec} with receipts</p>
+          <div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>What for</th><th>Why it wasn't budgeted</th><th>Who</th><th>Account</th><th>Receipt</th><th class="n">Amount</th></tr></thead><tbody>
+          ${misc.slice().sort((a,b)=>b.at-a.at).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.reason||"—")}${x.level?` <span class="lz-pill lz-mut">L${x.level}</span>`:""}${x.ok?` <span class="lz-pill lz-ok">OK'd by ${esc(x.ok)}</span>`:""}</td><td class="lz-sub" style="margin:0">${esc(x.why||"—")}</td><td>${esc(x.by||"")}</td><td>${esc(x.acc||"")}</td>
+            <td>${x.receipt!=null?`<button class="lz-link" data-file="${x.receipt}">View</button>`:`<span class="lz-pill lz-bad">None${x.noReceipt?`: ${esc(x.noReceipt)}`:""}</span>`}</td><td class="n"><b>${money(x.amount)}</b></td></tr>`).join("")||`<tr><td colspan="7">None.</td></tr>`}</tbody></table></div></div>`],
+      ["Budget",`<div class="lz-g lz-2e">
+          <div class="lz-card"><p class="lz-h2">Spending by category</p><p class="lz-note">Recent paydays and this month</p>${hbars(catRows)}</div>
+          <div class="lz-card"><p class="lz-h2">Spare per payday</p><p class="lz-note">What's left after budgeted outgoings</p>${hbars(pds.map(p=>({name:`${p.name} · ${dshort(p.date+"T12:00")}`,v:Math.max(0,p.spare),color:p.spare<10?"#FF7A6B":"#6FD3C1",disp:money(p.spare),neg:p.spare<0,sub:p.spare<0?"Budgeted more than came in":""})))}</div></div>
+        ${pds.map(p=>`<div class="lz-card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap"><div><p class="lz-h2">${esc(p.name)} · ${day(p.date)}</p><p class="lz-note" style="margin:0">${money(p.income)} in · ${p.items.filter(e=>e.done).length} of ${p.items.length} paid</p></div><div style="text-align:right"><div class="lz-kpi" style="font-size:22px;color:${p.spare<0?"var(--bad)":"var(--text)"}">${money(p.spare)}</div><div class="lz-sub">spare</div></div></div>
+          <table class="lz-t" style="margin-top:10px"><thead><tr><th>Outgoing</th><th>Category</th><th>Account</th><th>Status</th><th class="n">Amount</th></tr></thead><tbody>${p.items.map(e=>`<tr><td>${esc(e.label)}${e.misc?` <span class="lz-pill lz-bad">Unbudgeted</span>`:""}</td><td>${esc(e.cat)}</td><td>${esc(e.acc||"")}</td><td>${e.done?`<span class="lz-pill lz-ok">Paid</span>`:`<span class="lz-pill lz-mut">To pay</span>`}</td><td class="n">${money(e.amount)}</td></tr>`).join("")||`<tr><td colspan="5" class="lz-sub">No outgoings</td></tr>`}</tbody></table></div>`).join("")}`],
+      ["Bank",`<div class="lz-card"><p class="lz-h2">Balances over time</p><p class="lz-note">Every change to each account in the last 60 days</p>${lines(balSeries.map(x=>({...x,color:accCol[x.name]||"#FFB547"})),{h:300})}</div>
+        <div class="lz-g lz-2" style="margin-top:16px">
+          <div class="lz-card"><p class="lz-h2">Every change</p><p class="lz-note">Newest first</p><div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>Account</th><th>Why</th><th class="n">Balance</th></tr></thead><tbody>${(d.bankLog||[]).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.acc)}</td><td class="lz-sub" style="margin:0">${esc(x.why||"Updated by hand")}</td><td class="n">${money(x.amount)}</td></tr>`).join("")||`<tr><td colspan="4">Nothing recorded.</td></tr>`}</tbody></table></div></div>
+          <div class="lz-card"><p class="lz-h2">Right now</p><p class="lz-note">As of ${when(d.created)}</p>${hbars(used.slice().sort((a,b)=>b.amount-a.amount).map(a=>({name:a.name,v:a.amount,color:accCol[a.name]})))}${d.bank.length>used.length?`<p class="lz-sub" style="margin-top:12px">${d.bank.length-used.length} other account${d.bank.length-used.length===1?" is":"s are"} empty.</p>`:""}</div></div>`],
+      ["Receipts & statements",files.length?`<p class="lz-note">${files.length} file${files.length===1?"":"s"} · click to open, use ← → to flick through</p><div class="lz-grid">${files.map((f,i)=>`<button class="lz-th" data-file="${i}">${/^image\//.test(f.mime)?`<img src="${src(f)}" alt="">`:`<span style="height:200px;display:grid;place-items:center;font-size:44px;padding:0;background:var(--surface-2)">📄</span>`}<span>${esc(f.name)}</span></button>`).join("")}</div>`:`<div class="lz-card">No receipts or statements were attached.</div>`]];
+    shell(`<div class="lz-top"><div class="lz-bar"><img src="icon.svg" alt=""><div><div class="lz-title">Budget review — Matt &amp; Sev</div><div class="lz-meta">Sent by ${esc(d.by)} · ${when(d.created)}</div></div>
+        <a class="lz-dl" id="lzCsv" download="Budget review ${esc(d.day)}.csv" style="margin-left:auto">⬇ Spreadsheet</a><span class="lz-ro">👁 Read-only · ${hrs}h left</span></div>
+        <div class="lz-tabs">${pages.map((pg,i)=>`<button class="lz-tab${i?"":" on"}" data-go="${i}">${pg[0]}</button>`).join("")}</div></div>
+      <div class="lz-wrap">${pages.map((pg,i)=>`<section class="lz-page${i?"":" on"}">${pg[1]}</section>`).join("")}</div>
+      <div class="lz-box" id="lzBox"><nav><button id="lzPrev">← Previous</button><span id="lzName" style="flex:1;text-align:center;font-size:14px"></span><button id="lzNext">Next →</button><button id="lzX">Close (Esc)</button></nav><div id="lzView" style="flex:1;display:flex;min-height:0"></div></div>`);
+    const tabs=[...document.querySelectorAll(".lz-tab")],secs=[...document.querySelectorAll(".lz-page")];let tab=0;
+    const go=i=>{tab=Math.max(0,Math.min(pages.length-1,i));tabs.forEach((t,j)=>t.classList.toggle("on",j===tab));secs.forEach((s,j)=>s.classList.toggle("on",j===tab));window.scrollTo({top:0});};
+    tabs.forEach(t=>t.onclick=()=>go(+t.dataset.go));
+    const csv=new Blob([d.csv],{type:"text/csv"});document.getElementById("lzCsv").href=URL.createObjectURL(csv);
+    let cur=0;const box=document.getElementById("lzBox");
+    const show=i=>{if(!files.length)return;cur=(i+files.length)%files.length;const f=files[cur];document.getElementById("lzName").textContent=`${f.name} · ${cur+1} of ${files.length}`;
+      document.getElementById("lzView").innerHTML=/^image\//.test(f.mime)?`<img src="${src(f)}" alt="">`:`<iframe src="${URL.createObjectURL(new Blob([Uint8Array.from(atob(f.b64),c=>c.charCodeAt(0))],{type:f.mime}))}"></iframe>`;box.classList.add("on");};
+    document.querySelectorAll("[data-file]").forEach(b=>b.onclick=()=>show(+b.dataset.file));
+    document.getElementById("lzPrev").onclick=()=>show(cur-1);document.getElementById("lzNext").onclick=()=>show(cur+1);document.getElementById("lzX").onclick=()=>box.classList.remove("on");
+    let sx=null;box.addEventListener("touchstart",e=>{sx=e.touches[0].clientX;},{passive:true});box.addEventListener("touchend",e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>50)show(cur+(dx<0?1:-1));sx=null;});
+    let tx=null;document.addEventListener("touchstart",e=>{if(!box.classList.contains("on"))tx=[e.touches[0].clientX,e.touches[0].clientY];},{passive:true});
+    document.addEventListener("touchend",e=>{if(!tx)return;const dx=e.changedTouches[0].clientX-tx[0],dy=e.changedTouches[0].clientY-tx[1];if(Math.abs(dx)>80&&Math.abs(dx)>Math.abs(dy)*1.5)go(tab+(dx<0?1:-1));tx=null;});
+    document.addEventListener("keydown",e=>{if(box.classList.contains("on")){if(e.key==="ArrowRight")show(cur+1);if(e.key==="ArrowLeft")show(cur-1);if(e.key==="Escape")box.classList.remove("on");}
+      else if(e.key==="ArrowRight")go(tab+1);else if(e.key==="ArrowLeft")go(tab-1);});
+  }
+  throw new Error("Liz's review view");
+})();
 /* A one-time unlock link tapped in Messages opens here in the browser: show one button that hands it to the app, and nothing else.
    The key is after the # so it never reaches GitHub's servers; it's also cleared from the address bar. */
 (function(){const m=/^#unlock=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
@@ -1490,13 +1691,13 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
-  const miscStrip=miscHomeCard()+spendsCard();
+  const miscStrip=miscHomeCard()+lizCard()+spendsCard();
   el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);const lz=$("#lzSend");if(lz)lz.onclick=sendReviewPack;
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -1681,7 +1882,7 @@ async function fileContent(path,b64){if(!path.endsWith(".enc"))return b64;if(!aw
 async function fileOpen(path,b64){if(!path.endsWith(".enc"))return b64;if(!await vaultLoad())throw new Error("Enter the budget code to open this");return b64e(await openBytes(b64d(b64)));}
 async function flushReceipts(){if(!gh.token)return;const q=pendingReceipts();if(!q.length)return;const left=[];
   for(const r of q){try{await uploadReceipt(r.path,r.data);}catch(e){if(e.status!==422)left.push(r);}}setPendingReceipts(left);}
-async function saveReceipt(dataUrl,path){const locked=await vaultLoad().catch(()=>false);path=path||`receipts/${new Date().toISOString().slice(0,10)}-${Math.random().toString(36).slice(2,8)}.jpg${locked?".enc":""}`;
+async function saveReceipt(dataUrl,path){const locked=await vaultLoad().catch(()=>false);path=path||`receipts/${new Date().toISOString().slice(0,10)}-${Math.random().toString(36).slice(2,8)}.jpg`;if(locked&&!path.endsWith(".enc"))path+=".enc";
   try{if(!gh.token)throw 0;await uploadReceipt(path,dataUrl);}catch(e){setPendingReceipts([...pendingReceipts(),{path,data:dataUrl}]);}return path;}
 async function viewReceipt(path){const q=pendingReceipts().find(r=>r.path===path);let src=q&&q.data;
   if(!src){try{const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`);src="data:image/jpeg;base64,"+await fileOpen(path,(r.content||"").replace(/\s/g,""));}catch(e){toast("Couldn't load the receipt — "+(gh.token?"try again":"sign in first"));return;}}
@@ -1796,8 +1997,65 @@ async function rawFile(path){const r=await fetch(`${GITHUB_API}/repos/${GITHUB_R
   if(!r.ok)throw new Error("Couldn't download "+path.split("/").pop());return await fileOpen(path,b64e(new Uint8Array(await r.arrayBuffer())));}
 function pendingReviews(){return miscEvents().filter(x=>x.e.misc&&x.e.misc.review&&x.e.misc.review.status!=="sent");}
 function sendReviewPack(){
-  if(settings.who!=="Matt"){toast("Matt sends the review pack from his phone");return;}
-  csvGate(sendReviewPackNow);}
+  if(settings.who!=="Matt"){toast("Matt sends the review link from his phone");return;}
+  csvGate(sendLizLink);}
+/* ---------- the review link for Liz: everything she needs, scrambled with a one-time key, for 24 hours ---------- */
+const PUBLIC_REPO="Matty77o/BudgetApp",LIZ_TTL=24*36e5;
+async function buildLizReview(onp){const say=t=>onp&&onp(t);const sc=miscScore();const L=MISC_LEVELS[sc.level];const t=getTodayISO();
+  const files=[];const addFile=async(path,name,mime)=>{try{const q=pendingReceipts().find(r=>r.path===path);files.push({name,mime:mime||"image/jpeg",b64:q?q.data.split(",")[1]:await rawFile(path)});return files.length-1;}catch(e){return null;}};
+  const misc=[];
+  for(const x of sc.recent.length?miscEvents().filter(y=>y.at>=Date.now()-60*864e5):[]){const m=x.e.misc||{};say(`Getting receipts… ${misc.length+1}`);
+    misc.push({at:x.at,amount:effAmt(x.e),reason:m.reason||x.e.label,why:m.why||"",by:m.by||x.e.who||"",acc:x.e.acc?accName(ACCOUNTS.find(a=>a.id===x.e.acc)):"",level:m.level||0,ok:m.okBy||"",noReceipt:m.noReceipt||"",
+      receipt:m.receipt?await addFile(m.receipt,`Receipt ${new Date(x.at).toLocaleDateString("en-GB")} ${fmtMoney(effAmt(x.e))}`,"image/jpeg"):null});}
+  for(const x of pendingReviews())for(const f of (x.e.misc.review.files||[])){say(`Getting statements…`);await addFile(f.path,f.name,f.mime);}
+  const ym=t.slice(0,7),month=monthPaydays(ym);const tot=f=>r2(month.reduce((a,p)=>a+p.expenses.filter(f).reduce((b,e)=>b+effAmt(e),0),0));
+  const pds=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-45)&&p.date<=addDaysISO(t,31));
+  return {v:1,created:Date.now(),expires:Date.now()+LIZ_TTL,by:settings.who||"Matt",day:t,
+    level:{level:sc.level,name:L.name,count:sc.count,sum:sc.sum,colors:Object.fromEntries(MISC_LEVELS.map(x=>[x.n,x.color]))},
+    month:{income:r2(month.reduce((a,p)=>a+(Number(p.income)||0),0)),out:tot(e=>!isMiscLabel(e.label)),misc:tot(e=>isMiscLabel(e.label)),spare:r2(month.reduce((a,p)=>a+getPaydaySpare(p),0))},
+    bank:ACCOUNTS.map(a=>{const r=bankRec(a.id);return r?{name:accName(a),amount:r2(r.amount)}:null;}).filter(Boolean),
+    bankLog:state.bankLog.filter(x=>x.at>=Date.now()-60*864e5).sort((a,b)=>b.at-a.at).slice(0,150).map(x=>({acc:accName(ACCOUNTS.find(a=>a.id===x.acc)),amount:x.amount,at:x.at,why:x.why||""})),
+    paydays:pds.map(p=>({name:p.name,date:p.date,income:Number(p.income)||0,spare:getPaydaySpare(p),items:p.expenses.map(e=>({label:e.label,amount:effAmt(e),done:!!e.done,misc:isMiscLabel(e.label),cat:CAT_BY_ID[catOf(e)].label,acc:e.acc?accName(ACCOUNTS.find(a=>a.id===e.acc)):""}))})),
+    misc,files,csv:budgetCSV()};}
+async function sendLizLink(){
+  if(!gh.token)return toast("Sign in first");
+  const b=openSheet(`<div style="font-size:34px">🔗</div><h3>Making Liz's review link</h3><p class="sub">Packing up the budget, unbudgeted spending, receipts and statements, and scrambling it with a key that only goes in the link.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
+  const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
+  try{const data=await buildLizReview(say);say("Locking it…");
+    const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
+    const sealed=await sealBytes(new TextEncoder().encode(JSON.stringify(data)),await rawKey(key));
+    say("Uploading…");const R=`/repos/${PUBLIC_REPO}`,J={"Content-Type":"application/json"};
+    const blob=await ghApi(`${R}/git/blobs`,{method:"POST",headers:J,body:JSON.stringify({encoding:"base64",content:b64e(sealed)})});
+    const tree=await ghApi(`${R}/git/trees`,{method:"POST",headers:J,body:JSON.stringify({tree:[{path:"review.bin",mode:"100644",type:"blob",sha:blob.sha}]})});
+    const cm=await ghApi(`${R}/git/commits`,{method:"POST",headers:J,body:JSON.stringify({message:"Shared review",tree:tree.sha,parents:[]})});
+    await ghApi(`${R}/git/refs`,{method:"POST",headers:J,body:JSON.stringify({ref:`refs/heads/review-${id}`,sha:cm.sha})});
+    const old=lizLinks();lsSet("budget_liz_links",JSON.stringify([...old,{id,at:data.created,expires:data.expires}]));
+    const link=`https://matty77o.github.io/BudgetApp/#liz=${id}.${b64u(key)}`;
+    const msg=lizMessage().replace(/\n\nEverything is attached[\s\S]*$/,"")+`\n\nHere's a read-only link to everything — the budget, the unbudgeted spending, receipts and statements. You can flick through it on your phone or computer; it stops working after 24 hours:\n${link}\n\nThanks so much,\nMatt & Sev`;
+    commit(()=>{const ids=new Set(pendingReviews().map(x=>x.e.id));state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.has(e.id)&&e.misc&&e.misc.review){e.misc.review.status="sent";e.misc.review.sentAt=Date.now();}}));
+      (state.reviews=state.reviews||[]).push({id:"liz_"+id,choice:"sent",by:settings.who||"",at:Date.now()});},null,false,`${settings.who||"Matt"} sent Liz a 24-hour review link`);
+    closeSheet(true);copyText(msg);
+    if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);
+    const c=openSheet(`<div style="font-size:34px">📤</div><h3>Send it to Liz on Messenger</h3><p class="sub">Messenger should be open with the message and link. Pick Liz and send. (It's copied too, if you need to paste it.) The link works for 24 hours, then it's taken down.</p>
+      <div class="panel" style="padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto">${esc(msg)}</div>
+      <div class="sheet-foot"><button class="btn ghost" id="lzAgain">Open Messenger again</button><button class="btn gold" id="lzDone">Done</button></div>`,{tall:true});
+    c.querySelector("#lzAgain").onclick=()=>{copyText(msg);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);};
+    c.querySelector("#lzDone").onclick=()=>{closeSheet();renderAll();};
+  }catch(e){closeSheet(true);toast("Couldn't make the link — "+(e.message||"try again"));}}
+function lizLinks(){try{return JSON.parse(lsGet("budget_liz_links")||"[]");}catch(e){return [];}}
+function lizSentRecently(){return (state.reviews||[]).filter(r=>/^liz_/.test(r.id)).sort((a,b)=>b.at-a.at)[0]||null;}
+/* links older than 24 hours are taken down (Matt's phone, after a sync) */
+async function tidyLizLinks(){const L=lizLinks();if(!L.length||!gh.token)return;const keep=[];
+  for(const x of L){if(Date.now()<x.expires){keep.push(x);continue;}
+    try{await ghApi(`/repos/${PUBLIC_REPO}/git/refs/heads/review-${x.id}`,{method:"DELETE"});}catch(e){if(e.status!==404&&e.status!==422){keep.push(x);}}}
+  lsSet("budget_liz_links",JSON.stringify(keep));}
+/* level 5: a card that can't be dismissed until the level drops */
+function lizCard(){const sc=miscScore();if(sc.level<5)return "";const me=settings.who||"";const last=lizSentRecently();const live=last&&Date.now()-last.at<LIZ_TTL;
+  return `<div class="panel" id="cLiz" style="margin:12px 0 4px;padding:16px 18px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--bad) 60%,transparent)">
+    <div style="display:flex;gap:12px;align-items:flex-start"><span style="font-size:26px;flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--bad) 18%,transparent)">🧾</span>
+      <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16px">Level 5 — Liz needs to review it</div>
+      <div class="faint" style="font-size:13px;line-height:1.5;margin-top:4px">${live?`Link sent ${new Date(last.at).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})} by ${esc(last.by)} — it works until ${new Date(last.at+LIZ_TTL).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}.`:`${fmtMoney(sc.sum)} unbudgeted in 30 days. Send Liz a read-only link to everything — it works for 24 hours.`}</div></div></div>
+    ${me==="Matt"?`<button class="btn ${live?"ghost":"gold"} wide" id="lzSend" style="margin-top:14px">${live?"Send a new link":"Send to Liz"}</button>`:`<p class="note" style="margin:12px 0 0">Matt's phone sends it to Liz on Messenger.</p>`}</div>`;}
 async function sendReviewPackNow(){
   const revs=pendingReviews();const files=[];const day=getTodayISO();
   toast("Getting the files ready…");
@@ -1859,7 +2117,7 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     if(statements.length)rec.statements=statements.map(s=>({acc:s.acc,from:s.from,to:s.to,count:s.count,missing:s.missing,missingTotal:s.missingTotal}));
     if(lvl>=4)rec.needsOk=true;
     if(lvl>=5){const files=[];for(const s of statements){if(!s.file)continue;const nm=`${accName(ACCOUNTS.find(a=>a.id===s.acc))} statement${(s.file.name.match(/\.[a-z0-9]+$/i)||[""])[0]}`;
-        const pth=`reviews/${getTodayISO()}-${Math.random().toString(36).slice(2,7)}/${nm.replace(/[^A-Za-z0-9 ._-]/g,"_")}`;await saveReceipt(`data:${s.file.mime};base64,${s.file.base64}`,pth);files.push({path:pth,name:nm,mime:s.file.mime});}
+        const pth=`reviews/${getTodayISO()}-${Math.random().toString(36).slice(2,7)}/${nm.replace(/[^A-Za-z0-9 ._-]/g,"_")}`;const saved=await saveReceipt(`data:${s.file.mime};base64,${s.file.base64}`,pth);files.push({path:saved,name:nm,mime:s.file.mime});}
       rec.review={status:"waiting",files,at:Date.now(),by:me};}
     const extra=statements.flatMap(s=>s.added);closeSheet(true);
     if(extra.length)setTimeout(()=>{commit(()=>addMiscFromStatement(extra,me),`${extra.length} more unbudgeted from the statement added as Misc`,true,`Statement check found ${extra.length} unbudgeted payment${extra.length===1?"":"s"} (${fmtMoney(r2(extra.reduce((a,t)=>a+t.abs,0)))})`);},600);
@@ -3902,7 +4160,7 @@ async function performGithubSync({manual=false}={},retried){
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       if(localChanged)notifyAdjustments();
-      setTimeout(tidyHandoff,3000);
+      setTimeout(tidyHandoff,3000);setTimeout(tidyLizLinks,5000);
       break;
     }
   }catch(e){gh.error=e.message;if(e.needCode){if(!vault.asked){vault.asked=true;setTimeout(()=>askBudgetCode(e.badCode),400);}}

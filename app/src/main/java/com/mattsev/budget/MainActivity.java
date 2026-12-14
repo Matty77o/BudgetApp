@@ -684,6 +684,13 @@ public class MainActivity extends Activity {
         }
 
         /** Share files straight into one app (e.g. Messenger, com.facebook.orca); falls back to the share menu. */
+        @JavascriptInterface public void shareTextTo(String pkg, String text) {
+            main.post(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+                try { startActivity(new Intent(i).setPackage(pkg)); }
+                catch (Exception e) { try { startActivity(Intent.createChooser(i, "Send to Liz")); } catch (Exception ignored) {} }
+            });
+        }
         @JavascriptInterface public void shareFilesTo(String filesJson, String pkg, String text) {
             main.post(() -> {
                 try {
