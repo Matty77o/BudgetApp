@@ -681,8 +681,21 @@ function effAmt(e){return (e.done&&e.actual!==undefined)?(Number(e.actual)||0):(
 function plannedOf(p){return r2((p.expenses||[]).reduce((s,e)=>s+effAmt(e),0));}
 function paidOf(p){return r2((p.expenses||[]).filter(e=>e.done).reduce((s,e)=>s+effAmt(e),0));}
 function getPaydaySpare(p){return r2((Number(p.income)||0)-plannedOf(p));}
-function getTrueNextPayday(){const t=getTodayISO();const s=sortedPaydays();return s.find(p=>p.date>t)||s.find(p=>p.date===t)||null;}
-function currentPayday(){const t=getTodayISO();const s=sortedPaydays().filter(p=>p.date<=t);return s[s.length-1]||null;}
+/* the day the money actually lands — Monzo can pay it a day early ("Brought it forward") */
+function payOn(p){return p.early&&p.early<p.date?p.early:p.date;}
+function getTrueNextPayday(){const t=getTodayISO();const s=sortedPaydays();return s.find(p=>payOn(p)>t)||s.find(p=>payOn(p)===t)||null;}
+function currentPayday(){const t=getTodayISO();const s=sortedPaydays().filter(p=>payOn(p)<=t);return s[s.length-1]||null;}
+/* ---------- Monzo "get paid early": from 4pm on the working day before, the money can arrive a day early ---------- */
+function isMonzoPay(p){const a=ACCOUNTS.find(x=>x.id===payInto(p));return !!(a&&a.bank==="Monzo");}
+function prevWorkingDay(iso){let d=addDaysISO(iso,-1);while([0,6].includes(parseISO(d).getDay()))d=addDaysISO(d,-1);return d;}
+function canBringForward(p){const t=getTodayISO();return isMonzoPay(p)&&!p.early&&p.date>t&&(Number(p.income)||0)>0&&prevWorkingDay(p.date)<=t&&(prevWorkingDay(p.date)<t||new Date().getHours()>=16);}
+function bringForward(id){const p=state.paydays.find(x=>x.id===id);if(!p||p.early)return;buzz(10);const acc=payInto(p),t=getTodayISO();
+  commit(()=>{const x=state.paydays.find(q=>q.id===id);x.early=t;
+    if(x.credited===undefined&&acc&&bankRec(acc)){adjustBank(acc,Number(x.income)||0,`${x.name} brought forward by Monzo`);x.credited=r2(Number(x.income)||0);x.earlyCredit=true;}},
+    `${p.name} brought forward — ${fmtMoney(p.income)} is in`,true,`${settings.who||"Someone"} marked ${p.name} (${fmtMoney(p.income)}) as brought forward by Monzo`);}
+function undoBringForward(id){const p=state.paydays.find(x=>x.id===id);if(!p||!p.early)return;const acc=payInto(p);
+  commit(()=>{const x=state.paydays.find(q=>q.id===id);if(x.earlyCredit&&!x.inNote&&acc){adjustBank(acc,-(x.credited||0),`${x.name} wasn't brought forward after all`);delete x.credited;}delete x.early;delete x.earlyCredit;},
+    `${p.name} back to ${fmtDayMonth(p.date)}`,true,`${settings.who||"Someone"} un-marked ${p.name} as brought forward`);}
 function allMonths(){
   const set=new Set();const t=getTodayISO().slice(0,7);
   for(let i=-1;i<=12;i++)set.add(addMonthsISO(t+"-01",i).slice(0,7));
@@ -1969,7 +1982,7 @@ function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${s
     if(p){const x=state.paydays.find(q=>q.id===p.id);const before=x.credited;
       if(before!==undefined){const diff=r2(sp.amount-before);if(Math.abs(diff)>=0.01)adjustBank(acc.id,diff,`${x.name} came in at ${fmtMoney(sp.amount)}, not ${fmtMoney(before)}`);}
       else adjustBank(acc.id,sp.amount,`${x.name} paid in${how}`);
-      x.credited=sp.amount;x.inNote=true;
+      x.credited=sp.amount;x.inNote=true;{const d=new Date(sp.at);const iso=toISO(d);if(iso<x.date&&!x.early)x.early=iso;}
       return `${x.name} paid ${fmtMoney(sp.amount)} into ${accName(acc)}`+(Math.abs(sp.amount-(Number(x.income)||0))>=0.01?` (the budget says ${fmtMoney(x.income)})`:"");}
     adjustBank(acc.id,sp.amount,`Money in${sp.merchant?" from "+sp.merchant:""}${how}`);
     return `${fmtMoney(sp.amount)} came into ${accName(acc)}${sp.merchant?" from "+sp.merchant:""}`;}
@@ -1987,7 +2000,7 @@ function tickSavingsFor(pot,from,sp){let hit=null;
   if(!hit)return;bankSyncSkip.add(hit.e.id);linkSpend(sp,hit.p,hit.e,from);}
 /* on payday the budgeted amount goes into its account; the bank's notification corrects it if it's different */
 function creditPaydays(){const t=getTodayISO();
-  const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&p.date<=t&&p.credited===undefined&&payInto(p)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
+  const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&payOn(p)<=t&&p.credited===undefined&&payInto(p)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
   if(!due.length)return;const an=p=>accName(ACCOUNTS.find(a=>a.id===payInto(p)));
   commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;adjustBank(payInto(x),Number(x.income)||0,`${x.name} — payday`);x.credited=r2(Number(x.income)||0);}),
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
@@ -2223,6 +2236,7 @@ function renderPaydays(){
     const id=card.dataset.id;
     card.querySelector(".pd-h").onclick=()=>{if(openPaydays.has(id))openPaydays.delete(id);else{openPaydays.add(id);setTimeout(()=>roomHint(state.paydays.find(x=>x.id===id)),250);}card.classList.toggle("open");buzz(4);};
     card.querySelector('[data-a="add"]').onclick=()=>billForm(id,null);
+    const ef=card.querySelector('[data-a="early"]');if(ef)ef.onclick=e=>{e.stopPropagation();bringForward(id);};
     card.querySelector('[data-a="more"]').onclick=()=>paydayMenu(id);
   });
   wireRows(el,{drag:true});
@@ -2246,9 +2260,10 @@ function paydayCardHTML(p,next,today){
   return `<div class="pd ${isNext?"is-next":""} ${isPast?"is-past":""} ${open?"open":""}" id="pd_${esc(p.id)}" data-id="${esc(p.id)}">
     <button class="pd-h"><span class="cal" style="--src:${sourceColor(p.name)}"><b>${dt.getDate()}</b><small>${dt.toLocaleDateString("en-GB",{weekday:"short"})}</small></span>
       <span class="pd-mid"><span class="pd-name" style="display:block">${esc(p.name)}${isNext?'<span class="tag">Next</span>':""}</span>
-      <span class="pd-meta num" style="display:block">${fmtShort(inc)} in · ${n?`${d}/${n} paid`:"no outgoings"}</span></span>
+      <span class="pd-meta num" style="display:block">${fmtShort(inc)} in${p.early&&p.early<p.date?` early (${fmtDayMonth(p.early)})`:""} · ${n?`${d}/${n} paid`:"no outgoings"}</span></span>
       <span class="pd-right"><span class="pd-spare num ${sp<0?"neg":""}" style="display:block">${fmtMoney(sp)}</span><span class="pd-spare-l">${sp<0?"short":"spare"}</span></span></button>
     <div class="pd-prog"><span style="width:${n?d/n*100:0}%"></span></div>
+    ${canBringForward(p)?`<div class="bf" style="display:flex;align-items:center;gap:10px;margin:2px 14px 12px;padding:10px 12px;border-radius:16px;background:color-mix(in srgb,var(--gold) 14%,transparent)"><span style="flex:1;font-size:13px;line-height:1.4">Monzo can pay this today instead of ${fmtDayMonth(p.date)}. Has it landed?</span><button class="btn sm gold" data-a="early">Brought it forward</button></div>`:""}
     <div class="pd-body">${bills.map(e=>billRowHTML(p,e)).join("")||`<p class="note" style="padding:8px 8px 4px">${hiddenCount?`${hiddenCount} paid outgoing${hiddenCount===1?"":"s"} hidden.`:"No outgoings on this payday yet."}</p>`}
       <div class="pd-actions"><button class="btn sm gold" data-a="add"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>Outgoing</button>
       <button class="btn sm ghost" data-a="more" aria-label="More options for ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm12 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button></div></div></div>`;
@@ -2257,11 +2272,13 @@ function paydayMenu(id){
   const p=state.paydays.find(x=>x.id===id);if(!p)return;
   const b=openSheet(`<h3>${esc(p.name)}</h3><p class="sub">${fmtShortDate(p.date)} · ${fmtMoney(p.income)}</p><div style="margin-top:12px">
     ${p.expenses.length?`<button class="menu-item" data-m="all"><svg viewBox="0 0 24 24"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41 6 19l1.41-1.41L1.83 12 .41 13.41z"/></svg>${p.expenses.some(e=>!e.done)?"Mark all paid":"Mark all unpaid"}</button>`:""}
+    ${isMonzoPay(p)&&p.date>getTodayISO()?(p.early?`<button class="menu-item" data-m="unearly"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>Not brought forward after all</button>`:`<button class="menu-item" data-m="early"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8H12zm6-6v3h-3v2h3v3h2V7h3V5h-3V2h-2z"/></svg>Brought it forward (Monzo paid early)</button>`):""}
     <button class="menu-item" data-m="edit"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>Edit name, date or amount</button>
     <button class="menu-item" data-m="repeat"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>Repeat this payday</button>
     <button class="menu-item" data-m="copy"><svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>Copy outgoings from another payday</button>
     <button class="menu-item bad" data-m="del"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>Delete payday</button></div>`);
   const ma=b.querySelector('[data-m="all"]');if(ma)ma.onclick=()=>{const anyUnpaid=p.expenses.some(e=>!e.done);closeSheet();buzz(16);commit(()=>p.expenses.forEach(e=>{if(e.done!==anyUnpaid){e.done=anyUnpaid;if(anyUnpaid){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}}}),anyUnpaid?`All ${p.name} outgoings marked paid`:`${p.name} outgoings marked unpaid`);};
+  {const x=b.querySelector('[data-m="early"]');if(x)x.onclick=()=>{closeSheet();bringForward(id);};const y=b.querySelector('[data-m="unearly"]');if(y)y.onclick=()=>{closeSheet();undoBringForward(id);};}
   b.querySelector('[data-m="edit"]').onclick=()=>paydayForm(id);
   b.querySelector('[data-m="repeat"]').onclick=()=>repeatForm(id);
   b.querySelector('[data-m="copy"]').onclick=()=>copyBillsForm(id);
