@@ -944,28 +944,52 @@ function forecast(months=6){
 
 /* ---------- activity ---------- */
 /* ---------- budget adjustments: amounts going up or down, money moved between outgoings, left as spare ----------
-   Logged in the shared activity (so the other phone gets a notification), one line per payday that changed. */
-function logAdjustments(before){try{
-  const who=settings.who||"Someone",lines=[];
-  const oldP=new Map((before.paydays||[]).map(p=>[p.id,p]));
-  state.paydays.forEach(p=>{const o=oldP.get(p.id);if(!o)return;
-    const om=new Map(o.expenses.map(e=>[e.id,e])),nm=new Map(p.expenses.map(e=>[e.id,e]));
+   Changes wait 2 minutes after the last edit before they're written up, so "remove it here… now add it there"
+   comes out as one move instead of "removed, left as spare" then "added, taken from spare".
+   Then one line goes in the shared activity (and the other phone gets a notification). */
+const ADJ_WAIT=2*60*1000;
+const adjItems=p=>Object.fromEntries(p.expenses.filter(e=>!e.spend&&!e.misc).map(e=>[e.id,{l:e.label,a:r2(Number(e.amount)||0),done:!!e.done}]));
+function noteAdjustments(before){try{
+  const oldP=new Map((before.paydays||[]).map(p=>[p.id,p]));let pend=null;try{pend=JSON.parse(lsGet("budget_adj_pend")||"null");}catch(e){}
+  let touched=false;
+  state.paydays.forEach(p=>{const o=oldP.get(p.id);if(!o)return;const A=adjItems(o),B=adjItems(p);
+    const diff=Object.keys({...A,...B}).some(k=>!A[k]!==!B[k]||(A[k]&&B[k]&&A[k].a!==B[k].a));if(!diff)return;
+    touched=true;pend=pend||{base:{},last:0};if(!pend.base[p.id])pend.base[p.id]={name:o.name,date:o.date,items:A};});
+  if(!touched)return;pend.last=Date.now();lsSet("budget_adj_pend",JSON.stringify(pend));
+  clearTimeout(noteAdjustments.t);noteAdjustments.t=setTimeout(()=>flushAdjustments(),ADJ_WAIT+500);
+}catch(e){}}
+function flushAdjustments(force){try{
+  let pend=null;try{pend=JSON.parse(lsGet("budget_adj_pend")||"null");}catch(e){}
+  if(!pend)return;if(!force&&Date.now()-pend.last<ADJ_WAIT){clearTimeout(noteAdjustments.t);noteAdjustments.t=setTimeout(()=>flushAdjustments(),ADJ_WAIT-(Date.now()-pend.last)+500);return;}
+  lsSet("budget_adj_pend","");
+  const who=settings.who||"Someone",per=[];
+  Object.entries(pend.base).forEach(([pid,b])=>{const p=state.paydays.find(x=>x.id===pid);const now=p?adjItems(p):{};
     const down=[],up=[];
-    p.expenses.forEach(e=>{const x=om.get(e.id);const a=r2(Number(e.amount)||0);
-      if(x){const b=r2(Number(x.amount)||0);if(Math.abs(a-b)>=0.005)(a<b?down:up).push({l:e.label,from:b,to:a,d:Math.abs(r2(a-b))});}
-      else if(!e.spend&&!e.misc&&a>0)up.push({l:e.label,from:0,to:a,d:a,isNew:true});});
-    o.expenses.forEach(x=>{if(!nm.has(x.id)&&!x.done&&!x.spend&&!x.misc&&(Number(x.amount)||0)>0)down.push({l:x.label,from:r2(Number(x.amount)),to:0,d:r2(Number(x.amount)),gone:true});});
-    if(!down.length&&!up.length)return;
-    const sd=r2(down.reduce((t,x)=>t+x.d,0)),su=r2(up.reduce((t,x)=>t+x.d,0));
-    const desc=x=>x.isNew?`added ${x.l} (${fmtMoney(x.to)})`:x.gone?`removed ${x.l} (${fmtMoney(x.from)})`:`${x.l} ${fmtMoney(x.from)} → ${fmtMoney(x.to)}`;
-    let t;
-    if(down.length&&up.length){const moved=Math.min(sd,su);
-      t=`moved ${fmtMoney(moved)} from ${down.map(x=>x.l).join(", ")} to ${up.map(x=>x.l).join(", ")} (${[...down,...up].map(desc).join("; ")})`;
+    Object.keys({...b.items,...now}).forEach(k=>{const x=b.items[k],e=now[k];
+      if(x&&e){if(Math.abs(e.a-x.a)>=0.005)(e.a<x.a?down:up).push({l:e.l,from:x.a,to:e.a,d:r2(Math.abs(e.a-x.a))});}
+      else if(e&&e.a>0)up.push({l:e.l,from:0,to:e.a,d:e.a,isNew:true});
+      else if(x&&!x.done&&x.a>0)down.push({l:x.l,from:x.a,to:0,d:x.a,gone:true});});
+    if(down.length||up.length)per.push({p,name:p?p.name:b.name,date:p?p.date:b.date,down,up});});
+  if(!per.length)return;   // changed and changed back — nothing to say
+  const desc=x=>x.isNew?`added ${x.l} (${fmtMoney(x.to)})`:x.gone?`removed ${x.l} (${fmtMoney(x.from)})`:`${x.l} ${fmtMoney(x.from)} → ${fmtMoney(x.to)}`;
+  const where=g=>`${g.name} (${fmtDayMonth(g.date)})`;
+  const lines=[];
+  // the same outgoing taken off one payday and put on another = a move between paydays
+  const moves=[];
+  per.forEach(g=>g.down.filter(x=>x.gone).forEach(x=>{for(const h of per){if(h===g)continue;const i=h.up.findIndex(y=>y.isNew&&y.l.toLowerCase()===x.l.toLowerCase());
+    if(i>=0){const y=h.up.splice(i,1)[0];g.down.splice(g.down.indexOf(x),1);moves.push({l:x.l,from:x.from,to:y.to,a:g,b:h});break;}}}));
+  moves.forEach(m=>{let t=`${who} moved ${m.l} (${fmtMoney(m.to)}) from ${where(m.a)} to ${where(m.b)}`;
+    if(Math.abs(m.to-m.from)>=0.005)t+=` — it was ${fmtMoney(m.from)}`;
+    t+=` · ${fmtMoney(getPaydaySpare(m.a.p))} spare on ${m.a.name}, ${fmtMoney(getPaydaySpare(m.b.p))} on ${m.b.name}`;lines.push(t);});
+  per.forEach(g=>{const {down,up}=g;if(!down.length&&!up.length)return;
+    const sd=r2(down.reduce((t,x)=>t+x.d,0)),su=r2(up.reduce((t,x)=>t+x.d,0));let t;
+    if(down.length&&up.length){t=`moved ${fmtMoney(Math.min(sd,su))} from ${down.map(x=>x.l).join(", ")} to ${up.map(x=>x.l).join(", ")} (${[...down,...up].map(desc).join("; ")})`;
       if(sd-su>=0.005)t+=` — ${fmtMoney(r2(sd-su))} left as spare`;else if(su-sd>=0.005)t+=` — ${fmtMoney(r2(su-sd))} more taken from spare`;}
     else if(down.length)t=`${down.length===1&&!down[0].gone?"reduced ":""}${down.map(desc).join("; ")} — ${fmtMoney(sd)} left as spare`;
     else t=`${up.length===1&&!up[0].isNew?"increased ":""}${up.map(desc).join("; ")} — ${fmtMoney(su)} ${up.every(x=>x.isNew)?"":"more "}from spare`;
-    lines.push(`${who} ${t} on ${p.name} (${fmtDayMonth(p.date)}) · ${fmtMoney(getPaydaySpare(p))} spare now`);});
+    lines.push(`${who} ${t} on ${where(g)}${g.p?` · ${fmtMoney(getPaydaySpare(g.p))} spare now`:""}`);});
   lines.forEach(text=>state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text,kind:"adjust"}));
+  saveState();if(currentView==="home"||$("#nList"))renderAll();
 }catch(e){}}
 /* the other person's adjustments become phone notifications (the app in the background checks too) */
 function notifyAdjustments(){try{if(!native("notifyChanges"))return;const me=settings.who||"";
@@ -1152,7 +1176,7 @@ function toast(msg,undoable){
 }
 $("#snackBtn").onclick=()=>{if(!undoSnapshot)return;state=undoSnapshot;undoSnapshot=null;saveState();renderAll();$("#snack").classList.remove("on");buzz(8);};
 /** Run a change. If msg is given, show a snackbar with Undo. */
-function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();logAdjustments(snap);const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
+function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();noteAdjustments(snap);const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
   if(paidAsk.length)setTimeout(()=>askPaidFrom(paidAsk),msg?900:300);}
 
 /* ---------- outgoings ↔ bank accounts ----------
@@ -3895,7 +3919,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -3915,6 +3939,7 @@ if(gh.token&&settings.autoSync)performGithubSync();
 recordDelivered();pushReminders();pushShops();updateBell();
 setTimeout(checkPayLater,1200);
 window.onQuickSpend();
+setTimeout(()=>flushAdjustments(),2500);
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
 checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
