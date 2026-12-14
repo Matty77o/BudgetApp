@@ -2038,6 +2038,7 @@ function moneyMove(sp){const acc=notifAcc(sp);if(!acc)return "";const how=` (${s
       x.credited=sp.amount;x.inNote=true;{const d=new Date(sp.at);const iso=toISO(d);if(iso<x.date&&!x.early)x.early=iso;}
       return `${x.name} paid ${fmtMoney(sp.amount)} into ${accName(acc)}`+(Math.abs(sp.amount-(Number(x.income)||0))>=0.01?` (the budget says ${fmtMoney(x.income)})`:"");}
     adjustBank(acc.id,sp.amount,`Money in${sp.merchant?" from "+sp.merchant:""}${how}`);
+    newIncomeQs.push({...sp,kind:"in",acc:acc.id});   // ask which payday it belongs to
     return `${fmtMoney(sp.amount)} came into ${accName(acc)}${sp.merchant?" from "+sp.merchant:""}`;}
   const to=partyAcc(sp,acc);
   if(to){const moved=moveBetween(acc,to,sp.amount,sp.at,how);if(moved)tickSavingsFor(to,acc,sp);return moved?`${fmtMoney(sp.amount)} moved from ${accName(acc)} to ${accName(to)}`:"";}
@@ -2055,7 +2056,7 @@ function tickSavingsFor(pot,from,sp){let hit=null;
 function creditPaydays(){const t=getTodayISO();
   const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&payOn(p)<=t&&p.credited===undefined&&payInto(p)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
   if(!due.length)return;const an=p=>accName(ACCOUNTS.find(a=>a.id===payInto(p)));
-  commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;adjustBank(payInto(x),Number(x.income)||0,`${x.name} — payday`);x.credited=r2(Number(x.income)||0);}),
+  commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;const amt=r2((Number(x.income)||0)-(Number(x.extraIn)||0));if(amt>0)adjustBank(payInto(x),amt,`${x.name} — payday`);x.credited=amt;}),
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
     due.map(p=>`${p.name} ${fmtMoney(p.income)} added to ${an(p)}`).join("; "));}
 /* ---------- reversals, refunds and declined payments: never asked about ---------- */
@@ -2075,6 +2076,7 @@ function handleReversal(sp,q){const kind=revKind(sp)||"reversed",shop=cleanMerch
     return `${fmtMoney(sp.amount)} at ${shop} was reversed — taken back out of the budget`;}
   const acc=notifAcc(sp);if(acc)adjustBank(acc.id,sp.amount,`${shop||"Refund"} — ${kind==="reversed"?"reversed":"refund"} (${sp.bank} notification)`);
   return `${fmtMoney(sp.amount)} back from ${shop}${acc?" into "+accName(acc):""}`;}
+let newIncomeQs=[];
 function processSpends(){
   if(!spendOn()||!native("takeBankSpends"))return;
   let got=[];try{got=JSON.parse(window.BudgetNative.takeBankSpends()||"[]");}catch(e){}
@@ -2089,7 +2091,9 @@ function processSpends(){
   const moves=got.filter(sp=>sp.kind==="in"||partyWho(sp.merchant)||partyAcc(sp,notifAcc(sp)));
   if(moves.length){const lines=[];
     commit(()=>moves.forEach(sp=>{const l=moneyMove(sp);if(l)lines.push(l);}),null,false,"");
-    if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}}
+    if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}
+    if(newIncomeQs.length){const q=spendQ();newIncomeQs.forEach(x=>{if(!q.some(y=>y.id===x.id))q.unshift(x);});setSpendQ(q);newIncomeQs=[];renderAll();
+      setTimeout(()=>{if(!$("#sheet").classList.contains("on"))sortSpend(0);},1200);}}
   const q=spendQ();const linked=[];
   got.filter(sp=>!moves.includes(sp)).forEach(sp=>{if(q.some(x=>x.id===sp.id))return;const m=autoMatch(sp);
     if(m==="skip")return;
@@ -2110,6 +2114,7 @@ function maybeAskSpends(force){
   sortSpend(0);}
 function sortSpend(i){
   const q=spendQ();if(i>=q.length){toast("All sorted 👍");renderAll();return;}
+  if(q[i].kind==="in")return sortIncome(i);
   const sp=q[i];const acc=notifAcc(sp);const d=new Date(sp.at);
   const jointFit=c=>acc&&acc.id===JOINT_ACC&&(RENT_RE.test(c.e.label||"")||/clear\s?pay/i.test(c.e.label||""))?0:1;
   const cands=spendCands(sp).filter(c=>!c.e.done&&!c.e.spend).sort((a,b)=>jointFit(a)-jointFit(b)||a.diff-b.diff||a.near-b.near).slice(0,4);
@@ -2193,8 +2198,34 @@ function wireSaveCard(after){const y=$("#svYes"),n=$("#svNo");if(!y)return;
       `Added ${fmtMoney(sg.amount)} Savings to ${sg.p.name}`,true,`${settings.who||"Someone"} added ${fmtMoney(sg.amount)} Savings to ${sg.p.name} (${fmtDayMonth(sg.p.date)}) from the monthly review`);after&&after();};
   n.onclick=()=>{const sg=saveSuggest();if(!sg)return renderAll();buzz(6);
     commit(()=>{state.reviews.push({id:"save_"+sg.ym,choice:"ignore",amount:sg.amount,by:settings.who||"",at:Date.now()});},"OK — not this month",true,`${settings.who||"Someone"} ignored this month's savings suggestion (${fmtMoney(sg.amount)})`);after&&after();};}
+/* ---------- money in from someone else: which payday is it part of? ---------- */
+function incomeOf(p){return r2((Number(p.income)||0));}
+function sortIncome(i){
+  const q=spendQ();const sp=q[i];const acc=ACCOUNTS.find(a=>a.id===sp.acc)||notifAcc(sp);const day=toISO(new Date(sp.at));
+  const near=sortedPaydays().filter(p=>p.date>=addDaysISO(day,-10)&&p.date<=addDaysISO(day,10))
+    .sort((a,b)=>(payInto(b)===(acc&&acc.id))-(payInto(a)===(acc&&acc.id))||Math.abs(parseISO(a.date)-parseISO(day))-Math.abs(parseISO(b.date)-parseISO(day))).slice(0,5);
+  const done=line=>{const qq=spendQ();qq.splice(qq.findIndex(x=>x.id===sp.id),1);setSpendQ(qq);if(line){logAct(line);saveState();}closeSheet(true);renderAll();setTimeout(()=>sortSpend(i),250);};
+  const b=openSheet(`<div class="faint" style="font-size:13px">${q.length>1?`${i+1} of ${q.length} · `:""}${esc(sp.bank)}${acc?` · ${esc(accName(acc))}`:""}</div>
+    <h3 style="margin-top:4px">${fmtMoney(sp.amount)} in${sp.merchant?` from ${esc(sp.merchant)}`:""}</h3>
+    <p class="sub">${new Date(sp.at).toLocaleString("en-GB",{weekday:"long",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. It's already on the Bank page — which payday is it part of?</p>
+    ${near.length?`<div class="ins-h" style="margin-top:14px">Add it to a payday</div>${near.map(p=>`<button data-inpd="${p.id}" style="background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;cursor:pointer;display:flex;width:100%;align-items:center;gap:12px;padding:12px 4px;text-align:left"><span style="flex:1;min-width:0"><strong>${esc(p.name)}</strong><br><span class="faint" style="font-size:13px">${fmtDayMonth(p.date)} · ${fmtMoney(incomeOf(p))} in → ${fmtMoney(r2(incomeOf(p)+sp.amount))}${payInto(p)&&acc&&payInto(p)!==acc.id?` · usually into ${esc(accName(ACCOUNTS.find(a=>a.id===payInto(p))))}`:""}</span></span><span class="faint">＋</span></button>`).join("")}`:""}
+    <div class="ins-h" style="margin-top:14px">Or a payday of its own</div>
+    <div class="field"><label for="inName">Name</label><input class="inp" id="inName" value="${esc(sp.merchant||"Money in")}"></div>
+    <div class="field"><label for="inDate">Date</label><input class="inp" id="inDate" type="date" value="${day}"></div>
+    <button class="btn gold wide" id="inNew">Add as a new payday</button>
+    <p style="text-align:center;margin:12px 0 0"><button class="link" id="inSkip">It's not part of the budget (e.g. paying us back)</button></p>`,{tall:true});
+  b.querySelectorAll("[data-inpd]").forEach(x=>x.onclick=()=>{const pid=x.dataset.inpd;buzz(8);
+    commit(()=>{const p=state.paydays.find(y=>y.id===pid);p.income=r2((Number(p.income)||0)+sp.amount);p.extraIn=r2((Number(p.extraIn)||0)+sp.amount);
+      (p.ins=p.ins||[]).push({amount:sp.amount,from:sp.merchant||"",at:sp.at});},
+      `${fmtMoney(sp.amount)} added to ${state.paydays.find(y=>y.id===pid).name}`,true,`${settings.who||"Someone"} added ${fmtMoney(sp.amount)} from ${sp.merchant||"money in"} to ${state.paydays.find(y=>y.id===pid).name} (${fmtDayMonth(state.paydays.find(y=>y.id===pid).date)})`);
+    done("");});
+  b.querySelector("#inNew").onclick=()=>{const name=b.querySelector("#inName").value.trim()||"Money in",date=b.querySelector("#inDate").value||day;buzz(8);
+    commit(()=>{state.paydays.push({id:uid("pd"),month:date.slice(0,7),date,name,income:sp.amount,expenses:[],acc:acc?acc.id:"",credited:sp.amount,inNote:true,ins:[{amount:sp.amount,from:sp.merchant||"",at:sp.at}]});},
+      `${name} added as a payday`,true,`${settings.who||"Someone"} added ${name} (${fmtMoney(sp.amount)}, ${fmtDayMonth(date)}) as a new payday from money in`);
+    done("");};
+  b.querySelector("#inSkip").onclick=()=>done(`${settings.who||"Someone"} said ${fmtMoney(sp.amount)} from ${sp.merchant||"someone"} isn't part of the budget`);}
 function spendsCard(){const n=spendQ().length;if(!n||!spendOn())return "";const tot=r2(spendQ().reduce((a,x)=>a+x.amount,0));
-  return `<button class="ucard" id="cSpends" style="--mc:#59C2FF;margin-top:0"><span class="ucard-ic">💳</span><span style="flex:1;min-width:0"><span class="ucard-t">${n} spend${n===1?"":"s"} to sort<small> ${fmtMoney(tot)}</small></span><span class="ucard-s">Link to the budget, or say what they were</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
+  return `<button class="ucard" id="cSpends" style="--mc:#59C2FF;margin-top:0"><span class="ucard-ic">💳</span><span style="flex:1;min-width:0"><span class="ucard-t">${n} ${spendQ().every(x=>x.kind==="in")?"payment":"spend"}${n===1?"":"s"} to sort<small> ${fmtMoney(tot)}</small></span><span class="ucard-s">Link to the budget, or say what they were</span></span><svg class="chev" viewBox="0 0 24 24" style="width:20px;height:20px;fill:var(--muted)"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>`;}
 
 /* ---------- per-account insights ---------- */
 let accDays=30;
