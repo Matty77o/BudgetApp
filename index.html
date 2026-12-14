@@ -3230,9 +3230,13 @@ function mergeLatest(a,b){const m=new Map();[...(a||[]),...(b||[])].forEach(x=>{
 function b64ToUtf8(b64){const bin=atob(b64.replace(/\n/g,""));const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new TextDecoder().decode(bytes);}
 function utf8ToB64(s){const b=new TextEncoder().encode(s);let x="";for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x);}
 async function ghApi(path,opts={}){
+  if(Date.now()<(gh.pauseUntil||0)){const e=new Error(`GitHub asked us to slow down — syncing again at ${new Date(gh.pauseUntil).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}`);e.status=429;e.paused=true;throw e;}
   const r=await fetch(GITHUB_API+path,{...opts,cache:"no-store",headers:{"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Authorization":"Bearer "+gh.token,...(opts.headers||{})}});
+  // never get throttle-locked: if GitHub says we're near/over the limit, stop until it resets
+  const left=+r.headers.get("x-ratelimit-remaining"),reset=+r.headers.get("x-ratelimit-reset"),retry=+r.headers.get("retry-after");
+  if(r.status===429||(r.status===403&&(left===0||retry))||(!isNaN(left)&&left<50&&reset)){gh.pauseUntil=Math.max(Date.now()+60000,retry?Date.now()+retry*1000:reset?reset*1000+5000:Date.now()+15*60000);}
   const j=await r.json().catch(()=>({}));
-  if(!r.ok){const e=new Error(r.status===401?"GitHub sign-in has expired — sign in again.":r.status===404?"Can't find the shared budget file. Check this GitHub account can see BudgetApp-Private.":(j.message||"GitHub error "+r.status));e.status=r.status;throw e;}
+  if(!r.ok){const e=new Error(r.status===401?"GitHub didn't accept the sign-in just now — will keep trying.":(r.status===429||r.status===403&&gh.pauseUntil>Date.now())?"GitHub asked us to slow down — will sync again shortly.":r.status===404?"Can't find the shared budget file. Check this GitHub account can see BudgetApp-Private.":(j.message||"GitHub error "+r.status));e.status=r.status;throw e;}
   return j;
 }
 async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);gh.sha=f.sha;const d=JSON.parse(b64ToUtf8(f.content));
@@ -3258,6 +3262,8 @@ async function ensureFreshToken(){
 }
 async function performGithubSync({manual=false}={},retried){
   if(!gh.token){if(manual)toast("Sign in under More first");return;}
+  if(!manual&&!retried){const back=gh.fails?Math.min(30*60000,30000*Math.pow(2,gh.fails-1)):0;const until=Math.max((gh.lastFail||0)+back,gh.pauseUntil||0);
+    if(Date.now()<until){scheduleAutoSync(until-Date.now());return;}}
   if(navigator.onLine&&!gh.busy)await ensureFreshToken();
   if(!navigator.onLine){gh.error="You're offline. Changes are saved on this phone and will sync later.";updateSyncDot();if(manual)toast("You're offline — will sync later");if(currentView==="more")renderMore();return;}
   if(gh.busy){gh.pending=true;return;}
@@ -3279,20 +3285,20 @@ async function performGithubSync({manual=false}={},retried){
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));
       if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();pushShops();setTimeout(checkPayLater,400);}
-      setSyncMeta({last:Date.now()});flushReceipts().catch(()=>{});
+      setSyncMeta({last:Date.now()});gh.fails=0;flushReceipts().catch(()=>{});
       const from=[...new Set(incoming.map(a=>a.who||"the other phone"))].join(" and ");
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       break;
     }
   }catch(e){gh.error=e.message;if(e.status===401){gh.busy=false;if(!retried&&await refreshToken()){gh.error=null;updateSyncDot();return await performGithubSync({manual},true);}
-      // only sign out if GitHub really says the sign-in is dead — a one-off 401 (blip, repo hiccup) shouldn't log you out
-      let dead=false;try{const r=await fetch(`${GITHUB_API}/user`,{headers:{"Authorization":"Bearer "+gh.token,"Accept":"application/vnd.github+json"},cache:"no-store"});dead=r.status===401;}catch(x){dead=false;}
-      if(dead){try{localStorage.setItem("budget_signout",JSON.stringify({at:Date.now(),why:"GitHub said this phone's sign-in is no longer valid (it was removed or replaced)."}));}catch(x){}
-        gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();setTimeout(()=>signPrompt(true),400);}else gh.error="Couldn't sync just now — will try again";}if(manual)toast(e.message);}
+      // never sign out automatically — just back off and try again later
+      gh.fails=(gh.fails||0)+1;gh.lastFail=Date.now();gh.error="Couldn't sync — will try again";scheduleAutoSync();}else if(e.status){gh.fails=(gh.fails||0)+1;gh.lastFail=Date.now();scheduleAutoSync();}if(manual)toast(e.message);}
   finally{gh.busy=false;updateSyncDot();if(currentView==="more")renderMore();if(gh.pending){gh.pending=false;scheduleAutoSync(1500);}}
 }
-function scheduleAutoSync(ms=3500){if(!gh.token||!settings.autoSync)return;clearTimeout(gh.timer);gh.timer=setTimeout(()=>performGithubSync(),ms);}
+function scheduleAutoSync(ms=3500){if(!gh.token||!settings.autoSync)return;clearTimeout(gh.timer);
+  const back=gh.fails?Math.min(30*60000,30000*Math.pow(2,gh.fails-1)):0;   // 30s, 1m, 2m, 4m … up to 30 min after failures
+  const wait=Math.max(ms,back,(gh.pauseUntil||0)-Date.now());gh.timer=setTimeout(()=>performGithubSync(),wait);}
 function beginGithubDeviceFlow(){
   if(!native("startGithubSignIn")){toast("Open the Android app to sign in");return;}
   gh.signing=true;gh.error=null;renderMore();window.BudgetNative.startGithubSignIn();
