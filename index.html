@@ -1016,7 +1016,7 @@ function feed(){
 function unreadCount(){const seen=+(lsGet("budget_notif_seen")||0);return feed().filter(x=>x.at>seen&&!(x.kind==="change"&&x.who&&x.who===settings.who)).length;}
 function updateBell(){const b=$("#bellBadge");if(!b)return;const probs=permProblems().length;
   if(probs){b.textContent="!";b.classList.remove("hidden");b.classList.add("warn");return;}
-  b.classList.remove("warn");const n=unreadCount()+(upd?1:0);b.textContent=n>9?"9+":String(n);b.classList.toggle("hidden",!n);}
+  b.classList.remove("warn");const n=unreadCount()+(upd?1:0)+(wnPending()?1:0);b.textContent=n>9?"9+":String(n);b.classList.toggle("hidden",!n);}
 let ncat="all";
 function openCentre(){
   const seen=+(lsGet("budget_notif_seen")||0);
@@ -1035,9 +1035,11 @@ function openCentre(){
     const pbad=permChecks().filter(x=>!x.ok);
     const ppin=pbad.length&&ncat==="all"?`<button class="ncard pinned perm" id="permCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--bad-soft)">⚠️</span><div class="nbody"><div class="ntext"><strong>${pbad.length} permission${pbad.length===1?"":"s"} to check</strong></div><div class="nmeta">${pbad.map(x=>x.name).join(", ")} · tap to fix</div></div></button>`:"";
     const bpin=!spendOn()&&native("takeBankSpends")&&ncat==="all"?`<button class="ncard pinned" id="bankPin" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">💳</span><div class="nbody"><div class="ntext"><strong>Spending alerts are off</strong></div><div class="nmeta">Turn them on so spends, transfers and paydays update the budget by themselves · tap to turn on</div></div></button>`:"";
-    $("#nList").innerHTML=bpin+ppin+pin+(groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
-      :(pin||ppin||bpin?"":`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`));
+    const wpin=wnPending()&&ncat==="all"?`<button class="ncard pinned new" id="wnCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">✨</span><div class="nbody"><div class="ntext"><strong>What's new in Budget ${WN_VERSION}</strong></div><div class="nmeta">Everything that's changed in this update · tap to read</div></div></button>`:"";
+    $("#nList").innerHTML=bpin+ppin+pin+wpin+(groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
+      :(pin||ppin||bpin||wpin?"":`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`));
     const uc=$("#updCard");if(uc)uc.onclick=()=>updatePrompt();const pc=$("#permCard");if(pc)pc.onclick=permSheet;
+    const wc=$("#wnCard");if(wc)wc.onclick=()=>{closeSheet(true);setTimeout(()=>whatsNew(),200);};
     const bp=$("#bankPin");if(bp)bp.onclick=()=>{buzz(8);toast("Spending alerts on");turnSpendOn();updateBell();draw();};
     $("#nList").querySelectorAll(".ncard:not(.pinned)").forEach(card=>{
       const go=()=>{card.classList.add("gone");buzz(6);setTimeout(()=>{dismiss([card.dataset.id]);updateBell();draw();},180);};
@@ -1839,31 +1841,51 @@ function spendOn(){return settings.spendAlerts!==false;}
 function syncSpendNag(){try{if(native("setSpendNag"))window.BudgetNative.setSpendNag(!spendOn());}catch(e){}}
 function turnSpendOn(){settings.spendAlerts=true;saveSettings();syncSpendNag();if(!(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();}
 /* ---------- "what's new" after an update ---------- */
-function whatsNew(force){
-  const b0=myBuild();if(!b0&&!force)return;let seen=0;try{seen=+localStorage.getItem("budget_seen_build")||0;}catch(e){}
-  if(!force&&seen>=b0)return;if(!force&&$("#sheet").classList.contains("on"))return;
-  try{localStorage.setItem("budget_seen_build",String(b0));}catch(e){}
+/* ---------- "what's new" — waits in the notification centre after an update; the pop-up only opens when tapped ---------- */
+const WN_VERSION="3.0";
+function wnPending(){return lsGet("budget_wn_read")!==WN_VERSION;}
+let wnOpenedAt=0;
+function whatsNew(){
+  if(!wnOpenedAt)wnOpenedAt=Date.now();
   const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn(),ov=native("overlayOn")&&window.BudgetNative.overlayOn(),ovOk=native("overlayAllowed")&&window.BudgetNative.overlayAllowed();
   const item=(ic,t,d)=>`<div style="display:flex;gap:12px;align-items:flex-start;margin-top:12px"><span style="font-size:22px;line-height:1.2">${ic}</span><span><strong>${t}</strong><br><span class="faint" style="font-size:13px;line-height:1.45">${d}</span></span></div>`;
-  const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Budget</h3><p class="sub">You've just updated. Here's what it does now.</p>
-    ${item("💳","Spending alerts","When you spend with Monzo, Starling or Revolut, Budget reads the bank's notification. If it matches an outgoing, it's ticked for you. If not, you're asked once a day what it was: link it, or type what it was and add a receipt. If you don't know, it goes in as unbudgeted. Only those three apps are read and nothing leaves your phone.")}
-    <div class="panel" style="padding:10px 12px;margin-top:8px">${sw("wnSp",spendOn(),"Spending alerts",spendOn()&&!acc?'<span class="neg">Needs notification access — tap Allow below</span>':"On by default — switch off any time in Settings → Bank connections")}
-      ${spendOn()&&!acc?`<button class="btn sm gold" id="wnAcc" style="margin-top:6px">Allow notification access</button>`:""}
+  const head=t=>`<div class="ins-h" style="margin-top:20px">${t}</div>`;
+  const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Budget ${WN_VERSION}</h3><p class="sub">Everything that's changed in this update. Have a read — you can close this after 30 seconds.</p>
+    ${head("Your bank, read for you")}
+    ${item("💳","Spending alerts","When you spend with Monzo, Starling or Revolut, Budget reads the bank's notification. If it matches an outgoing, it's ticked for you. If not, you're asked once a day: link it to an outgoing, or type what it was and add a receipt. If you don't know, it goes in as unbudgeted. Only those three apps are read, and nothing leaves your phone.")}
+    <div class="panel" style="padding:10px 12px;margin-top:8px">${sw("wnSp",spendOn(),"Spending alerts",spendOn()&&!acc&&native("spendAccessOn")?'<span class="neg">Needs notification access — tap Allow below</span>':"On by default — switch off any time in Settings → Bank connections")}
+      ${spendOn()&&!acc&&native("spendAccessOn")?`<button class="btn sm gold" id="wnAcc" style="margin-top:6px">Allow notification access</button>`:""}
       ${native("overlayOn")?sw("wnOv",ov,"Pop up over other apps",ov&&!ovOk?'<span class="neg">Needs “Display over other apps” — tap Allow below</span>':"A small card the moment you spend something that isn't in the budget"):""}
       ${native("overlayOn")&&ov&&!ovOk?`<button class="btn sm gold" id="wnOvOk" style="margin-top:6px">Allow display over other apps</button>`:""}</div>
-    ${item("🧾","Receipts for impulse spends","Spent on something that isn't in the budget? Add the receipt. Forget once and you get a one-time warning — it's still accepted. Forget again and that one goes in as unbudgeted. The receipt is read and checked against what you say, and anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
-    ${item("🏦","Paydays and transfers move the money","When a payday lands, it's added to the right account on the Bank page. Moving money between your own accounts (like Personal → Joint) moves it on the Bank page too.")}
-    ${item("📱","Home-screen widget","Long-press your home screen → Widgets → Budget: your money, what's coming up and the next payday.")}
-    ${item("🔒","App lock that isn't annoying","Pop into Starling and back without your fingerprint — choose how long in Settings → This phone.")}
-    <div class="sheet-foot"><button class="btn gold wide" id="wnOk">Got it</button></div>`,{tall:true});
-  const re=()=>{closeSheet(true);setTimeout(()=>whatsNew(true),150);};
+    ${item("🏦","Paydays land in the right account","On payday the money is added to its account on the Bank page — UC to Joint Starling, Matt's ADP and Carer's Allowance to Matt's Starling, Sev's ADP, Child Benefit and Child Payment to Sev's Monzo. If the bank says a different amount, it's corrected.")}
+    ${item("🔁","Moves between your own accounts","Moving money between your own accounts (like Personal → Joint) moves it on the Bank page, and never needs adding to the budget. Money sent to anyone else does.")}
+    ${item("🧾","Receipts for impulse spends","Spent on something that isn't in the budget? Add the receipt. Forget once and you get a one-time warning, but it's still accepted. Forget again and that one goes in as unbudgeted. The receipt is read and checked, and anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
+    ${head("Unbudgeted spending")}
+    ${item("🚦","Levels for Misc","From 15 Dec, unbudgeted spending (Misc) has five levels, from a warning up to the other person approving it and Liz reviewing everything. Each week with nothing unbudgeted takes you down a level. The card on Home shows where you are and how to get back down.")}
+    ${item("📉","Why did a balance go down?","When you lower a balance by hand, the app asks why — a move to another account, an outgoing, Misc, or a typo.")}
+    ${head("The budget")}
+    ${item("🏷️","Which account it came from","Each outgoing can say which account it's paid from. Ticking it takes the money off that account, and unticking puts it back.")}
+    ${item("🗂️","Smarter categories","Fewer things land in Other, and the app learns from the categories you pick.")}
+    ${item("💷","Clearpay rounding","Buying on Clearpay? You're reminded to round up to the nearest pound, and nudged to check the payments 3 working days later.")}
+    ${item("🎂","Savings pots","Baby Savings (Sev's Revolut) and Birthday Savings (Matt's Starling) are on the Bank page.")}
+    ${item("📊","Bank insights","Your biggest spending days, how each account is doing, and your savings.")}
+    ${head("Your phone")}
+    ${item("📱","Home-screen widget","Long-press your home screen → Widgets → Budget: your money, what's coming up and the next payday. It and the pop-up use the same colours as the app.")}
+    ${item("🔒","App lock that isn't annoying","Pop into your bank app and back without your fingerprint — choose how long in Settings → This phone.")}
+    ${item("🙈","Private by default","Screenshots and screen recording are blocked. To allow them, use Settings → This phone (it asks for your fingerprint or PIN). Data only leaves the app as a CSV, after a warning.")}
+    ${item("🔑","Stays signed in","No more being signed out of GitHub — the app keeps you signed in and backs off if GitHub is busy.")}
+    <div class="sheet-foot"><button class="btn gold wide" id="wnOk" disabled>Got it</button></div>`,{tall:true,locked:true});
+  const ok=b.querySelector("#wnOk");
+  const tick=()=>{if(!document.body.contains(ok))return;const left=Math.ceil((30000-(Date.now()-wnOpenedAt))/1000);
+    if(left>0){ok.disabled=true;ok.textContent=`Got it (${left})`;setTimeout(tick,500);}else{ok.disabled=false;ok.textContent="Got it";}};
+  tick();
+  const re=()=>{closeSheet(true);setTimeout(()=>whatsNew(),150);};
   const on=(id,f)=>{const x=b.querySelector(id);if(x)x.onclick=f;};
   on("#wnSp",()=>{settings.spendAlerts=!spendOn();saveSettings();syncSpendNag();if(spendOn()&&!acc)window.BudgetNative.openSpendAccess();re();});
   on("#wnAcc",()=>window.BudgetNative.openSpendAccess());
   on("#wnOv",()=>{const w=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(w);if(w&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();re();});
   on("#wnOvOk",()=>window.BudgetNative.openOverlaySettings());
-  on("#wnOk",()=>{closeSheet();updateBell();});
-  window.__wnOpen=true;
+  ok.onclick=()=>{if(ok.disabled)return;lsSet("budget_wn_read",WN_VERSION);wnOpenedAt=0;closeSheet(true);updateBell();toast("Enjoy 3.0 ✨");};
 }
 function spendQ(){try{return JSON.parse(localStorage.getItem("budget_spend_q")||"[]");}catch(e){return [];}}
 function setSpendQ(a){try{localStorage.setItem("budget_spend_q",JSON.stringify(a.slice(-200)));}catch(e){}}
@@ -3284,7 +3306,7 @@ const MORE={
     st(){return "Restore, or export to a spreadsheet";},
     html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
       <div style="display:grid;gap:10px;margin-top:14px"><button class="btn" id="impJson">Restore backup</button><button class="btn ghost" id="expCsv">Export spreadsheet (CSV)</button></div>
-      <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} outgoings · ${state.goals.length} goals · version 2.4</p>`;},
+      <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} outgoings · ${state.goals.length} goals · version 3.0</p>`;},
     wire(r,on){
       on("#impJson",()=>$("#importFile").click());
       on("#expCsv",()=>csvGate(()=>downloadFile(`matt-and-sev-budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state))));}}
@@ -3593,7 +3615,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew(true);},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -3615,7 +3637,7 @@ setTimeout(checkPayLater,1200);
 window.onQuickSpend();
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();setTimeout(()=>{if(gh.token&&!$("#sheet").classList.contains("on"))whatsNew();},1200);setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
