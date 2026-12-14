@@ -97,7 +97,8 @@ public class BudgetWidget extends AppWidgetProvider {
             Calendar wk = Calendar.getInstance(); wk.add(Calendar.DAY_OF_YEAR, 7); String week = iso(wk);
             double total = 0;
             if (items != null) for (int i = 0; i < items.length(); i++) { JSONObject it = items.getJSONObject(i); String dd = it.optString("d");
-                if (dd.compareTo(today) >= 0) { up.add(it); if (dd.compareTo(week) <= 0) total += it.optDouble("a"); } }
+                // unticked ones from earlier paydays stay in the list (shown with a "?") until they're ticked
+                up.add(it); if (dd.compareTo(week) <= 0) total += it.optDouble("a"); }
             v.setTextViewText(R.id.w_today_t, "Upcoming");
             double bankTotal = (bank != null && accs != null && accs.length() > 0) ? bank.optDouble("total") : Double.NaN;
             if (!Double.isNaN(bankTotal)) {
@@ -123,13 +124,14 @@ public class BudgetWidget extends AppWidgetProvider {
                 for (int i = 0; i < rows.length; i++) {
                     if (i < up.size()) {
                         JSONObject it = up.get(i); String dd = it.optString("d");
-                        String when = dd.equals(today) ? "TODAY" : dayF.format(inF.parse(dd)).toUpperCase(Locale.UK);
+                        boolean late = dd.compareTo(today) < 0;
+                        String when = late ? "?" : dd.equals(today) ? "TODAY" : dayF.format(inF.parse(dd)).toUpperCase(Locale.UK);
                         v.setViewVisibility(rows[i], View.VISIBLE);
                         v.setTextViewText(daysV[i], when);
-                        v.setTextColor(daysV[i], dd.equals(today) ? 0xFFFFB547 : 0xCCFFFFFF);
+                        v.setTextColor(daysV[i], late ? 0xFFFF7A6B : dd.equals(today) ? 0xFFFFB547 : 0xCCFFFFFF);
                         v.setTextViewText(labels[i], it.optString("l"));
                         v.setTextViewText(amts[i], money(it.optDouble("a")));
-                        v.setInt(dots[i], "setColorFilter", android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
+                        v.setInt(dots[i], "setColorFilter", late ? 0xFFFF7A6B : android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
                     } else v.setViewVisibility(rows[i], View.GONE);
                 }
                 int moreWeek = 0; for (int i = rows.length; i < up.size(); i++) if (up.get(i).optString("d").compareTo(week) <= 0) moreWeek++;
