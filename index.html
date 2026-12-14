@@ -1702,8 +1702,10 @@ function lizMessage(){const sc=miscScore();const list=sc.recent.slice(-8);
 async function rawFile(path){const r=await fetch(`${GITHUB_API}/repos/${GITHUB_REPO}/contents/${path}`,{headers:{"Accept":"application/vnd.github.raw","Authorization":"Bearer "+gh.token},cache:"no-store"});
   if(!r.ok)throw new Error("Couldn't download "+path.split("/").pop());const u8=new Uint8Array(await r.arrayBuffer());let x="";for(let i=0;i<u8.length;i+=32768)x+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(x);}
 function pendingReviews(){return miscEvents().filter(x=>x.e.misc&&x.e.misc.review&&x.e.misc.review.status!=="sent");}
-async function sendReviewPack(){
+function sendReviewPack(){
   if(settings.who!=="Matt"){toast("Matt sends the review pack from his phone");return;}
+  csvGate(sendReviewPackNow);}
+async function sendReviewPackNow(){
   const revs=pendingReviews();const files=[];const day=getTodayISO();
   toast("Getting the files ready…");
   files.push({name:`Budget review ${day} - budget.csv`,mime:"text/csv",base64:utf8ToB64(budgetCSV())});
@@ -3261,13 +3263,13 @@ const MORE={
       on("#haptics",()=>{settings.haptics=!settings.haptics;saveSettings();renderMore();buzz(12);});
       on("#awake",()=>{settings.keepAwake=!settings.keepAwake;saveSettings();applyKeepAwake();renderMore();});}},
   backup:{t:"Backup & export",
-    st(){return "Save, restore or export to a spreadsheet";},
-    html(){return `<p class="sub">A backup holds every payday, outgoing and goal. Restoring replaces what's on this phone — you can undo straight after.</p>
-      <div style="display:grid;gap:10px;margin-top:14px"><button class="btn gold" id="expJson">Save backup</button><button class="btn" id="impJson">Restore backup</button><button class="btn ghost" id="expCsv">Export spreadsheet (CSV)</button></div>
+    st(){return "Restore, or export to a spreadsheet";},
+    html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
+      <div style="display:grid;gap:10px;margin-top:14px"><button class="btn" id="impJson">Restore backup</button><button class="btn ghost" id="expCsv">Export spreadsheet (CSV)</button></div>
       <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} outgoings · ${state.goals.length} goals · version 2.4</p>`;},
-    wire(r,on){on("#expJson",()=>downloadFile(`budget-backup-${getTodayISO()}.json`,"application/json",JSON.stringify({schemaVersion:1,exported:new Date().toISOString(),...state},null,2)));
+    wire(r,on){
       on("#impJson",()=>$("#importFile").click());
-      on("#expCsv",()=>downloadFile(`matt-and-sev-budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state)));}}
+      on("#expCsv",()=>csvGate(()=>downloadFile(`matt-and-sev-budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state))));}}
 
 };
 function lockAvail(){try{return native("lockAvailable")&&window.BudgetNative.lockAvailable();}catch(e){return false;}}
@@ -3321,6 +3323,13 @@ function askWhoOnce(){
   const b=openSheet(`<h3>Whose phone is this?</h3><p class="sub">Changes are labelled with your name, so you both can see who ticked what.</p><div class="two" style="margin-top:16px">${PEOPLE.map(w=>`<button class="btn gold" data-w="${w}">${w}</button>`).join("")}</div>`);
   b.querySelectorAll("[data-w]").forEach(x=>x.onclick=()=>{settings.who=x.dataset.w;saveSettings();closeSheet();toast(`Thanks, ${x.dataset.w}`);});
 }
+/* data only leaves the app as a CSV, and only after this warning */
+function csvGate(go){
+  const b=openSheet(`<div style="font-size:34px">⚠️</div><h3>Before you export</h3><p class="sub">If you export as a CSV, the data is taken out of the app and can be shared with other people. That can lead to your personal data — your money, what you spend it on, and your paydays — being passed on to others.</p><p class="sub" style="margin-top:8px"><strong>Please make sure you trust the person you want to share it with.</strong></p>
+    <div style="margin-top:18px"><button class="btn gold wide" id="cgNo">Cancel</button></div>
+    <p style="text-align:center;margin:12px 0 0"><button class="link" id="cgGo" style="font-size:12.5px;color:var(--faint)">Continue anyway</button></p>`);
+  b.querySelector("#cgNo").onclick=()=>closeSheet();
+  b.querySelector("#cgGo").onclick=()=>{closeSheet(true);setTimeout(go,150);};}
 function downloadFile(name,mime,content){
   if(native("saveFile")){const r=window.BudgetNative.saveFile(name,mime,content);toast(r==="shared"?"Choose where to send it":`Saved to Downloads: ${name}`);return;}
   const blob=new Blob([mime==="text/csv"&&!content.startsWith("﻿")?"﻿"+content:content],{type:mime+";charset=utf-8"});const url=URL.createObjectURL(blob);

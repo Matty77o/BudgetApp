@@ -74,6 +74,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // no screenshots or screen recording, and a blank preview in the recent-apps list
+        getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         try { applyBars(DEFAULT_BAR, false); } catch (Throwable ignored) {}
         root = new FrameLayout(this);
