@@ -74,8 +74,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // no screenshots or screen recording, and a blank preview in the recent-apps list
-        getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        applySecure();
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         try { applyBars(DEFAULT_BAR, false); } catch (Throwable ignored) {}
         root = new FrameLayout(this);
@@ -269,6 +268,25 @@ public class MainActivity extends Activity {
         }
         leftForReal = false;
         if (locked) needPrompt = true;
+    }
+
+    /** no screenshots, screen recording or recent-apps preview — unless someone has proved it's them and switched screenshots on */
+    private boolean shotsAllowed() { return prefs().getBoolean("allow_shots", false); }
+    private void applySecure() {
+        int f = android.view.WindowManager.LayoutParams.FLAG_SECURE;
+        if (shotsAllowed()) getWindow().clearFlags(f); else getWindow().addFlags(f);
+    }
+    /** fingerprint, face or PIN — always, whether or not app lock is on */
+    private void confirmIdentity(String title, Runnable ok, java.util.function.Consumer<String> fail) {
+        if (Build.VERSION.SDK_INT < 29 || !lockAvailable()) { fail.accept("Set up a screen lock (PIN, fingerprint or face) on this phone first"); return; }
+        BiometricPrompt.Builder b = new BiometricPrompt.Builder(this).setTitle(title).setSubtitle("Use your fingerprint, face or screen lock");
+        if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(pickAuthenticators()); else b.setDeviceCredentialAllowed(true);
+        try {
+            b.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { ok.run(); }
+                @Override public void onAuthenticationError(int code, CharSequence msg) { fail.accept(String.valueOf(msg)); }
+            });
+        } catch (Throwable e) { fail.accept("Couldn't ask for your fingerprint or PIN"); }
     }
 
     private void applyRecentsPrivacy() {
@@ -509,6 +527,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public int getLockGrace() { return prefs().getInt("lock_grace_min", 5); }
         @JavascriptInterface public void setLockGrace(int minutes) { prefs().edit().putInt("lock_grace_min", Math.max(0, minutes)).apply(); }
 
+        @JavascriptInterface public boolean screenshotsAllowed() { return shotsAllowed(); }
+        @JavascriptInterface public void setScreenshotsAllowed(boolean on) {
+            main.post(() -> {
+                if (!on) { prefs().edit().putBoolean("allow_shots", false).apply(); applySecure(); js("window.onShotsChanged && window.onShotsChanged(false)"); return; }
+                confirmIdentity("Allow screenshots", () -> { prefs().edit().putBoolean("allow_shots", true).apply(); applySecure(); js("window.onShotsChanged && window.onShotsChanged(true)"); },
+                    msg -> js("window.onShotsChanged && window.onShotsChanged(false," + JSONObject.quote("Screenshots still blocked: " + msg) + ")"));
+            });
+        }
         @JavascriptInterface public void setLockEnabled(boolean on) {
             if (on) main.post(() -> authenticate(true));
             else {

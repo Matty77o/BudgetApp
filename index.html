@@ -3206,6 +3206,7 @@ const MORE={
       ${native("setReminders")?sw("remSw",settings.reminders,"Payday reminders",blocked?'<span class="neg">Notifications are blocked — tap to allow</span>':`${settings.reminderHour||8}am on payday, and 6pm the next day if outgoings are unticked`)+(settings.reminders?`<div class="seg" id="remHour" style="margin-bottom:6px">${[7,8,9,10].map(h=>`<button data-h="${h}" class="${(settings.reminderHour||8)===h?"on":""}">${h}am</button>`).join("")}</div>`:""):""}
       ${native("setReminders")?sw("bankSw",settings.bankCheck,"Daily bank check",settings.who?`A notification at ${fmtHour(settings.bankHour||18)} asking for your bank balances`:"Choose whose phone this is first")+(settings.bankCheck?`<div class="seg" id="bankHour" style="margin-bottom:6px">${[9,12,18,20].map(h=>`<button data-h="${h}" class="${(settings.bankHour||18)===h?"on":""}">${fmtHour(h)}</button>`).join("")}</div>`:""):""}
       ${native("setReminders")&&settings.who==="Sev"?sw("supSw",settings.supportReminder!==false,"Evening check-in","A gentle reminder at 7:30pm when there's money in your accounts — only on this phone"):""}
+      ${native("setScreenshotsAllowed")?sw("shotSw",window.BudgetNative.screenshotsAllowed(),"Allow screenshots",window.BudgetNative.screenshotsAllowed()?'<span class="neg">Screenshots and screen recording are allowed — switch off when you\'re done</span>':"Blocked to keep your money private. Turning this on asks for your fingerprint or PIN."):""}
       ${lockAvail()?sw("lockSw",lockOn(),"App lock",(()=>{const g=native("getLockGrace")?window.BudgetNative.getLockGrace():0;return g?`Fingerprint, face or PIN when you open it — or come back after ${g<60?g+" min":"an hour"} away`:"Fingerprint, face or PIN every time you leave and come back";})())
         +(lockOn()&&!native("setLockGrace")?`<p class="note" style="margin:6px 0 0">To choose how long before it asks again, install the latest app update — it'll be offered when you next open the app, or tap below.</p><button class="btn sm" id="lockUpd" style="margin-top:6px">Check for update</button>`:"")+(lockOn()&&native("setLockGrace")?`<div class="field" style="margin:6px 0 0"><label>Ask again after being in another app for</label><div class="seg" id="lockGrace">${[[0,"Straight away"],[1,"1 min"],[5,"5 min"],[15,"15 min"],[60,"1 hour"]].map(([m,l])=>`<button data-m="${m}" class="${window.BudgetNative.getLockGrace()===m?"on":""}">${l}</button>`).join("")}</div></div>`:""):""}`;},
     wire(r,on){r.querySelectorAll("#whoSeg button").forEach(b=>b.onclick=()=>{settings.who=b.dataset.w;saveSettings();pushReminders();renderMore();});
@@ -3215,6 +3216,7 @@ const MORE={
       on("#supSw",()=>{settings.supportReminder=settings.supportReminder===false;saveSettings();pushReminders();renderMore();});
       on("#bankSw",()=>{settings.bankCheck=!settings.bankCheck;saveSettings();pushReminders();renderMore();});
       r.querySelectorAll("#bankHour button").forEach(b=>b.onclick=()=>{settings.bankHour=+b.dataset.h;saveSettings();pushReminders();renderMore();});
+      on("#shotSw",()=>{const x=r.querySelector("#shotSw");if(x)x.disabled=true;window.BudgetNative.setScreenshotsAllowed(!window.BudgetNative.screenshotsAllowed());});
       on("#lockSw",()=>{const want=!lockOn();const x=r.querySelector("#lockSw");if(x)x.disabled=true;window.BudgetNative.setLockEnabled(want);});
       on("#lockUpd",()=>{checkUpdate(true).then(()=>{if(upd)updatePrompt();else toast("You're on the latest version");});});
       r.querySelectorAll("#lockGrace button").forEach(b=>b.onclick=()=>{window.BudgetNative.setLockGrace(+b.dataset.m);buzz(5);renderMore();});}},
@@ -3317,6 +3319,7 @@ function ruleForm(id){
 }
 function applyKeepAwake(){try{if(native("setKeepScreenOn"))window.BudgetNative.setKeepScreenOn(!!settings.keepAwake);}catch(e){}}
 function applyTextSize(){const z=settings.textSize||100;if(native("setTextZoom")){window.BudgetNative.setTextZoom(z);document.body.style.zoom="";}else document.body.style.zoom=z===100?"":String(z/100);}
+window.onShotsChanged=function(on,msg){toast(msg||(on?"Screenshots allowed on this phone":"Screenshots blocked again"));if(currentView==="more")renderMore();};
 window.onLockChanged=function(on,msg){toast(msg?msg:on?"App lock is on — it will ask every time you open Budget":"App lock is off");if(currentView==="more")renderMore();};
 function askWhoOnce(){
   if(settings.who||!state.paydays.length||lsGet("budget_who_asked")||$("#sheet").classList.contains("on"))return;lsSet("budget_who_asked","1");
