@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         applySecure();
+        ChangeWatcher.schedule(this);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         try { applyBars(DEFAULT_BAR, false); } catch (Throwable ignored) {}
         root = new FrameLayout(this);
@@ -540,6 +541,8 @@ public class MainActivity extends Activity {
             main.post(() -> confirmIdentity(title, () -> js("window.onVerified && window.onVerified(" + JSONObject.quote(cbId) + ",true)"),
                 msg -> js("window.onVerified && window.onVerified(" + JSONObject.quote(cbId) + ",false," + JSONObject.quote(msg) + ")")));
         }
+        @JavascriptInterface public void setOwner(String who) { prefs().edit().putString("owner", who == null ? "" : who).apply(); }
+        @JavascriptInterface public void notifyChanges(String json) { try { ChangeWatcher.post(MainActivity.this, new org.json.JSONArray(json)); } catch (Exception ignored) {} }
         @JavascriptInterface public boolean screenshotsAllowed() { return shotsAllowed(); }
         @JavascriptInterface public void setScreenshotsAllowed(boolean on) {
             main.post(() -> {
@@ -986,7 +989,7 @@ public class MainActivity extends Activity {
         e.apply();
     }
 
-    private static final Object refreshLock = new Object();
+    private static final Object refreshLock = ChangeWatcher.TOKEN_LOCK;
     /** Returns a fresh token, or null if it couldn't refresh (no refresh token, revoked, or offline). */
     String refreshTokenNow() {
         synchronized (refreshLock) {

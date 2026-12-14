@@ -775,6 +775,7 @@ function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),d
 window.onQuickSpend=function(){
   if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}
     if(act==="spendon"){turnSpendOn();toast("Spending alerts on");renderAll();return;}
+    if(act==="centre"){setTimeout(()=>{closeSheet(true);openCentre();},400);return;}
     if(act&&act.startsWith("unlock:")){acceptHandoff(act.slice(7));return;}
     if(act&&act.startsWith("spend:")){processSpends();const i=spendQ().findIndex(x=>x.id===act.slice(6));if(i>=0){closeSheet(true);setTimeout(()=>sortSpend(i),300);}return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
@@ -942,6 +943,34 @@ function forecast(months=6){
 }
 
 /* ---------- activity ---------- */
+/* ---------- budget adjustments: amounts going up or down, money moved between outgoings, left as spare ----------
+   Logged in the shared activity (so the other phone gets a notification), one line per payday that changed. */
+function logAdjustments(before){try{
+  const who=settings.who||"Someone",lines=[];
+  const oldP=new Map((before.paydays||[]).map(p=>[p.id,p]));
+  state.paydays.forEach(p=>{const o=oldP.get(p.id);if(!o)return;
+    const om=new Map(o.expenses.map(e=>[e.id,e])),nm=new Map(p.expenses.map(e=>[e.id,e]));
+    const down=[],up=[];
+    p.expenses.forEach(e=>{const x=om.get(e.id);const a=r2(Number(e.amount)||0);
+      if(x){const b=r2(Number(x.amount)||0);if(Math.abs(a-b)>=0.005)(a<b?down:up).push({l:e.label,from:b,to:a,d:Math.abs(r2(a-b))});}
+      else if(!e.spend&&!e.misc&&a>0)up.push({l:e.label,from:0,to:a,d:a,isNew:true});});
+    o.expenses.forEach(x=>{if(!nm.has(x.id)&&!x.done&&!x.spend&&!x.misc&&(Number(x.amount)||0)>0)down.push({l:x.label,from:r2(Number(x.amount)),to:0,d:r2(Number(x.amount)),gone:true});});
+    if(!down.length&&!up.length)return;
+    const sd=r2(down.reduce((t,x)=>t+x.d,0)),su=r2(up.reduce((t,x)=>t+x.d,0));
+    const desc=x=>x.isNew?`added ${x.l} (${fmtMoney(x.to)})`:x.gone?`removed ${x.l} (${fmtMoney(x.from)})`:`${x.l} ${fmtMoney(x.from)} → ${fmtMoney(x.to)}`;
+    let t;
+    if(down.length&&up.length){const moved=Math.min(sd,su);
+      t=`moved ${fmtMoney(moved)} from ${down.map(x=>x.l).join(", ")} to ${up.map(x=>x.l).join(", ")} (${[...down,...up].map(desc).join("; ")})`;
+      if(sd-su>=0.005)t+=` — ${fmtMoney(r2(sd-su))} left as spare`;else if(su-sd>=0.005)t+=` — ${fmtMoney(r2(su-sd))} more taken from spare`;}
+    else if(down.length)t=`${down.length===1&&!down[0].gone?"reduced ":""}${down.map(desc).join("; ")} — ${fmtMoney(sd)} left as spare`;
+    else t=`${up.length===1&&!up[0].isNew?"increased ":""}${up.map(desc).join("; ")} — ${fmtMoney(su)} ${up.every(x=>x.isNew)?"":"more "}from spare`;
+    lines.push(`${who} ${t} on ${p.name} (${fmtDayMonth(p.date)}) · ${fmtMoney(getPaydaySpare(p))} spare now`);});
+  lines.forEach(text=>state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text,kind:"adjust"}));
+}catch(e){}}
+/* the other person's adjustments become phone notifications (the app in the background checks too) */
+function notifyAdjustments(){try{if(!native("notifyChanges"))return;const me=settings.who||"";
+  const list=state.activity.filter(a=>a.kind==="adjust"&&a.who&&a.who!==me).slice(-20).map(a=>({at:a.at,who:a.who,text:a.text}));
+  if(list.length)window.BudgetNative.notifyChanges(JSON.stringify(list));}catch(e){}}
 function logAct(text){
   if(!text)return;state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text});
   if(state.activity.length>160)state.activity.splice(0,state.activity.length-160);
@@ -1123,7 +1152,7 @@ function toast(msg,undoable){
 }
 $("#snackBtn").onclick=()=>{if(!undoSnapshot)return;state=undoSnapshot;undoSnapshot=null;saveState();renderAll();$("#snack").classList.remove("on");buzz(8);};
 /** Run a change. If msg is given, show a snackbar with Undo. */
-function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
+function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();logAdjustments(snap);const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
   if(paidAsk.length)setTimeout(()=>askPaidFrom(paidAsk),msg?900:300);}
 
 /* ---------- outgoings ↔ bank accounts ----------
@@ -1303,7 +1332,7 @@ let widgetTimer=null;
 /* the app's colours right now (budget gold, or the phone's own), so the widget and the pop-up match */
 function widgetPal(){const cs=getComputedStyle(document.documentElement),cv=k=>{const v=(cs.getPropertyValue(k)||"").trim();return /^#[0-9a-f]{6}$/i.test(v)?v:"";};
   return {bg:cv("--bg"),surface:cv("--surface"),s2:cv("--surface-2"),s3:cv("--surface-3"),line:cv("--line"),text:cv("--text"),muted:cv("--muted"),faint:cv("--faint"),gold:cv("--gold"),goldInk:cv("--gold-ink"),goldText:cv("--gold-text"),good:cv("--good"),bad:cv("--bad"),light:document.documentElement.dataset.theme==="light"};}
-function pushWidget(){if(!native("setWidgetData"))return;clearTimeout(widgetTimer);widgetTimer=setTimeout(()=>{try{
+function pushWidget(){try{if(native("setOwner"))window.BudgetNative.setOwner(settings.who||"");}catch(e){}if(!native("setWidgetData"))return;clearTimeout(widgetTimer);widgetTimer=setTimeout(()=>{try{
   const t=getTodayISO(),until=addDaysISO(t,62);const who=settings.who;
   // this phone's own accounts plus the joint ones — no savings, nothing at £0
   const accs=ACCOUNTS.filter(a=>!a.savings&&(!who||a.who===who||a.who==="Joint")).map(a=>({a,r:bankRec(a.id)})).filter(x=>x.r&&Math.abs(x.r.amount)>=0.005).sort((x,y)=>y.r.amount-x.r.amount);
@@ -3816,6 +3845,7 @@ async function performGithubSync({manual=false}={},retried){
       const from=[...new Set(incoming.map(a=>a.who||"the other phone"))].join(" and ");
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
+      if(localChanged)notifyAdjustments();
       setTimeout(tidyHandoff,3000);
       break;
     }
