@@ -3361,9 +3361,9 @@ const MORE={
       return `<p class="sub">How your budget is kept private.</p>
       <div class="ins-sec"><div class="ins-h">Shared budget</div>
         <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
-        ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button>${native("composeSms")?["Sev","Matt"].map(w=>`<button class="btn sm ${w!==settings.who?"gold":""}" data-send="${w}">Send to ${w}'s phone</button>`).join(""):""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
+        ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button><button class="btn sm" id="secHist">${lsGet("budget_history_locked")?"Old versions locked ✓":"Lock old versions"}</button>${native("composeSms")?["Sev","Matt"].map(w=>`<button class="btn sm ${w!==settings.who?"gold":""}" data-send="${w}">Send to ${w}'s phone</button>`).join(""):""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
       <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
-    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
+    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   backup:{t:"Backup & export",
     st(){return "Restore, or export to a spreadsheet";},
     html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
@@ -3458,6 +3458,47 @@ async function acceptHandoff(tok){
   catch(e){const b=openSheet(`<div style="font-size:34px">🔗</div><h3>Couldn't unlock</h3><p class="sub">${esc(e.message||"The link didn't work.")}</p><div class="sheet-foot"><button class="btn gold wide" id="hoX">OK</button></div>`);b.querySelector("#hoX").onclick=()=>closeSheet();}}
 /* the sender's phone tidies up a link nobody used */
 async function tidyHandoff(){try{const h=JSON.parse(lsGet("budget_handoff")||"null");if(!h||Date.now()-h.at<HANDOFF_TTL||!gh.token)return;if(await deleteRepoFile(`handoff/${h.id}.json`,"Expired unlock link"))lsSet("budget_handoff","");}catch(e){}}
+/* ---------- lock the old versions too: every earlier copy of the budget in GitHub's history is re-saved encrypted.
+   Nothing is deleted — each version is still there, with the same message, person and time, just scrambled.
+   It builds a complete encrypted copy of the history first, and only swaps it in at the very end, so if anything
+   goes wrong part-way nothing has changed. ---------- */
+async function lockHistory(onp){
+  const R=`/repos/${GITHUB_REPO}`;const say=t=>onp&&onp(t);
+  if(!await vaultLoad())throw new Error("This phone doesn't have the code");
+  for(let round=0;round<3;round++){
+    const head=(await ghApi(`${R}/git/ref/heads/main`)).object.sha;
+    const list=[];for(let page=1;page<50;page++){const c=await ghApi(`${R}/commits?sha=${head}&per_page=100&page=${page}`);list.push(...c);if(c.length<100)break;}
+    list.reverse();const map={},blobs={};let changed=0,done=0;
+    for(const c of list){
+      const full=await ghApi(`${R}/git/commits/${c.sha}`);
+      const tree=await ghApi(`${R}/git/trees/${full.tree.sha}?recursive=1`);
+      const edits=[];
+      for(const t of tree.tree){if(t.type!=="blob"||t.path!==GITHUB_FILE)continue;
+        if(!(t.sha in blobs)){const bl=await ghApi(`${R}/git/blobs/${t.sha}`);let d=null;try{d=JSON.parse(b64ToUtf8((bl.content||"").replace(/\s/g,"")));}catch(e){}
+          if(d&&!d.encrypted&&Array.isArray(d.paydays)){const nb=await ghApi(`${R}/git/blobs`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({encoding:"utf-8",content:JSON.stringify(await sealJSON(d))})});blobs[t.sha]=nb.sha;changed++;}
+          else blobs[t.sha]=null;}
+        if(blobs[t.sha])edits.push({path:t.path,mode:t.mode,type:"blob",sha:blobs[t.sha]});}
+      const parents=full.parents.map(x=>map[x.sha]||x.sha);
+      const sameParents=parents.every((x,i)=>x===full.parents[i].sha);
+      if(!edits.length&&sameParents){map[c.sha]=c.sha;}
+      else{const nt=edits.length?(await ghApi(`${R}/git/trees`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({base_tree:full.tree.sha,tree:edits})})).sha:full.tree.sha;
+        const nc=await ghApi(`${R}/git/commits`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:full.message,tree:nt,parents,author:full.author,committer:full.committer})});
+        map[c.sha]=nc.sha;}
+      done++;say(`Locking old versions… ${done} of ${list.length}`);}
+    if(map[head]===head)return {versions:list.length,locked:0};
+    // only swap in the new history if nobody synced while we were working; otherwise go round again
+    const now=(await ghApi(`${R}/git/ref/heads/main`)).object.sha;
+    if(now!==head){say("A phone synced meanwhile — catching up…");continue;}
+    await ghApi(`${R}/git/refs/heads/main`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({sha:map[head],force:true})});
+    return {versions:list.length,locked:changed};}
+  throw new Error("The budget kept changing while this ran — try again when nobody's using it");}
+function lockHistorySheet(){withIdentity("Lock the old versions",async()=>{
+  const b=openSheet(`<div style="font-size:34px">🗄️</div><h3>Locking the old versions</h3><p class="sub">Every earlier copy of the budget on GitHub is being re-saved encrypted. Nothing is deleted. Keep the app open — it takes a few minutes.</p><p class="note" id="lhMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
+  const msg=b.querySelector("#lhMsg");const wasAuto=settings.autoSync;settings.autoSync=false;
+  try{const r=await lockHistory(t=>{if(msg)msg.textContent=t;});lsSet("budget_history_locked",String(Date.now()));
+    closeSheet(true);toast(r.locked?`Done — ${r.locked} old version${r.locked===1?"":"s"} locked 🔐`:"Everything was already locked");logAct(`${settings.who||"Someone"} locked the old versions of the budget`);saveState();renderMore();}
+  catch(e){closeSheet(true);const x=openSheet(`<h3>Stopped — nothing changed</h3><p class="sub">${esc(e.message||"Something went wrong")}. The old versions are exactly as they were; you can try again.</p><div class="sheet-foot"><button class="btn gold wide" id="lhOk">OK</button></div>`);x.querySelector("#lhOk").onclick=()=>closeSheet();}
+  finally{settings.autoSync=wasAuto;}});}
 function renderMore(){
   const el=$("#v-more");
   const ids=Object.keys(MORE).filter(k=>!MORE[k].native||native(MORE[k].native));
