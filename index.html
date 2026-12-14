@@ -554,6 +554,11 @@ input[type=number]{-moz-appearance:textfield}
 
 <script>
 "use strict";
+/* In a web browser the budget is only kept for this tab: everything goes in session storage and is gone when the tab closes.
+   (The Android app keeps its copy in its own private storage, as before.) */
+(function(){if(window.BudgetNative)return;try{const real=window.localStorage;
+  for(let i=real.length-1;i>=0;i--){const k=real.key(i);if(k&&/^(budget|matt_sev)/.test(k))real.removeItem(k);}
+  Object.defineProperty(window,"localStorage",{configurable:true,get(){return window.sessionStorage;}});}catch(e){}})();
 /* =====================================================================
    Storage & state  (same storage key as earlier versions → data kept)
    ===================================================================== */
@@ -1595,13 +1600,16 @@ async function compressImage(f,max=1400,q=.72){const url=await readFileAsDataURL
 function pendingReceipts(){try{return JSON.parse(localStorage.getItem("budget_receipts_q")||"[]");}catch(e){return [];}}
 function setPendingReceipts(a){try{localStorage.setItem("budget_receipts_q",JSON.stringify(a));}catch(e){toast("Phone storage is full — couldn't keep the receipt");}}
 async function uploadReceipt(path,dataUrl){
-  await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Receipt ${path}`,content:dataUrl.split(",")[1]})});}
+  await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Receipt ${path.endsWith(".enc")?"(encrypted)":path}`,content:await fileContent(path,dataUrl.split(",")[1])})});}
+/* .enc files are locked with the budget code before upload and unlocked after download */
+async function fileContent(path,b64){if(!path.endsWith(".enc"))return b64;if(!await vaultLoad())throw new Error("Needs the budget code");return b64e(await sealBytes(b64d(b64)));}
+async function fileOpen(path,b64){if(!path.endsWith(".enc"))return b64;if(!await vaultLoad())throw new Error("Enter the budget code to open this");return b64e(await openBytes(b64d(b64)));}
 async function flushReceipts(){if(!gh.token)return;const q=pendingReceipts();if(!q.length)return;const left=[];
   for(const r of q){try{await uploadReceipt(r.path,r.data);}catch(e){if(e.status!==422)left.push(r);}}setPendingReceipts(left);}
-async function saveReceipt(dataUrl,path){path=path||`receipts/${new Date().toISOString().slice(0,10)}-${Math.random().toString(36).slice(2,8)}.jpg`;
+async function saveReceipt(dataUrl,path){const locked=await vaultLoad().catch(()=>false);path=path||`receipts/${new Date().toISOString().slice(0,10)}-${Math.random().toString(36).slice(2,8)}.jpg${locked?".enc":""}`;
   try{if(!gh.token)throw 0;await uploadReceipt(path,dataUrl);}catch(e){setPendingReceipts([...pendingReceipts(),{path,data:dataUrl}]);}return path;}
 async function viewReceipt(path){const q=pendingReceipts().find(r=>r.path===path);let src=q&&q.data;
-  if(!src){try{const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`);src="data:image/jpeg;base64,"+(r.content||"").replace(/\s/g,"");}catch(e){toast("Couldn't load the receipt — "+(gh.token?"try again":"sign in first"));return;}}
+  if(!src){try{const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`);src="data:image/jpeg;base64,"+await fileOpen(path,(r.content||"").replace(/\s/g,""));}catch(e){toast("Couldn't load the receipt — "+(gh.token?"try again":"sign in first"));return;}}
   const b=openSheet(`<h3>Receipt</h3><img src="${src}" alt="Receipt" style="width:100%;border-radius:12px;margin-top:10px"><div class="sheet-foot"><button class="btn ghost wide" id="rvX">Close</button></div>`,{tall:true});b.querySelector("#rvX").onclick=closeSheet;}
 
 /* ---------- reading statements and receipts ---------- */
@@ -1710,7 +1718,7 @@ function budgetCSV(days=90){const q=v=>{v=v===undefined||v===null?"":String(v);r
 function lizMessage(){const sc=miscScore();const list=sc.recent.slice(-8);
   return `Hi Liz 👋\n\nHope you're well. Our budget app has put us on level 5 for unbudgeted spending, so we're sending everything to you for a review as agreed.\n\nIn the last 30 days: ${sc.count} unbudgeted payment${sc.count===1?"":"s"} totalling ${fmtMoney(sc.sum)}.\n${list.map(x=>`• ${new Date(x.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})} — ${fmtMoney(effAmt(x.e))}${x.e.misc&&x.e.misc.reason?` (${x.e.misc.reason}${x.e.misc.by?", "+x.e.misc.by:""})`:""}`).join("\n")}\n\nAttached: the budget export (last 90 days and the month ahead, with what each unbudgeted spend was for) and our bank statements.\n\nCould you have a look when you get a chance and let us know what you think we should change?\n\nThanks,\nMatt & Sev`;}
 async function rawFile(path){const r=await fetch(`${GITHUB_API}/repos/${GITHUB_REPO}/contents/${path}`,{headers:{"Accept":"application/vnd.github.raw","Authorization":"Bearer "+gh.token},cache:"no-store"});
-  if(!r.ok)throw new Error("Couldn't download "+path.split("/").pop());const u8=new Uint8Array(await r.arrayBuffer());let x="";for(let i=0;i<u8.length;i+=32768)x+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(x);}
+  if(!r.ok)throw new Error("Couldn't download "+path.split("/").pop());return await fileOpen(path,b64e(new Uint8Array(await r.arrayBuffer())));}
 function pendingReviews(){return miscEvents().filter(x=>x.e.misc&&x.e.misc.review&&x.e.misc.review.status!=="sent");}
 function sendReviewPack(){
   if(settings.who!=="Matt"){toast("Matt sends the review pack from his phone");return;}
@@ -3256,6 +3264,7 @@ const IC={
   banks:'<path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/>',
   display:'<path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/>',
   backup:'<path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>',
+  security:'<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/>',
   activity:'<path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>'
 };
 const sw=(id,on,title,sub)=>`<button class="switch ${on?"on":""}" id="${id}" type="button"><span class="sw"></span><span>${title}${sub?`<br><span class="faint" style="font-size:12.5px">${sub}</span>`:""}</span></button>`;
@@ -3338,6 +3347,15 @@ const MORE={
       on("#hidePaid",()=>{settings.hidePaid=!settings.hidePaid;saveSettings();renderMore();});
       on("#haptics",()=>{settings.haptics=!settings.haptics;saveSettings();renderMore();buzz(12);});
       on("#awake",()=>{settings.keepAwake=!settings.keepAwake;saveSettings();applyKeepAwake();renderMore();});}},
+  security:{t:"Privacy & security",
+    st(){return vault.remoteLocked||codeOk(storedCode())?"Budget encrypted":"Budget not encrypted";},
+    html(){const has=codeOk(storedCode());const locked=vault.remoteLocked||has;
+      return `<p class="sub">How your budget is kept private.</p>
+      <div class="ins-sec"><div class="ins-h">Shared budget</div>
+        <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
+        ${has?`<button class="btn sm" id="secShow">Show the code</button>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
+      <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
+    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   backup:{t:"Backup & export",
     st(){return "Restore, or export to a spreadsheet";},
     html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
@@ -3353,6 +3371,44 @@ function lockOn(){try{return native("isLockEnabled")&&window.BudgetNative.isLock
 function moreSectionHTML(id){const m=MORE[id];return `<h3>${m.t}</h3>${m.html()}`;}
 function wireMore(id){const r=$("#sheetBody");const on=(q,f)=>{const x=r.querySelector(q);if(x)x.onclick=f;};MORE[id].wire(r,on);}
 function openMoreSection(id){openSheet(moreSectionHTML(id),{tall:!!MORE[id].tall});openMore=id;wireMore(id);}
+/* type the code in (the other phone, or after reinstalling) */
+function askBudgetCode(bad){
+  const b=openSheet(`<div style="font-size:34px">🔐</div><h3>Enter the budget code</h3><p class="sub">${bad?"The code on this phone doesn't match. ":""}The shared budget is encrypted. Type the 24-character code — it's in Settings → Privacy & security on the other phone (or wherever you wrote it down).</p>
+    <div class="field" style="margin-top:12px"><label for="bcIn">Budget code</label><input class="inp" id="bcIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" style="font-family:ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase"></div>
+    <p class="note" id="bcMsg"></p>
+    <div class="sheet-foot"><button class="btn ghost" id="bcLater">Later</button><button class="btn gold" id="bcGo">Unlock</button></div>`);
+  const inp=b.querySelector("#bcIn"),msg=b.querySelector("#bcMsg");
+  inp.oninput=()=>{const c=cleanCode(inp.value).slice(0,24);const f=c.match(/.{1,4}/g);inp.value=f?f.join("-"):"";};
+  b.querySelector("#bcLater").onclick=()=>closeSheet();
+  b.querySelector("#bcGo").onclick=async()=>{const c=cleanCode(inp.value);if(!codeOk(c)){msg.innerHTML='<span class="neg">That should be 24 letters and numbers.</span>';return;}
+    msg.textContent="Checking…";
+    try{const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);const d=JSON.parse(b64ToUtf8(f.content));const k=await keyFromCode(c);
+      if(d.encrypted)await openJSON(d,k);storeCode(c);vault.key=k;vault.code=c;vault.asked=false;closeSheet(true);toast("Unlocked — syncing");performGithubSync({manual:true});}
+    catch(e){msg.innerHTML=`<span class="neg">${e.status?esc(e.message):"That code doesn't open the budget. Check it and try again."}</span>`;}};
+}
+/* show the code — always behind a fingerprint or PIN */
+function withIdentity(title,go){if(!native("verifyUser"))return go();const id="v"+Date.now();
+  window.__verify=window.__verify||{};window.__verify[id]=go;window.BudgetNative.verifyUser(title,id);}
+window.onVerified=function(id,ok,msg){const f=window.__verify&&window.__verify[id];if(window.__verify)delete window.__verify[id];if(ok&&f)f();else if(!ok)toast(msg||"Not verified");};
+function showBudgetCode(){withIdentity("Show the budget code",()=>{const c=vault.code||storedCode();if(!codeOk(c))return toast("This phone doesn't have the code");
+  const b=openSheet(`<h3>Budget code</h3><p class="sub">Type this on the other phone, or keep it somewhere safe off this phone — on paper is best. Without it, nobody (including you) can open the budget if both phones are lost.</p>
+    <div class="panel" style="margin-top:14px;padding:18px;text-align:center;font-family:ui-monospace,monospace;font-size:21px;font-weight:700;letter-spacing:.08em;line-height:1.7;user-select:text">${fmtCode(c).replace(/-/g,"<span class='faint'>-</span>")}</div>
+    <div class="sheet-foot"><button class="btn gold wide" id="bcOk">Done</button></div>`);b.querySelector("#bcOk").onclick=()=>closeSheet();});}
+function turnOnEncryption(){withIdentity("Encrypt the budget",()=>{const c=newBudgetCode();
+  const b=openSheet(`<div style="font-size:34px">🔐</div><h3>Encrypt the shared budget</h3><p class="sub">From now on the budget and receipts are locked on your phones before they go to GitHub. This is the code that unlocks them:</p>
+    <div class="panel" style="margin-top:12px;padding:18px;text-align:center;font-family:ui-monospace,monospace;font-size:21px;font-weight:700;letter-spacing:.08em;line-height:1.7;user-select:text">${fmtCode(c).replace(/-/g,"<span class='faint'>-</span>")}</div>
+    <p class="sub" style="margin-top:12px"><strong>Write it down on paper now.</strong> The other phone will ask for it once. If both phones are lost and nobody has the code, the budget can't be opened — not even by GitHub.</p>
+    ${sw("bcSaved",false,"I've written the code down","")}
+    <div class="sheet-foot"><button class="btn ghost" id="bcNo">Cancel</button><button class="btn gold" id="bcYes" disabled>Encrypt now</button></div>`,{locked:true});
+  const t=b.querySelector("#bcSaved"),y=b.querySelector("#bcYes");
+  t.onclick=()=>{t.classList.toggle("on");y.disabled=!t.classList.contains("on");};
+  b.querySelector("#bcNo").onclick=()=>closeSheet(true);
+  y.onclick=async()=>{if(y.disabled)return;y.disabled=true;y.textContent="Encrypting…";
+    try{const k=await keyFromCode(c);storeCode(c);vault.key=k;vault.code=c;
+      logAct(`${settings.who||"Someone"} turned on encryption for the shared budget`);saveState();
+      await performGithubSync({});if(!vault.remoteLocked)throw new Error(gh.error||"sync didn't finish");
+      closeSheet(true);toast("The shared budget is now encrypted 🔐");renderMore();}
+    catch(e){storeCode("");vault.key=null;vault.code=null;y.disabled=false;y.textContent="Encrypt now";toast("Couldn't encrypt — "+e.message);}};});}
 function renderMore(){
   const el=$("#v-more");
   const ids=Object.keys(MORE).filter(k=>!MORE[k].native||native(MORE[k].native));
@@ -3544,6 +3600,25 @@ function mergeActivity(l,r,b){
 function mergeLatest(a,b){const m=new Map();[...(a||[]),...(b||[])].forEach(x=>{const y=m.get(x.id);if(!y||(x.at||0)>(y.at||0))m.set(x.id,x);});return [...m.values()].sort((x,y)=>x.id.localeCompare(y.id));}
 function b64ToUtf8(b64){const bin=atob(b64.replace(/\n/g,""));const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new TextDecoder().decode(bytes);}
 function utf8ToB64(s){const b=new TextEncoder().encode(s);let x="";for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x);}
+/* ---------- end-to-end encryption: the budget and receipts are locked on the phone before they go to GitHub ----------
+   A 24-character code (only ever on your phones) makes the key. GitHub only ever sees scrambled data. */
+const CODE_ABC="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no I, O, 0 or 1 — easy to read and type
+const vault={code:null,key:null,remoteLocked:false,asked:false};
+function newBudgetCode(){const b=crypto.getRandomValues(new Uint8Array(24));return Array.from(b,x=>CODE_ABC[x&31]).join("");}
+function cleanCode(c){return (c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");}
+function fmtCode(c){return cleanCode(c).match(/.{1,4}/g).join("-");}
+function codeOk(c){c=cleanCode(c);return c.length===24&&[...c].every(ch=>CODE_ABC.includes(ch));}
+async function keyFromCode(code){const raw=await crypto.subtle.importKey("raw",new TextEncoder().encode(cleanCode(code)),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode("BudgetApp-Private/v1"),iterations:310000},raw,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);}
+function storedCode(){try{if(native("getBudgetCode"))return window.BudgetNative.getBudgetCode()||"";return lsGet("budget_code")||"";}catch(e){return "";}}
+function storeCode(c){try{if(native("setBudgetCode"))window.BudgetNative.setBudgetCode(c||"");else if(c)lsSet("budget_code",c);else localStorage.removeItem("budget_code");}catch(e){}}
+async function vaultLoad(){if(vault.key)return true;const c=storedCode();if(!codeOk(c))return false;vault.key=await keyFromCode(c);vault.code=c;return true;}
+const b64e=u8=>{let x="";for(let i=0;i<u8.length;i+=32768)x+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(x);};
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function sealBytes(u8,key){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key||vault.key,u8));const o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return o;}
+async function openBytes(u8,key){return new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:u8.subarray(0,12)},key||vault.key,u8.subarray(12)));}
+async function sealJSON(obj,key){return {schemaVersion:1,encrypted:"AES-256-GCM",kdf:"PBKDF2-SHA256-310000",data:b64e(await sealBytes(new TextEncoder().encode(JSON.stringify(obj)),key))};}
+async function openJSON(d,key){return JSON.parse(new TextDecoder().decode(await openBytes(b64d(d.data),key)));}
 async function ghApi(path,opts={}){
   if(Date.now()<(gh.pauseUntil||0)){const e=new Error(`GitHub asked us to slow down — syncing again at ${new Date(gh.pauseUntil).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}`);e.status=429;e.paused=true;throw e;}
   const r=await fetch(GITHUB_API+path,{...opts,cache:"no-store",headers:{"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Authorization":"Bearer "+gh.token,...(opts.headers||{})}});
@@ -3554,11 +3629,18 @@ async function ghApi(path,opts={}){
   if(!r.ok){const e=new Error(r.status===401?"GitHub didn't accept the sign-in just now — will keep trying.":(r.status===429||r.status===403&&gh.pauseUntil>Date.now())?"GitHub asked us to slow down — will sync again shortly.":r.status===404?"Can't find the shared budget file. Check this GitHub account can see BudgetApp-Private.":(j.message||"GitHub error "+r.status));e.status=r.status;throw e;}
   return j;
 }
-async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);gh.sha=f.sha;const d=JSON.parse(b64ToUtf8(f.content));
+async function readRemote(){const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);gh.sha=f.sha;let d=JSON.parse(b64ToUtf8(f.content));
+  vault.remoteLocked=!!d.encrypted;
+  if(d.encrypted){if(!await vaultLoad()){const e=new Error("The budget is locked with a code — enter it to sync this phone.");e.needCode=true;throw e;}
+    try{d=await openJSON(d);}catch(x){const e=new Error("This phone's budget code doesn't match — enter the right one to sync.");e.needCode=true;e.badCode=true;throw e;}}
   if(!Array.isArray(d.paydays))throw new Error("The shared budget file isn't in the expected format.");return fillState(d);}
 async function writeRemote(data){const who=settings.who||"phone";
-  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify({schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,bankLog:data.bankLog,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits,loans:data.loans},null,2)),sha:gh.sha})});
-  gh.sha=r.content.sha;}
+  const plain={schemaVersion:1,paydays:data.paydays,goals:data.goals,recurring:data.recurring,activity:data.activity,balance:data.balance,bankLog:data.bankLog,shops:data.shops,bank:data.bank,bnplLimits:data.bnplLimits,loans:data.loans,reviews:data.reviews};
+  const locked=await vaultLoad();
+  if(!locked&&vault.remoteLocked){const e=new Error("The budget is locked with a code — enter it to sync this phone.");e.needCode=true;throw e;}   // never write it back unlocked
+  const body=locked?await sealJSON(plain):plain;
+  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify(body,null,locked?0:2)),sha:gh.sha})});
+  gh.sha=r.content.sha;if(locked)vault.remoteLocked=true;}
 /* GitHub sign-ins last 8 hours; the app swaps its 6-month refresh token for a new one so you stay signed in. */
 let refreshWait=null;
 function refreshToken(){
@@ -3595,8 +3677,8 @@ async function performGithubSync({manual=false}={},retried){
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
       {const keep=state;state=merged;normaliseState();applyRecurring();state=keep;}
       const known=new Set(state.activity.map(a=>a.id));const incoming=merged.activity.filter(a=>!known.has(a.id)&&a.who!==settings.who);
-      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,bank:state.bank,bnplLimits:state.bnplLimits,loans:state.loans,activity:state.activity,balance:state.balance,bankLog:state.bankLog});
-      const remoteChanged=!same(merged,remote);
+      const localChanged=!same(merged,{paydays:state.paydays,goals:state.goals,recurring:state.recurring,shops:state.shops,bank:state.bank,bnplLimits:state.bnplLimits,loans:state.loans,activity:state.activity,balance:state.balance,bankLog:state.bankLog,reviews:state.reviews});
+      const remoteChanged=!same(merged,remote)||(!!vault.key&&!vault.remoteLocked);   // also re-save it encrypted if it's still plain on GitHub
       if(remoteChanged){try{await writeRemote(merged);}catch(e){if(e.status===409||e.status===422){continue;}throw e;}}
       syncBase=clone(merged);lsSet(SYNC_BASE_KEY,JSON.stringify(syncBase));
       if(localChanged){state=merged;normaliseState();lsSet(STORAGE_KEY,JSON.stringify(state));renderAll();scheduleReminders();pushShops();setTimeout(checkPayLater,400);}
@@ -3606,7 +3688,8 @@ async function performGithubSync({manual=false}={},retried){
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       break;
     }
-  }catch(e){gh.error=e.message;if(e.status===401){gh.busy=false;if(!retried&&await refreshToken()){gh.error=null;updateSyncDot();return await performGithubSync({manual},true);}
+  }catch(e){gh.error=e.message;if(e.needCode){if(!vault.asked){vault.asked=true;setTimeout(()=>askBudgetCode(e.badCode),400);}}
+    else if(e.status===401){gh.busy=false;if(!retried&&await refreshToken()){gh.error=null;updateSyncDot();return await performGithubSync({manual},true);}
       // never sign out automatically — just back off and try again later
       gh.fails=(gh.fails||0)+1;gh.lastFail=Date.now();gh.error="Couldn't sync — will try again";scheduleAutoSync();}else if(e.status){gh.fails=(gh.fails||0)+1;gh.lastFail=Date.now();scheduleAutoSync();}if(manual)toast(e.message);}
   finally{gh.busy=false;updateSyncDot();if(currentView==="more")renderMore();if(gh.pending){gh.pending=false;scheduleAutoSync(1500);}}

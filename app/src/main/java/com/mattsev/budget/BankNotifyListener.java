@@ -84,7 +84,7 @@ public class BankNotifyListener extends NotificationListenerService {
             for (int i = 0; i < q.length(); i++) if (key.equals(q.getJSONObject(i).optString("key"))) return null;
             JSONObject o = new JSONObject();
             o.put("key", key); o.put("id", "sp_" + at + "_" + Math.abs(key.hashCode() % 100000)); o.put("bank", bank); o.put("amount", amount);
-            o.put("merchant", merchant); o.put("kind", kind); o.put("acct", acct); o.put("raw", raw.length() > 160 ? raw.substring(0, 160) : raw); o.put("at", at);
+            o.put("merchant", merchant); o.put("kind", kind); o.put("acct", acct); o.put("at", at);
             q.put(o);
             while (q.length() > 300) q.remove(0);
             p.edit().putString("q", q.toString()).apply();

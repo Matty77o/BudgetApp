@@ -426,12 +426,12 @@ public class MainActivity extends Activity {
 
         /** Token is kept in this app's private storage (not backed up, not readable by other apps). */
         @JavascriptInterface public String getSavedToken() {
-            return prefs().getString(TOKEN_KEY, "");
+            return Vault.get(prefs(), TOKEN_KEY);
         }
 
         @JavascriptInterface public void saveToken(String token) {
             if (token == null || token.isEmpty()) return;
-            prefs().edit().putString(TOKEN_KEY, token).apply();
+            { android.content.SharedPreferences.Editor ed = prefs().edit(); Vault.put(ed, TOKEN_KEY, token); ed.apply(); }
         }
 
         @JavascriptInterface public void clearToken() {
@@ -440,7 +440,7 @@ public class MainActivity extends Activity {
 
         /** When the sign-in token runs out (ms since 1970), or 0 if it never does / unknown. */
         @JavascriptInterface public String tokenExpiresAt() { return String.valueOf(prefs().getLong("gh_expires", 0)); }
-        @JavascriptInterface public boolean canRefreshToken() { return !prefs().getString("gh_refresh", "").isEmpty(); }
+        @JavascriptInterface public boolean canRefreshToken() { return !Vault.get(prefs(), "gh_refresh").isEmpty(); }
 
         /** Swap the refresh token for a fresh sign-in token in the background; replies via onGithubRefreshed / onGithubRefreshFailed. */
         @JavascriptInterface public void refreshGithubToken() {
@@ -527,6 +527,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface public int getLockGrace() { return prefs().getInt("lock_grace_min", 5); }
         @JavascriptInterface public void setLockGrace(int minutes) { prefs().edit().putInt("lock_grace_min", Math.max(0, minutes)).apply(); }
 
+        @JavascriptInterface public String getBudgetCode() { return Vault.get(prefs(), "budget_code"); }
+        @JavascriptInterface public void setBudgetCode(String code) { android.content.SharedPreferences.Editor ed = prefs().edit(); Vault.put(ed, "budget_code", code); ed.apply(); }
+        @JavascriptInterface public void verifyUser(String title, String cbId) {
+            main.post(() -> confirmIdentity(title, () -> js("window.onVerified && window.onVerified(" + JSONObject.quote(cbId) + ",true)"),
+                msg -> js("window.onVerified && window.onVerified(" + JSONObject.quote(cbId) + ",false," + JSONObject.quote(msg) + ")")));
+        }
         @JavascriptInterface public boolean screenshotsAllowed() { return shotsAllowed(); }
         @JavascriptInterface public void setScreenshotsAllowed(boolean on) {
             main.post(() -> {
@@ -965,10 +971,10 @@ public class MainActivity extends Activity {
 
     /** Save the sign-in token plus, if GitHub gave one, the refresh token (lasts 6 months) and when the token runs out. */
     private void storeTokens(JSONObject r) {
-        android.content.SharedPreferences.Editor e = prefs().edit().putString(TOKEN_KEY, r.optString("access_token", ""));
+        android.content.SharedPreferences.Editor e = prefs().edit(); Vault.put(e, TOKEN_KEY, r.optString("access_token", ""));
         String refresh = r.optString("refresh_token", "");
         long expiresIn = r.optLong("expires_in", 0);
-        if (!refresh.isEmpty()) e.putString("gh_refresh", refresh); else e.remove("gh_refresh");
+        Vault.put(e, "gh_refresh", refresh);
         if (expiresIn > 0) e.putLong("gh_expires", System.currentTimeMillis() + expiresIn * 1000L); else e.remove("gh_expires");
         e.apply();
     }
@@ -977,11 +983,11 @@ public class MainActivity extends Activity {
     /** Returns a fresh token, or null if it couldn't refresh (no refresh token, revoked, or offline). */
     String refreshTokenNow() {
         synchronized (refreshLock) {
-            String refresh = prefs().getString("gh_refresh", "");
+            String refresh = Vault.get(prefs(), "gh_refresh");
             if (refresh.isEmpty()) return null;
             // another call may have just refreshed it
             long exp = prefs().getLong("gh_expires", 0);
-            if (exp > System.currentTimeMillis() + 30 * 60 * 1000L && lastRefreshAt > System.currentTimeMillis() - 60 * 1000L) return prefs().getString(TOKEN_KEY, "");
+            if (exp > System.currentTimeMillis() + 30 * 60 * 1000L && lastRefreshAt > System.currentTimeMillis() - 60 * 1000L) return Vault.get(prefs(), TOKEN_KEY);
             for (int attempt = 0; attempt < 3; attempt++) {
                 try {
                     JSONObject r = postForm("https://github.com/login/oauth/access_token",
