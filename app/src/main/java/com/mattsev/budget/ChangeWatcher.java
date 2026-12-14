@@ -85,6 +85,45 @@ public class ChangeWatcher extends JobService {
         }
         JSONArray act = d.optJSONArray("activity");
         if (act != null) post(c, act);
+        checkLizInbox(c, d.optJSONArray("reviews"));
+    }
+
+    /** Liz drops her review conclusion into the inbox repo — tell both phones as soon as it's there */
+    private static void checkLizInbox(Context c, JSONArray revs) {
+        if (revs == null) return;
+        try {
+            String tok = ""; java.util.Set<String> done = new java.util.HashSet<>(); List<String> lids = new ArrayList<>();
+            for (int i = 0; i < revs.length(); i++) {
+                JSONObject r = revs.getJSONObject(i); String id = r.optString("id");
+                if ("lizinbox".equals(id)) tok = r.optString("token");
+                else if ("lizreply".equals(r.optString("kind"))) done.add(r.optString("src"));
+                else if (id.startsWith("liz_") && !r.optBoolean("removed") && r.optLong("expires") + 7 * 864e5 > System.currentTimeMillis() && !r.optString("lid").isEmpty()) lids.add(r.optString("lid"));
+            }
+            if (tok.isEmpty() || lids.isEmpty()) return;
+            java.util.Set<String> seen = new java.util.HashSet<>(prefs(c).getStringSet("liz_seen", new java.util.HashSet<>()));
+            boolean changed = false;
+            for (String lid : lids) {
+                HttpURLConnection h = (HttpURLConnection) new URL("https://api.github.com/repos/Matty77o/BudgetApp-Inbox/contents/replies/" + lid).openConnection();
+                h.setRequestProperty("Authorization", "Bearer " + tok); h.setRequestProperty("Accept", "application/vnd.github+json");
+                h.setConnectTimeout(15000); h.setReadTimeout(20000);
+                if (h.getResponseCode() != 200) continue;
+                JSONArray files = new JSONArray(read(h.getInputStream()));
+                for (int i = 0; i < files.length(); i++) {
+                    String path = files.getJSONObject(i).optString("path");
+                    if (done.contains(path) || seen.contains(path)) continue;
+                    seen.add(path); changed = true;
+                    NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm == null) continue;
+                    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Budget changes from the other phone", NotificationManager.IMPORTANCE_DEFAULT));
+                    Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open_action", "lizinbox");
+                    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
+                    b.setSmallIcon(R.drawable.ic_notify).setContentTitle("Liz has sent her review").setContentText("Tap to read her conclusion and anything she's asked for.")
+                     .setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 7714, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+                    nm.notify(path.hashCode(), b.build());
+                }
+            }
+            if (changed) prefs(c).edit().putStringSet("liz_seen", seen).apply();
+        } catch (Exception ignored) {}
     }
 
     /** the budget code turned into its key — worked out once and kept (encrypted) so the check is quick */
@@ -111,8 +150,10 @@ public class ChangeWatcher extends JobService {
             for (int i = 0; i < act.length(); i++) {
                 JSONObject a = act.getJSONObject(i);
                 long at = a.optLong("at");
-                if (!"adjust".equals(a.optString("kind"))) continue;
-                if (at <= seen || me.equals(a.optString("who")) || a.optString("who").isEmpty()) continue;
+                String kind = a.optString("kind");
+                boolean liz = false;                                  // Liz's reviews are announced by checkLizInbox
+                if (!"adjust".equals(kind) && !liz) continue;
+                if (at <= seen || (!liz && (me.equals(a.optString("who")) || a.optString("who").isEmpty()))) continue;
                 fresh.add(a); newest = Math.max(newest, at);
             }
             if (fresh.isEmpty()) return;
@@ -125,7 +166,7 @@ public class ChangeWatcher extends JobService {
             for (JSONObject a : fresh) {
                 String text = a.optString("text"), who = a.optString("who");
                 Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
-                b.setSmallIcon(R.drawable.ic_notify).setContentTitle(who + " changed the budget").setContentText(text)
+                b.setSmallIcon(R.drawable.ic_notify).setContentTitle("liz".equals(a.optString("kind")) ? "Liz has reviewed the budget" : who + " changed the budget").setContentText(text)
                  .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setWhen(a.optLong("at")).setShowWhen(true)
                  .setGroup("budget_changes").setContentIntent(pi);
                 nm.notify((int) (a.optLong("at") % 100000000L), b.build());

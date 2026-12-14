@@ -626,18 +626,43 @@ input[type=number]{-moz-appearance:textfield}
   .lz-box nav{display:flex;align-items:center;gap:10px;padding:14px 18px;color:#fff}
   .lz-box nav button{border:0;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:700;border-radius:999px;padding:10px 18px;cursor:pointer}
   .lz-msg{max-width:420px;margin:20vh auto 0;text-align:center;padding:24px}
+  .lz-tab.rc{color:var(--gold-text)}
+  .lz-tab.rc.on{color:var(--text)}
+  .lz-out{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media (max-width:900px){.lz-out{grid-template-columns:1fr}}
+  .lz-opt{border:1.5px solid var(--line);background:var(--surface-2);border-radius:18px;padding:16px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+  .lz-opt b{display:block;font-size:15px;margin:6px 0 4px}
+  .lz-opt span{color:var(--muted);font-size:13px;line-height:1.45}
+  .lz-opt.on{border-color:var(--oc);background:color-mix(in srgb,var(--oc) 12%,var(--surface-2))}
+  .lz-in{width:100%;box-sizing:border-box;background:var(--surface-2);border:1.5px solid var(--line);border-radius:14px;color:var(--text);font:inherit;font-size:14.5px;padding:12px 14px}
+  .lz-in:focus{outline:none;border-color:var(--gold)}
+  textarea.lz-in{min-height:150px;resize:vertical;line-height:1.5}
+  .lz-fr{display:grid;grid-template-columns:1.2fr 2fr 120px 36px;gap:8px;margin-top:8px}
+  @media (max-width:900px){.lz-fr{grid-template-columns:1fr}}
+  .lz-x{border:0;background:var(--surface-2);color:var(--muted);border-radius:10px;cursor:pointer;font-size:16px}
+  .lz-add{border:1.5px dashed var(--line);background:none;color:var(--muted);font:inherit;font-weight:650;border-radius:12px;padding:9px 14px;cursor:pointer;margin-top:10px}
+  .lz-go{border:0;background:var(--gold);color:var(--gold-ink);font:inherit;font-weight:800;font-size:15px;border-radius:999px;padding:14px 26px;cursor:pointer}
+  .lz-go:disabled{opacity:.45;cursor:not-allowed}
+  .lz-tl{position:relative;padding-left:22px}
+  .lz-tl div{position:relative;padding:0 0 16px}
+  .lz-tl div:before{content:"";position:absolute;left:-17px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--tc,var(--muted))}
+  .lz-tl div:after{content:"";position:absolute;left:-13px;top:18px;bottom:0;width:2px;background:var(--line)}
+  .lz-tl div:last-child:after{display:none}
+  .lz-modal{position:fixed;inset:0;z-index:30;background:rgba(5,6,15,.7);display:grid;place-items:center;padding:20px}
+  .lz-modal>div{background:var(--surface);border-radius:24px;padding:26px;max-width:560px;width:100%;box-shadow:0 30px 80px rgba(0,0,0,.5)}
   .lz-dl{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:999px;background:var(--surface-2);color:var(--text);text-decoration:none;font-weight:700;font-size:14px}`;
   document.head.insertAdjacentHTML("beforeend",`<style>${css}</style>`);
   const shell=inner=>{document.body.innerHTML=`<div class="lz">${inner}</div>`;};
   shell(`<div class="lz-msg"><div style="font-size:40px">🔐</div><h2 style="margin:12px 0 6px">Opening the review…</h2><p style="color:var(--muted)">Unlocking it in this browser.</p></div>`);
   const fail=(t,d)=>shell(`<div class="lz-msg"><div style="font-size:40px">⏳</div><h2 style="margin:12px 0 6px">${esc(t)}</h2><p style="color:var(--muted);line-height:1.5">${esc(d)}</p></div>`);
+  let linkKey=null;
   (async()=>{let d;try{
     const r=await fetch(`https://api.github.com/repos/Matty77o/BudgetApp/contents/review.bin?ref=review-${m[1]}`,{headers:{Accept:"application/vnd.github.raw"},cache:"no-store"});
     if(r.status===404)return fail("This link has run out","Review links only work for 24 hours. Ask Matt to send a new one.");
     if(!r.ok)return fail("Couldn't open the review","GitHub didn't answer just now — try again in a minute.");
     const u8=new Uint8Array(await r.arrayBuffer());
     const kb=m[2].replace(/-/g,"+").replace(/_/g,"/");const key=Uint8Array.from(atob(kb+"===".slice((kb.length+3)%4)),c=>c.charCodeAt(0));
-    const k=await crypto.subtle.importKey("raw",key,{name:"AES-GCM"},false,["decrypt"]);
+    const k=await crypto.subtle.importKey("raw",key,{name:"AES-GCM"},false,["decrypt","encrypt"]);linkKey=k;
     d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u8.subarray(0,12)},k,u8.subarray(12))));
   }catch(e){return fail("Couldn't open the review","The link may be incomplete — make sure the whole link was copied.");}
     if(Date.now()>d.expires)return fail("This link has run out","Review links only work for 24 hours. Ask Matt to send a new one.");
@@ -734,10 +759,11 @@ input[type=number]{-moz-appearance:textfield}
         <div class="lz-g lz-2" style="margin-top:16px">
           <div class="lz-card"><p class="lz-h2">Every change</p><p class="lz-note">Newest first</p><div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>Account</th><th>Why</th><th class="n">Balance</th></tr></thead><tbody>${(d.bankLog||[]).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.acc)}</td><td class="lz-sub" style="margin:0">${esc(x.why||"Updated by hand")}</td><td class="n">${money(x.amount)}</td></tr>`).join("")||`<tr><td colspan="4">Nothing recorded.</td></tr>`}</tbody></table></div></div>
           <div class="lz-card"><p class="lz-h2">Right now</p><p class="lz-note">As of ${when(d.created)}</p>${hbars(used.slice().sort((a,b)=>b.amount-a.amount).map(a=>({name:a.name,v:a.amount,color:accCol[a.name]})))}${d.bank.length>used.length?`<p class="lz-sub" style="margin-top:12px">${d.bank.length-used.length} other account${d.bank.length-used.length===1?" is":"s are"} empty.</p>`:""}</div></div>`],
+      ["Review conclusion",conclusionPage(d)],
       ["Receipts & statements",files.length?`<p class="lz-note">${files.length} file${files.length===1?"":"s"} · click to open, use ← → to flick through</p><div class="lz-grid">${files.map((f,i)=>`<button class="lz-th" data-file="${i}">${/^image\//.test(f.mime)?`<img src="${src(f)}" alt="">`:`<span style="height:200px;display:grid;place-items:center;font-size:44px;padding:0;background:var(--surface-2)">📄</span>`}<span>${esc(f.name)}</span></button>`).join("")}</div>`:`<div class="lz-card">No receipts or statements were attached.</div>`]];
     shell(`<div class="lz-top"><div class="lz-bar"><img src="icon.svg" alt=""><div><div class="lz-title">Budget review — Matt &amp; Sev</div><div class="lz-meta">Sent by ${esc(d.by)} · ${when(d.created)}</div></div>
         <a class="lz-dl" id="lzCsv" download="Budget review ${esc(d.day)}.csv" style="margin-left:auto">⬇ Spreadsheet</a><span class="lz-ro">👁 Read-only · ${hrs}h left</span></div>
-        <div class="lz-tabs">${pages.map((pg,i)=>`<button class="lz-tab${i?"":" on"}" data-go="${i}">${pg[0]}</button>`).join("")}</div></div>
+        <div class="lz-tabs">${pages.map((pg,i)=>`<button class="lz-tab${i?"":" on"}${pg[0]==="Review conclusion"?" rc":""}" data-go="${i}">${pg[0]==="Review conclusion"?"✍ ":""}${pg[0]}</button>`).join("")}</div></div>
       <div class="lz-wrap">${pages.map((pg,i)=>`<section class="lz-page${i?"":" on"}">${pg[1]}</section>`).join("")}</div>
       <div class="lz-box" id="lzBox"><nav><button id="lzPrev">← Previous</button><span id="lzName" style="flex:1;text-align:center;font-size:14px"></span><button id="lzNext">Next →</button><button id="lzX">Close (Esc)</button></nav><div id="lzView" style="flex:1;display:flex;min-height:0"></div></div>`);
     const tabs=[...document.querySelectorAll(".lz-tab")],secs=[...document.querySelectorAll(".lz-page")];let tab=0;
@@ -752,11 +778,73 @@ input[type=number]{-moz-appearance:textfield}
     let sx=null;box.addEventListener("touchstart",e=>{sx=e.touches[0].clientX;},{passive:true});box.addEventListener("touchend",e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>50)show(cur+(dx<0?1:-1));sx=null;});
     let tx=null;document.addEventListener("touchstart",e=>{if(!box.classList.contains("on"))tx=[e.touches[0].clientX,e.touches[0].clientY];},{passive:true});
     document.addEventListener("touchend",e=>{if(!tx)return;const dx=e.changedTouches[0].clientX-tx[0],dy=e.changedTouches[0].clientY-tx[1];if(Math.abs(dx)>80&&Math.abs(dx)>Math.abs(dy)*1.5)go(tab+(dx<0?1:-1));tx=null;});
-    document.addEventListener("keydown",e=>{if(box.classList.contains("on")){if(e.key==="ArrowRight")show(cur+1);if(e.key==="ArrowLeft")show(cur-1);if(e.key==="Escape")box.classList.remove("on");}
+    wireConclusion(d,go,pages.findIndex(p=>p[0]==="Review conclusion"));
+    document.addEventListener("keydown",e=>{if(/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||""))return;if(box.classList.contains("on")){if(e.key==="ArrowRight")show(cur+1);if(e.key==="ArrowLeft")show(cur-1);if(e.key==="Escape")box.classList.remove("on");}
       else if(e.key==="ArrowRight")go(tab+1);else if(e.key==="ArrowLeft")go(tab-1);});
   }
+  /* ---- review conclusion: her findings go back to Matt & Sev as a reply link ---- */
+  const OUT={clear:{icon:"✅",label:"Completed — no issues",help:"You've been through it and you're happy with how they're managing.",c:"#6FD3C1"},
+    issues:{icon:"⚠️",label:"Completed — with issues",help:"You've found things to fix, or you need them to send you something. The link stays open until you've had it.",c:"#FFB547"},
+    incomplete:{icon:"⏳",label:"Not completed yet",help:"You need more time. The link stays open for another 48 hours once they get this.",c:"#59C2FF"}};
+  function conclusionPage(d){const reps=d.replies||[],ups=d.uploads||[];const last=reps[reps.length-1];
+    const tl=[[`Review link sent by ${esc(d.by)}`,d.created,"var(--muted)"]].concat(reps.map(r=>[`${OUT[r.outcome].icon} You sent “${OUT[r.outcome].label}”${r.requests.length?` and asked for ${r.requests.length} thing${r.requests.length===1?"":"s"}`:""}`,r.receivedAt||r.at,OUT[r.outcome].c]))
+      .concat(ups.map(u=>[`📎 They sent “${esc(u.name)}”${u.request?` for: ${esc(u.request)}`:""}`,u.at,"#8B6CF0"])).sort((a,b)=>a[1]-b[1]);
+    return `<div class="lz-g lz-2">
+      <div class="lz-card"><p class="lz-h2">Your review conclusion</p><p class="lz-note">Matt and Sev both get this — your comments, any findings, and anything you need from them.</p>
+        <p class="lz-h">Outcome</p><div class="lz-out">${Object.entries(OUT).map(([k,o])=>`<button class="lz-opt" data-out="${k}" style="--oc:${o.c}"><span style="font-size:22px">${o.icon}</span><b>${o.label}</b><span>${o.help}</span></button>`).join("")}</div>
+        <p class="lz-h" style="margin-top:20px">Comments <span style="color:var(--bad)">*</span></p>
+        <textarea class="lz-in" id="lzCom" placeholder="Your overall view — what's going well, what needs to change, and anything they should do next."></textarea>
+        <div class="lz-sub" id="lzComN">At least 20 characters</div>
+        <div id="lzFindWrap"><p class="lz-h" style="margin-top:20px">Findings</p><p class="lz-sub" style="margin:0 0 4px">Optional — each thing you'd like them to act on</p><div id="lzFind"></div><button class="lz-add" id="lzAddF">+ Add a finding</button></div>
+        <div id="lzReqWrap" style="display:none"><p class="lz-h" style="margin-top:20px">Please send me</p><p class="lz-sub" style="margin:0 0 4px">Each item appears on their phone with an upload button; what they send shows up here on this link</p><div id="lzReq"></div><button class="lz-add" id="lzAddR">+ Ask for something</button></div>
+        <p class="lz-h" style="margin-top:20px">Your name</p><input class="lz-in" id="lzName" value="Liz MacDonald" style="max-width:320px">
+        <div style="display:flex;align-items:center;gap:14px;margin-top:22px;flex-wrap:wrap"><button class="lz-go" id="lzSendR" disabled>Send to Matt &amp; Sev</button><span class="lz-sub" id="lzWhy" style="margin:0">Pick an outcome and add your comments</span></div></div>
+      <div><div class="lz-card"><p class="lz-h2">Timeline</p><p class="lz-note">What's happened on this review</p><div class="lz-tl">${tl.map(([t,at,c])=>`<div style="--tc:${c}"><div style="padding:0;font-size:14px">${t}</div><div class="lz-sub" style="padding:0">${when(at)}</div></div>`).join("")}</div>
+          <button class="lz-add" id="lzRefresh" style="margin-top:0">↻ Check for new uploads</button></div>
+        ${ups.length?`<div class="lz-card" style="margin-top:16px"><p class="lz-h2">Sent because you asked</p>${ups.map(u=>`<div class="lz-row" style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><span>${esc(u.name)}<div class="lz-sub">${esc(u.request||"")} · ${when(u.at)}</div></span><button class="lz-link" data-file="${u.file}">Open</button></div>`).join("")}</div>`:""}
+        ${last?`<div class="lz-card" style="margin-top:16px"><p class="lz-h2">Your last conclusion</p><p class="lz-note">${OUT[last.outcome].icon} ${OUT[last.outcome].label} · ${when(last.at)}</p><div style="white-space:pre-wrap;font-size:14px;line-height:1.55">${esc(last.comments)}</div></div>`:""}</div></div>`;}
+  function wireConclusion(d,go,idx){let out=null;const $=id=>document.getElementById(id);
+    const row=(wrap,html)=>{const r=document.createElement("div");r.className="lz-fr";r.innerHTML=html;r.querySelector(".lz-x").onclick=()=>{r.remove();check();};$(wrap).appendChild(r);r.querySelectorAll("input,select").forEach(x=>x.oninput=check);};
+    const addF=()=>row("lzFind",`<input class="lz-in" placeholder="Finding (e.g. Food over budget)" data-f="title"><input class="lz-in" placeholder="What you'd advise" data-f="advice"><select class="lz-in" data-f="sev"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><button class="lz-x" title="Remove">✕</button>`);
+    const addR=()=>{row("lzReq",`<input class="lz-in" placeholder="e.g. Monzo statement for November" data-f="req" style="grid-column:1/4"><button class="lz-x" title="Remove">✕</button>`);};
+    $("lzAddF").onclick=addF;$("lzAddR").onclick=addR;
+    document.querySelectorAll(".lz-opt").forEach(b=>b.onclick=()=>{out=b.dataset.out;document.querySelectorAll(".lz-opt").forEach(x=>x.classList.toggle("on",x===b));$("lzReqWrap").style.display=out==="issues"?"":"none";if(out==="issues"&&!$("lzReq").children.length)addR();check();});
+    const check=()=>{const c=$("lzCom").value.trim();$("lzComN").textContent=c.length<20?`At least 20 characters (${c.length})`:"✓";
+      const ok=out&&c.length>=20;$("lzSendR").disabled=!ok;$("lzWhy").textContent=!out?"Pick an outcome":c.length<20?"Add your comments":"Ready — they'll both get it";};
+    $("lzCom").oninput=check;$("lzRefresh").onclick=()=>{location.hash=`liz=${m[1]}.${m[2]}`;location.reload();};
+    $("lzSendR").onclick=async()=>{const val=(wrap,f)=>[...$(wrap).children].map(r=>Object.fromEntries([...r.querySelectorAll("[data-f]")].map(x=>[x.dataset.f,x.value.trim()])));
+      const findings=val("lzFind").filter(f=>f.title);const requests=out==="issues"?val("lzReq").map(r=>r.req).filter(Boolean):[];
+      const rep={outcome:out,comments:$("lzCom").value.trim(),findings,requests,name:$("lzName").value.trim()||"Liz",at:Date.now()};
+      const zipped=new Uint8Array(await new Response(new Blob([JSON.stringify(rep)]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+      const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},linkKey,zipped));const all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
+      let b="";all.forEach(x=>b+=String.fromCharCode(x));const b64=btoa(b);const tok=b64.replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+      // straight into their drop box, if they've set one up — the app picks it up by itself
+      if(d.inbox){const btn=$("lzSendR");btn.disabled=true;btn.textContent="Sending…";
+        try{const r=await fetch(`https://api.github.com/repos/${d.inbox.repo}/contents/replies/${m[1]}/${rep.at}.bin`,{method:"PUT",headers:{Authorization:"Bearer "+d.inbox.token,"Content-Type":"application/json",Accept:"application/vnd.github+json"},body:JSON.stringify({message:"Review reply",content:b64})});
+          if(r.ok){btn.textContent="Sent ✓";const md=document.createElement("div");md.className="lz-modal";md.innerHTML=`<div><div style="font-size:40px">${OUT[out].icon}</div><h2 style="margin:10px 0 6px">Sent to Matt &amp; Sev</h2><p style="color:var(--muted);line-height:1.55">Thank you. Your conclusion${requests.length?" and what you've asked for":""} will appear in their app and they'll both get a notification.${requests.length?" What they send back will show up in this tab — use “Check for new uploads”.":""}${out==="incomplete"?" The link will stay open for another 48 hours.":""}</p><div style="margin-top:18px"><button class="lz-go" id="lzOk">Done</button></div></div>`;document.body.appendChild(md);md.querySelector("#lzOk").onclick=()=>{md.remove();};return;}}
+        catch(e){}btn.disabled=false;btn.textContent="Send to Matt & Sev";}
+      const url=`https://matty77o.github.io/BudgetApp/#lizreply=${m[1]}.${tok}`;
+      const txt=`${OUT[out].icon} Budget review — ${OUT[out].label}\n\nTap to add my review to your budget app:\n${url}`;
+      const md=document.createElement("div");md.className="lz-modal";md.innerHTML=`<div><div style="font-size:36px">📨</div><h2 style="margin:10px 0 6px">Send it to Matt &amp; Sev</h2>
+        <p style="color:var(--muted);line-height:1.55;margin:0 0 16px">Copy this and paste it into your Messenger chat with Matt. When either of them taps it, your conclusion${requests.length?" and what you've asked for":""} goes into their app and they both get a notification.</p>
+        <div style="background:var(--surface-2);border-radius:14px;padding:12px 14px;font-size:13px;word-break:break-all;white-space:pre-wrap;max-height:120px;overflow:auto;color:var(--muted)">${esc(txt)}</div>
+        <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><button class="lz-go" id="lzCopy">Copy message</button><a class="lz-dl" href="mailto:?subject=${encodeURIComponent("Budget review — "+OUT[out].label)}&body=${encodeURIComponent(txt)}">Email it instead</a><button class="lz-add" id="lzClose" style="margin:0">Close</button></div>
+        <p class="lz-sub" id="lzCopied" style="margin-top:10px"></p></div>`;document.body.appendChild(md);
+      md.querySelector("#lzCopy").onclick=async()=>{try{await navigator.clipboard.writeText(txt);md.querySelector("#lzCopied").textContent="Copied — now paste it into Messenger.";}catch(e){md.querySelector("#lzCopied").textContent="Select the text above and copy it.";}};
+      md.querySelector("#lzClose").onclick=()=>md.remove();};
+    // nearly out of time and nothing sent yet: bring the conclusion forward
+    const left=d.expires-Date.now(),sent=(d.replies||[]).length;
+    if(left<4*36e5&&!sent){const md=document.createElement("div");md.className="lz-modal";md.innerHTML=`<div><div style="font-size:36px">⏰</div><h2 style="margin:10px 0 6px">About ${Math.max(1,Math.round(left/36e5))} hour${left<1.5*36e5?"":"s"} left on this link</h2><p style="color:var(--muted);line-height:1.55">Please send your review conclusion before it closes. If you need longer, choose “Not completed yet” and they'll keep it open for another 48 hours.</p>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="lz-go" id="lzNow">Go to Review conclusion</button><button class="lz-add" id="lzLater" style="margin:0">Not now</button></div></div>`;document.body.appendChild(md);
+      md.querySelector("#lzNow").onclick=()=>{md.remove();go(idx);};md.querySelector("#lzLater").onclick=()=>md.remove();}}
   throw new Error("Liz's review view");
 })();
+/* Liz's reply link opened in a browser: hand it to the app (it holds the key and files it) */
+(function(){const m=/^#lizreply=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
+  history.replaceState(null,"",location.pathname);
+  const href="intent://review?t="+encodeURIComponent(m[1])+"#Intent;scheme=mattsevbudget;package=com.mattsev.budget;end";
+  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:380px;text-align:center"><div style="font-size:44px">📝</div><h1 style="font-size:24px;margin:10px 0 8px">Liz\'s review</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Open this on Matt or Sev\'s phone — tap below to add Liz\'s review to the Budget app.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open in Budget</a></div></div>';
+  throw new Error("Liz's reply — handed to the app");})();
 /* A one-time unlock link tapped in Messages opens here in the browser: show one button that hands it to the app, and nothing else.
    The key is after the # so it never reaches GitHub's servers; it's also cleared from the address bar. */
 (function(){const m=/^#unlock=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
@@ -976,8 +1064,10 @@ function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),d
 window.onQuickSpend=function(){
   if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}
     if(act==="spendon"){turnSpendOn();toast("Spending alerts on");renderAll();return;}
+    if(act==="lizinbox"){setTimeout(()=>pollLizInbox().then(()=>{const l=lizSentRecently();if(l&&!$("#sheet").classList.contains("on"))lizReviewSheet(l.id);}),800);return;}
     if(act==="centre"){setTimeout(()=>{closeSheet(true);openCentre();},400);return;}
     if(act&&act.startsWith("unlock:")){acceptHandoff(act.slice(7));return;}
+    if(act&&act.startsWith("lizreply:")){setTimeout(()=>acceptLizReply(act.slice(9)),600);return;}
     if(act&&act.startsWith("spend:")){processSpends();const i=spendQ().findIndex(x=>x.id===act.slice(6));if(i>=0){closeSheet(true);setTimeout(()=>sortSpend(i),300);}return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
@@ -1195,7 +1285,7 @@ function flushAdjustments(force){try{
 }catch(e){}}
 /* the other person's adjustments become phone notifications (the app in the background checks too) */
 function notifyAdjustments(){try{if(!native("notifyChanges"))return;const me=settings.who||"";
-  const list=state.activity.filter(a=>a.kind==="adjust"&&a.who&&a.who!==me).slice(-20).map(a=>({at:a.at,who:a.who,text:a.text}));
+  const list=state.activity.filter(a=>a.kind==="adjust"&&a.who&&a.who!==me).slice(-20).map(a=>({at:a.at,who:a.who,text:a.text,kind:a.kind}));
   if(list.length)window.BudgetNative.notifyChanges(JSON.stringify(list));}catch(e){}}
 function logAct(text){
   if(!text)return;state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text});
@@ -1697,7 +1787,7 @@ function renderHome(){
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);const lz=$("#lzSend");if(lz)lz.onclick=sendReviewPack;
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);const lz=$("#lzSend");if(lz)lz.onclick=sendReviewPack;const lo=$("#lzOpen");if(lo)lo.onclick=()=>{const l=lizSentRecently();if(l)lizReviewSheet(l.id);};
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -1999,63 +2089,178 @@ function pendingReviews(){return miscEvents().filter(x=>x.e.misc&&x.e.misc.revie
 function sendReviewPack(){
   if(settings.who!=="Matt"){toast("Matt sends the review link from his phone");return;}
   csvGate(sendLizLink);}
-/* ---------- the review link for Liz: everything she needs, scrambled with a one-time key, for 24 hours ---------- */
+/* ---------- the review link for Liz ----------
+   Everything she needs is scrambled with a key that only goes in the link, and kept on a hidden branch of the
+   public repo. She sends her conclusion back as a reply link (also scrambled with the same key); tapping it on
+   either phone files her review, notifies you both, and — if she asked for anything or needs more time — keeps
+   the link open and lets you upload what she asked for, which then appears on her side. */
 const PUBLIC_REPO="Matty77o/BudgetApp",LIZ_TTL=24*36e5;
-async function buildLizReview(onp){const say=t=>onp&&onp(t);const sc=miscScore();const L=MISC_LEVELS[sc.level];const t=getTodayISO();
-  const files=[];const addFile=async(path,name,mime)=>{try{const q=pendingReceipts().find(r=>r.path===path);files.push({name,mime:mime||"image/jpeg",b64:q?q.data.split(",")[1]:await rawFile(path)});return files.length-1;}catch(e){return null;}};
+const LIZ_OUTCOMES={clear:{label:"Completed — no issues",short:"No issues",icon:"✅",color:"var(--good)"},
+  issues:{label:"Completed — with issues",short:"With issues",icon:"⚠️",color:"#FFB547"},
+  incomplete:{label:"Not completed yet",short:"Needs more time",icon:"⏳",color:"#59C2FF"}};
+function lizLinksAll(){return (state.reviews||[]).filter(r=>/^liz_/.test(r.id)).sort((a,b)=>b.at-a.at);}
+function lizLinks(){return lizLinksAll();}
+function lizSentRecently(){return lizLinksAll().filter(l=>!l.test)[0]||null;}
+function lizReplies(linkId){return (state.reviews||[]).filter(r=>r.kind==="lizreply"&&r.linkId===linkId).sort((a,b)=>a.at-b.at);}
+function lizUploads(linkId){return (state.reviews||[]).filter(r=>r.kind==="lizupload"&&r.linkId===linkId).sort((a,b)=>a.at-b.at);}
+const INBOX_REPO="Matty77o/BudgetApp-Inbox";
+function inboxCfg(){return (state.reviews||[]).find(r=>r.id==="lizinbox"&&r.token)||null;}
+function lizLive(l){return l&&Date.now()<(l.expires||l.at+LIZ_TTL)&&l.status!=="closed";}
+async function buildLizReview(link,onp){const say=t=>onp&&onp(t);const sc=miscScore();const L=MISC_LEVELS[sc.level];const t=getTodayISO();
+  const files=[];const addFile=async(path,name,mime,extra)=>{try{const q=pendingReceipts().find(r=>r.path===path);files.push({name,mime:mime||"image/jpeg",b64:q?q.data.split(",")[1]:await rawFile(path),...(extra||{})});return files.length-1;}catch(e){return null;}};
   const misc=[];
-  for(const x of sc.recent.length?miscEvents().filter(y=>y.at>=Date.now()-60*864e5):[]){const m=x.e.misc||{};say(`Getting receipts… ${misc.length+1}`);
+  for(const x of miscEvents().filter(y=>y.at>=Date.now()-60*864e5)){const m=x.e.misc||{};say(`Getting receipts… ${misc.length+1}`);
     misc.push({at:x.at,amount:effAmt(x.e),reason:m.reason||x.e.label,why:m.why||"",by:m.by||x.e.who||"",acc:x.e.acc?accName(ACCOUNTS.find(a=>a.id===x.e.acc)):"",level:m.level||0,ok:m.okBy||"",noReceipt:m.noReceipt||"",
       receipt:m.receipt?await addFile(m.receipt,`Receipt ${new Date(x.at).toLocaleDateString("en-GB")} ${fmtMoney(effAmt(x.e))}`,"image/jpeg"):null});}
-  for(const x of pendingReviews())for(const f of (x.e.misc.review.files||[])){say(`Getting statements…`);await addFile(f.path,f.name,f.mime);}
+  for(const x of miscEvents())for(const f of ((x.e.misc&&x.e.misc.review&&x.e.misc.review.files)||[])){say(`Getting statements…`);await addFile(f.path,f.name,f.mime);}
+  const uploads=[];for(const u of link?lizUploads(link.id):[]){say("Getting what Liz asked for…");const i=await addFile(u.path,u.name,u.mime,{requested:true});if(i!=null)uploads.push({file:i,name:u.name,request:u.request||"",note:u.note||"",at:u.at,by:u.by});}
   const ym=t.slice(0,7),month=monthPaydays(ym);const tot=f=>r2(month.reduce((a,p)=>a+p.expenses.filter(f).reduce((b,e)=>b+effAmt(e),0),0));
   const pds=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-45)&&p.date<=addDaysISO(t,31));
-  return {v:1,created:Date.now(),expires:Date.now()+LIZ_TTL,by:settings.who||"Matt",day:t,
+  return {v:2,created:link?link.at:Date.now(),updated:Date.now(),expires:link?link.expires:Date.now()+LIZ_TTL,by:link?link.by:(settings.who||"Matt"),day:t,
     level:{level:sc.level,name:L.name,count:sc.count,sum:sc.sum,colors:Object.fromEntries(MISC_LEVELS.map(x=>[x.n,x.color]))},
     month:{income:r2(month.reduce((a,p)=>a+(Number(p.income)||0),0)),out:tot(e=>!isMiscLabel(e.label)),misc:tot(e=>isMiscLabel(e.label)),spare:r2(month.reduce((a,p)=>a+getPaydaySpare(p),0))},
     bank:ACCOUNTS.map(a=>{const r=bankRec(a.id);return r?{name:accName(a),amount:r2(r.amount)}:null;}).filter(Boolean),
     bankLog:state.bankLog.filter(x=>x.at>=Date.now()-60*864e5).sort((a,b)=>b.at-a.at).slice(0,150).map(x=>({acc:accName(ACCOUNTS.find(a=>a.id===x.acc)),amount:x.amount,at:x.at,why:x.why||""})),
     paydays:pds.map(p=>({name:p.name,date:p.date,income:Number(p.income)||0,spare:getPaydaySpare(p),items:p.expenses.map(e=>({label:e.label,amount:effAmt(e),done:!!e.done,misc:isMiscLabel(e.label),cat:CAT_BY_ID[catOf(e)].label,acc:e.acc?accName(ACCOUNTS.find(a=>a.id===e.acc)):""}))})),
-    misc,files,csv:budgetCSV()};}
+    misc,files,uploads,csv:budgetCSV(),inbox:inboxCfg()?{repo:INBOX_REPO,token:inboxCfg().token}:null,
+    replies:link?lizReplies(link.id).map(r=>({outcome:r.outcome,comments:r.comments,findings:r.findings||[],requests:r.requests||[],name:r.name,at:r.at,receivedAt:r.receivedAt,receivedBy:r.receivedBy})):[]};}
+/* put (or refresh) the scrambled review on its hidden branch */
+async function uploadLizReview(link,data){const R=`/repos/${PUBLIC_REPO}`,J={"Content-Type":"application/json"};
+  const sealed=await sealBytes(new TextEncoder().encode(JSON.stringify(data)),await rawKey(b64ud(link.key)));
+  const blob=await ghApi(`${R}/git/blobs`,{method:"POST",headers:J,body:JSON.stringify({encoding:"base64",content:b64e(sealed)})});
+  const tree=await ghApi(`${R}/git/trees`,{method:"POST",headers:J,body:JSON.stringify({tree:[{path:"review.bin",mode:"100644",type:"blob",sha:blob.sha}]})});
+  let parent=null;try{parent=(await ghApi(`${R}/git/ref/heads/review-${link.id}`)).object.sha;}catch(e){}
+  const cm=await ghApi(`${R}/git/commits`,{method:"POST",headers:J,body:JSON.stringify({message:"Shared review",tree:tree.sha,parents:parent?[parent]:[]})});
+  if(parent)await ghApi(`${R}/git/refs/heads/review-${link.id}`,{method:"PATCH",headers:J,body:JSON.stringify({sha:cm.sha,force:true})});
+  else await ghApi(`${R}/git/refs`,{method:"POST",headers:J,body:JSON.stringify({ref:`refs/heads/review-${link.id}`,sha:cm.sha})});}
 async function sendLizLink(){
   if(!gh.token)return toast("Sign in first");
   const b=openSheet(`<div style="font-size:34px">🔗</div><h3>Making Liz's review link</h3><p class="sub">Packing up the budget, unbudgeted spending, receipts and statements, and scrambling it with a key that only goes in the link.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
   const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
-  try{const data=await buildLizReview(say);say("Locking it…");
-    const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
-    const sealed=await sealBytes(new TextEncoder().encode(JSON.stringify(data)),await rawKey(key));
-    say("Uploading…");const R=`/repos/${PUBLIC_REPO}`,J={"Content-Type":"application/json"};
-    const blob=await ghApi(`${R}/git/blobs`,{method:"POST",headers:J,body:JSON.stringify({encoding:"base64",content:b64e(sealed)})});
-    const tree=await ghApi(`${R}/git/trees`,{method:"POST",headers:J,body:JSON.stringify({tree:[{path:"review.bin",mode:"100644",type:"blob",sha:blob.sha}]})});
-    const cm=await ghApi(`${R}/git/commits`,{method:"POST",headers:J,body:JSON.stringify({message:"Shared review",tree:tree.sha,parents:[]})});
-    await ghApi(`${R}/git/refs`,{method:"POST",headers:J,body:JSON.stringify({ref:`refs/heads/review-${id}`,sha:cm.sha})});
-    const old=lizLinks();lsSet("budget_liz_links",JSON.stringify([...old,{id,at:data.created,expires:data.expires}]));
-    const link=`https://matty77o.github.io/BudgetApp/#liz=${id}.${b64u(key)}`;
-    const msg=lizMessage().replace(/\n\nEverything is attached[\s\S]*$/,"")+`\n\nHere's a read-only link to everything — the budget, the unbudgeted spending, receipts and statements. You can flick through it on your phone or computer; it stops working after 24 hours:\n${link}\n\nThanks so much,\nMatt & Sev`;
+  try{const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
+    const link={id:"liz_"+id,lid:id,choice:"sent",by:settings.who||"Matt",at:Date.now(),expires:Date.now()+LIZ_TTL,key:b64u(key),status:"open"};
+    const data=await buildLizReview(null,say);data.created=link.at;data.expires=link.expires;
+    say("Locking it and uploading…");await uploadLizReview({...link,id},data);
+    const url=`https://matty77o.github.io/BudgetApp/#liz=${id}.${link.key}`;
+    const msg=lizMessage().replace(/\n\nEverything is attached[\s\S]*$/,"")+`\n\nHere's a read-only link to everything — the budget, the unbudgeted spending, receipts and statements, with charts. It's best on a laptop. When you're done, the "Review conclusion" tab lets you send us your findings. The link works for 24 hours (longer if you need more time or ask us for anything):\n${url}\n\nThanks so much,\nMatt & Sev`;
     commit(()=>{const ids=new Set(pendingReviews().map(x=>x.e.id));state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.has(e.id)&&e.misc&&e.misc.review){e.misc.review.status="sent";e.misc.review.sentAt=Date.now();}}));
-      (state.reviews=state.reviews||[]).push({id:"liz_"+id,choice:"sent",by:settings.who||"",at:Date.now()});},null,false,`${settings.who||"Matt"} sent Liz a 24-hour review link`);
-    closeSheet(true);copyText(msg);
-    if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);
-    const c=openSheet(`<div style="font-size:34px">📤</div><h3>Send it to Liz on Messenger</h3><p class="sub">Messenger should be open with the message and link. Pick Liz and send. (It's copied too, if you need to paste it.) The link works for 24 hours, then it's taken down.</p>
+      state.reviews.push(link);},null,false,`${settings.who||"Matt"} sent Liz a 24-hour review link`);
+    closeSheet(true);copyText(msg);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);
+    const c=openSheet(`<div style="font-size:34px">📤</div><h3>Send it to Liz on Messenger</h3><p class="sub">Messenger should be open with the message and link. Pick Liz and send. (It's copied too, if you need to paste it.)</p>
       <div class="panel" style="padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto">${esc(msg)}</div>
       <div class="sheet-foot"><button class="btn ghost" id="lzAgain">Open Messenger again</button><button class="btn gold" id="lzDone">Done</button></div>`,{tall:true});
     c.querySelector("#lzAgain").onclick=()=>{copyText(msg);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);};
     c.querySelector("#lzDone").onclick=()=>{closeSheet();renderAll();};
   }catch(e){closeSheet(true);toast("Couldn't make the link — "+(e.message||"try again"));}}
-function lizLinks(){try{return JSON.parse(lsGet("budget_liz_links")||"[]");}catch(e){return [];}}
-function lizSentRecently(){return (state.reviews||[]).filter(r=>/^liz_/.test(r.id)).sort((a,b)=>b.at-a.at)[0]||null;}
-/* links older than 24 hours are taken down (Matt's phone, after a sync) */
-async function tidyLizLinks(){const L=lizLinks();if(!L.length||!gh.token)return;const keep=[];
-  for(const x of L){if(Date.now()<x.expires){keep.push(x);continue;}
-    try{await ghApi(`/repos/${PUBLIC_REPO}/git/refs/heads/review-${x.id}`,{method:"DELETE"});}catch(e){if(e.status!==404&&e.status!==422){keep.push(x);}}}
-  lsSet("budget_liz_links",JSON.stringify(keep));}
-/* level 5: a card that can't be dismissed until the level drops */
-function lizCard(){const sc=miscScore();if(sc.level<5)return "";const me=settings.who||"";const last=lizSentRecently();const live=last&&Date.now()-last.at<LIZ_TTL;
-  return `<div class="panel" id="cLiz" style="margin:12px 0 4px;padding:16px 18px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--bad) 60%,transparent)">
-    <div style="display:flex;gap:12px;align-items:flex-start"><span style="font-size:26px;flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--bad) 18%,transparent)">🧾</span>
-      <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16px">Level 5 — Liz needs to review it</div>
-      <div class="faint" style="font-size:13px;line-height:1.5;margin-top:4px">${live?`Link sent ${new Date(last.at).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})} by ${esc(last.by)} — it works until ${new Date(last.at+LIZ_TTL).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}.`:`${fmtMoney(sc.sum)} unbudgeted in 30 days. Send Liz a read-only link to everything — it works for 24 hours.`}</div></div></div>
-    ${me==="Matt"?`<button class="btn ${live?"ghost":"gold"} wide" id="lzSend" style="margin-top:14px">${live?"Send a new link":"Send to Liz"}</button>`:`<p class="note" style="margin:12px 0 0">Matt's phone sends it to Liz on Messenger.</p>`}</div>`;}
+/* Liz's reply link was tapped */
+async function inflate(u8){const s=new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate"));return new Uint8Array(await new Response(s).arrayBuffer());}
+async function acceptLizReply(tok){
+  const i=(tok||"").indexOf(".");const lid=tok.slice(0,i),ct=tok.slice(i+1);const link=lizLinksAll().find(l=>l.lid===lid);
+  const fail=t=>{const b=openSheet(`<div style="font-size:34px">📝</div><h3>Couldn't open Liz's review</h3><p class="sub">${esc(t)}</p><div class="sheet-foot"><button class="btn gold wide" id="lrX">OK</button></div>`);b.querySelector("#lrX").onclick=()=>closeSheet();};
+  if(!link)return fail("This phone doesn't know that review link yet — sync, then tap Liz's link again.");
+  let r;try{r=JSON.parse(new TextDecoder().decode(await inflate(await openBytes(b64ud(ct),await rawKey(b64ud(link.key))))));}catch(e){return fail("The link looks incomplete — ask Liz to copy the whole link again.");}
+  await fileLizReply(link,r,"");lizReviewSheet(link.id);}
+/* file one of Liz's conclusions (from her reply drop box, or a reply link) */
+async function fileLizReply(link,r,src){const lid=link.lid;
+  const rid=`lizr_${lid}_${r.at}`;
+  if(!(state.reviews||[]).some(x=>x.id===rid)){const O=LIZ_OUTCOMES[r.outcome]||LIZ_OUTCOMES.incomplete;
+    const ext=r.outcome==="clear"?Math.max(link.expires,Date.now()+6*36e5):r.outcome==="issues"?Date.now()+7*864e5:Date.now()+48*36e5;
+    commit(()=>{state.reviews.push({id:rid,kind:"lizreply",src,linkId:link.id,outcome:r.outcome,comments:r.comments,findings:r.findings||[],requests:r.requests||[],name:r.name||"Liz",at:r.at,receivedAt:Date.now(),receivedBy:settings.who||""});
+      const l=state.reviews.find(x=>x.id===link.id);l.expires=ext;l.status=r.outcome==="clear"?"done":"open";
+      state.activity.push({id:uid("a"),at:Date.now(),who:"Liz",kind:link.test?"lizt":"liz",text:`${link.test?"(Test) ":""}Liz's review: ${O.label}. “${(r.comments||"").slice(0,160)}${(r.comments||"").length>160?"…":""}”${(r.requests||[]).length?` · asked for ${r.requests.length} thing${r.requests.length===1?"":"s"}`:""}`});},
+      `Liz's review is in — ${O.short}`,false,"");
+    notifyAdjustments();
+    if(gh.token)uploadLizReview({...link,id:lid,expires:ext},await buildLizReview({...link,expires:ext})).catch(()=>{});
+    return true;}
+  return false;}
+/* pick up anything Liz has sent — checked after every sync and when the app opens */
+async function pollLizInbox(){const cfg=inboxCfg();if(!cfg)return;
+  const H={Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json"};let got=0;
+  for(const link of lizLinksAll()){if(!link.key||link.removed||Date.now()>(link.expires||0)+7*864e5)continue;
+    let list=[];try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}/contents/replies/${link.lid}?t=${Date.now()}`,{headers:H,cache:"no-store"});if(!r.ok)continue;list=await r.json();}catch(e){continue;}
+    const done=new Set((state.reviews||[]).filter(x=>x.kind==="lizreply").map(x=>x.src));
+    for(const f of list){if(done.has(f.path))continue;
+      try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}/contents/${f.path}`,{headers:{...H,Accept:"application/vnd.github.raw"},cache:"no-store"});if(!r.ok)continue;
+        const rep=JSON.parse(new TextDecoder().decode(await inflate(await openBytes(new Uint8Array(await r.arrayBuffer()),await rawKey(b64ud(link.key))))));
+        if(await fileLizReply(link,rep,f.path))got++;}catch(e){}}}
+  if(got){const l=lizSentRecently();setTimeout(()=>{if(!$("#sheet").classList.contains("on")&&l)lizReviewSheet(l.id);},600);}}
+/* one-off: the drop box key, so Liz's page can leave her conclusion where the app picks it up */
+function inboxSetup(){const has=!!inboxCfg();
+  const b=openSheet(`<div style="font-size:34px">📥</div><h3>Let Liz's reviews come straight in</h3>
+    <p class="sub">Liz's page needs a key that can only drop files into one private repo, <b>BudgetApp-Inbox</b> (already made). Her conclusion is scrambled before it's dropped there, and the app picks it up by itself.</p>
+    <ol style="font-size:13.5px;line-height:1.6;padding-left:20px;margin:12px 0">
+      <li>On GitHub: Settings → Developer settings → Fine-grained tokens → <b>Generate new token</b>.</li>
+      <li>Name it “Liz inbox”, expiry 1 year. Repository access: <b>Only select repositories → BudgetApp-Inbox</b>.</li>
+      <li>Permissions → Repository → <b>Contents: Read and write</b>. Nothing else.</li>
+      <li>Generate, copy it, and paste it here.</li></ol>
+    <div class="field"><label for="ibTok">Token</label><input class="inp" id="ibTok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" style="font-family:ui-monospace,monospace"></div>
+    <p class="note" id="ibMsg">${has?"✓ Already set up — paste a new one to replace it.":""}</p>
+    <div class="sheet-foot"><button class="btn ghost" id="ibX">Cancel</button><button class="btn gold" id="ibGo">Check &amp; save</button></div>`,{tall:true});
+  b.querySelector("#ibX").onclick=()=>closeSheet();
+  b.querySelector("#ibGo").onclick=async()=>{const t=b.querySelector("#ibTok").value.trim();const msg=b.querySelector("#ibMsg");if(!/^(github_pat_|ghp_)/.test(t)){msg.innerHTML='<span class="neg">That doesn\'t look like a GitHub token.</span>';return;}
+    msg.textContent="Checking…";try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}`,{headers:{Authorization:"Bearer "+t}});const j=await r.json();
+      if(!r.ok)throw new Error(r.status===404?"It can't see BudgetApp-Inbox — check repository access":"GitHub said no");
+      if(j.permissions&&!j.permissions.push)throw new Error("It can read but not write — set Contents to Read and write");
+      commit(()=>{state.reviews=state.reviews.filter(x=>x.id!=="lizinbox");state.reviews.push({id:"lizinbox",token:t,at:Date.now(),by:settings.who||""});},"Liz's reviews will now come straight in",false,`${settings.who||"Someone"} set up Liz's review drop box`);
+      closeSheet(true);renderMore();}catch(e){msg.innerHTML=`<span class="neg">${esc(e.message)}</span>`;}};}
+/* what Liz said, what she asked for, and uploading it */
+function lizReviewSheet(linkId){const link=lizLinksAll().find(l=>l.id===linkId)||lizSentRecently();if(!link)return;
+  const reps=lizReplies(link.id),last=reps[reps.length-1],ups=lizUploads(link.id);
+  const reqs=last&&last.requests||[];const O=last&&(LIZ_OUTCOMES[last.outcome]||LIZ_OUTCOMES.incomplete);
+  const b=openSheet(`<div class="faint" style="font-size:13px">Review link sent ${new Date(link.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · ${lizLive(link)?`open until ${new Date(link.expires).toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}`:"closed"}</div>
+    ${last?`<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="font-size:28px">${O.icon}</span><h3 style="margin:0">${esc(O.label)}</h3></div>
+      <div class="panel" style="padding:14px 16px;margin-top:12px;white-space:pre-wrap;font-size:14px;line-height:1.55">${esc(last.comments)}<div class="faint" style="font-size:12.5px;margin-top:10px">— ${esc(last.name||"Liz")}, ${new Date(last.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div>
+      ${(last.findings||[]).length?`<div class="ins-h" style="margin-top:16px">Findings</div>${last.findings.map(f=>`<div class="panel" style="padding:12px 14px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:10px"><strong>${esc(f.title)}</strong><span style="flex:none;align-self:flex-start;display:inline-block;white-space:nowrap;line-height:1.2;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:800;background:${f.sev==="high"?"color-mix(in srgb,var(--bad) 22%,transparent)":f.sev==="medium"?"color-mix(in srgb,#FFB547 22%,transparent)":"var(--surface-3)"};color:${f.sev==="high"?"var(--bad)":f.sev==="medium"?"#FFB547":"var(--muted)"}">${({high:"High",medium:"Medium",low:"Low"})[f.sev]||"Low"} priority</span></div>${f.advice?`<div class="faint" style="font-size:13px;margin-top:4px">${esc(f.advice)}</div>`:""}</div>`).join("")}`:""}
+      ${reqs.length?`<div class="ins-h" style="margin-top:16px">Liz asked for</div>${reqs.map((q,i)=>{const got=ups.filter(u=>u.request===q);return `<div class="panel" style="padding:12px 14px;margin-top:8px;display:flex;gap:10px;align-items:center"><span style="flex:1;min-width:0"><strong>${esc(q)}</strong>${got.length?`<br><span class="faint" style="font-size:12.5px">✓ Sent ${got.map(u=>esc(u.name)).join(", ")}</span>`:""}</span><label class="btn sm ${got.length?"ghost":"gold"}" style="cursor:pointer">${got.length?"Add more":"Upload"}<input type="file" accept="image/*,application/pdf" data-req="${i}" hidden></label></div>`;}).join("")}`:""}
+      ${reps.length>1?`<div class="ins-h" style="margin-top:16px">Earlier</div>${reps.slice(0,-1).reverse().map(r=>`<div class="faint" style="font-size:13px;margin-top:6px">${(LIZ_OUTCOMES[r.outcome]||{}).icon||""} ${esc((LIZ_OUTCOMES[r.outcome]||{}).label||"")} · ${new Date(r.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}: ${esc(r.comments.slice(0,120))}</div>`).join("")}`:""}`
+    :`<h3 style="margin-top:8px">Waiting for Liz</h3><p class="sub">When she sends her review conclusion, tap the link she sends you and it'll appear here.</p>`}
+    <div class="sheet-foot">${ups.length&&settings.who==="Matt"?`<button class="btn ghost" id="lrTell">Tell Liz it's uploaded</button>`:""}<button class="btn gold" id="lrOk">Done</button></div>`,{tall:true});
+  b.querySelector("#lrOk").onclick=()=>{closeSheet();renderAll();};
+  const tell=b.querySelector("#lrTell");if(tell)tell.onclick=()=>{const t=`Hi Liz — we've uploaded what you asked for. It's on the same link, in the Review conclusion tab (refresh the page if it's open).`;copyText(t);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,t);};
+  b.querySelectorAll("[data-req]").forEach(inp=>inp.onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const q=reqs[+inp.dataset.req];
+    toast("Uploading for Liz…");try{const dataUrl=f.type.startsWith("image/")?await compressImage(f):await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});
+      const path=await saveReceipt(dataUrl,`reviews/${link.lid}/${Date.now()}-${(f.name||"file").replace(/[^A-Za-z0-9 ._-]/g,"_")}`);
+      commit(()=>{state.reviews.push({id:uid("lzu"),kind:"lizupload",linkId:link.id,request:q,name:f.name||"File",mime:f.type||"image/jpeg",path,at:Date.now(),by:settings.who||""});
+        const l=state.reviews.find(x=>x.id===link.id);l.expires=Math.max(l.expires,Date.now()+72*36e5);l.status="open";},null,false,`${settings.who||"Someone"} uploaded “${f.name}” for Liz (${q})`);
+      const l=lizLinksAll().find(x=>x.id===link.id);await uploadLizReview({...l,id:l.lid},await buildLizReview(l));
+      toast("Uploaded — it's on Liz's link now");closeSheet(true);setTimeout(()=>lizReviewSheet(link.id),200);}
+    catch(e){toast("Couldn't upload — "+(e.message||"try again"));}});}
+/* links are taken down once they've run out (whoever syncs) */
+async function tidyLizLinks(){if(!gh.token)return;
+  for(const l of lizLinksAll()){if(lizLive(l)||l.removed)continue;
+    try{await ghApi(`/repos/${PUBLIC_REPO}/git/refs/heads/review-${l.lid}`,{method:"DELETE"});}catch(e){if(e.status!==404&&e.status!==422)continue;}
+    commit(()=>{const x=state.reviews.find(y=>y.id===l.id);if(x)x.removed=true;},null,false,"");}}
+/* level 5 (or an open review): a card that can't be dismissed */
+function lizCard(){const sc=miscScore();const me=settings.who||"";const last=lizSentRecently();const live=lizLive(last);
+  if(sc.level<5&&!live)return "";
+  const reps=last?lizReplies(last.id):[],rep=reps[reps.length-1],O=rep&&(LIZ_OUTCOMES[rep.outcome]||LIZ_OUTCOMES.incomplete);
+  const todo=rep&&rep.outcome==="issues"?(rep.requests||[]).filter(q=>!lizUploads(last.id).some(u=>u.request===q)).length:0;
+  const text=rep?`${O.icon} <strong>${esc(O.label)}</strong> — “${esc(rep.comments.slice(0,110))}${rep.comments.length>110?"…":""}”${todo?`<br><span style="color:var(--bad)">${todo} thing${todo===1?"":"s"} Liz asked for still to send</span>`:""}`
+    :live?`Link sent ${new Date(last.at).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})} by ${esc(last.by)} — open until ${new Date(last.expires).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}. Waiting for her conclusion.`
+    :`${fmtMoney(sc.sum)} unbudgeted in 30 days. Send Liz a read-only link to everything — it works for 24 hours.`;
+  return `<div class="panel" id="cLiz" style="margin:12px 0 4px;padding:16px 18px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,${rep?O.color:"var(--bad)"} 60%,transparent)">
+    <div style="display:flex;gap:12px;align-items:flex-start"><span style="font-size:26px;flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,${rep?O.color:"var(--bad)"} 18%,transparent)">🧾</span>
+      <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16px">${rep?"Liz's review":"Level 5 — Liz needs to review it"}</div>
+      <div class="faint" style="font-size:13px;line-height:1.5;margin-top:4px">${text}</div></div></div>
+    <div style="display:flex;gap:8px;margin-top:14px">${last?`<button class="btn ghost" id="lzOpen" style="flex:1">${rep?"Open review":"Review status"}</button>`:""}
+    ${me==="Matt"&&sc.level>=5?`<button class="btn ${live?"ghost":"gold"}" id="lzSend" style="flex:1">${live?"Send a new link":"Send to Liz"}</button>`:me!=="Matt"&&!live?`<p class="note" style="margin:0;align-self:center">Matt's phone sends it to Liz on Messenger.</p>`:""}</div></div>`;}
+/* Matt's phone only: try the whole thing without being on level 5 */
+async function testLizLink(){if(settings.who!=="Matt")return;if(!gh.token)return toast("Sign in first");
+  const b=openSheet(`<div style="font-size:34px">🧪</div><h3>Making a test review link</h3><p class="sub">Same as Liz's, marked as a test. Nothing is marked as sent and it won't count as a review.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
+  const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
+  try{const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
+    const link={id:"liz_"+id,lid:id,choice:"sent",test:true,by:"Matt",at:Date.now(),expires:Date.now()+LIZ_TTL,key:b64u(key),status:"open"};
+    const data=await buildLizReview(null,say);data.created=link.at;data.expires=link.expires;data.test=true;
+    say("Locking it and uploading…");await uploadLizReview({...link,id},data);
+    commit(()=>state.reviews.push(link),null,false,"Matt made a test review link");
+    const url=`https://matty77o.github.io/BudgetApp/#liz=${id}.${link.key}`;closeSheet(true);
+    const c=openSheet(`<div style="font-size:34px">🧪</div><h3>Test link ready</h3><p class="sub">Open it on a laptop or in your phone's browser to see exactly what Liz sees. Try the Review conclusion tab too — tapping the reply link it gives you files it here as a test. It stops working in 24 hours.</p>
+      <div class="panel" style="padding:12px;margin-top:10px;font-size:12.5px;word-break:break-all">${esc(url)}</div>
+      <div class="sheet-foot"><button class="btn ghost" id="tlCopy">Copy link</button><button class="btn gold" id="tlOpen">Open it</button></div>`,{tall:true});
+    c.querySelector("#tlCopy").onclick=()=>{copyText(url);toast("Copied");};
+    c.querySelector("#tlOpen").onclick=()=>{if(native("openExternal"))window.BudgetNative.openExternal(url);else window.open(url,"_blank");};
+  }catch(e){closeSheet(true);toast("Couldn't make the test link — "+(e.message||"try again"));}}
+
 async function sendReviewPackNow(){
   const revs=pendingReviews();const files=[];const day=getTodayISO();
   toast("Getting the files ready…");
@@ -3745,8 +3950,9 @@ const MORE={
       <div class="ins-sec"><div class="ins-h">Shared budget</div>
         <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
         ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button><button class="btn sm" id="secHist">${lsGet("budget_history_locked")?"Old versions locked ✓":"Lock old versions"}</button>${native("composeSms")?["Sev","Matt"].map(w=>`<button class="btn sm ${w!==settings.who?"gold":""}" data-send="${w}">Send to ${w}'s phone</button>`).join(""):""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
+      ${settings.who==="Matt"&&gh.token?`<div class="ins-sec"><div class="ins-h">Liz's review link</div><p class="faint" style="font-size:13px;margin:0 0 10px">See exactly what Liz gets at level 5 — a test link that works for 24 hours and doesn't count as a review.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secLizTest">🧪 Make a test link</button><button class="btn sm ${inboxCfg()?"":"gold"}" id="secInbox">${inboxCfg()?"✓ Replies come straight in":"Let her replies come straight in"}</button></div></div>`:""}
       <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
-    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
+    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secLizTest",()=>{closeSheet(true);setTimeout(testLizLink,200);});on("#secInbox",()=>{closeSheet(true);setTimeout(inboxSetup,200);});on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   backup:{t:"Backup & export",
     st(){return "Restore, or export to a spreadsheet";},
     html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
@@ -4160,7 +4366,7 @@ async function performGithubSync({manual=false}={},retried){
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       if(localChanged)notifyAdjustments();
-      setTimeout(tidyHandoff,3000);setTimeout(tidyLizLinks,5000);
+      setTimeout(tidyHandoff,3000);setTimeout(tidyLizLinks,5000);setTimeout(pollLizInbox,2000);
       break;
     }
   }catch(e){gh.error=e.message;if(e.needCode){if(!vault.asked){vault.asked=true;setTimeout(()=>askBudgetCode(e.badCode),400);}}
@@ -4209,7 +4415,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){flushAdjustments();if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};

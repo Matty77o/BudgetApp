@@ -224,6 +224,12 @@ public class MainActivity extends Activity {
             intent.setData(null);
             if (t != null && t.matches("[a-z0-9]{6,20}\\.[A-Za-z0-9_-]{20,80}")) { open = "unlock:" + t; pendingOpen = open; }
         }
+        // Liz's review conclusion, sent back as a link
+        if (open == null && d != null && "mattsevbudget".equals(d.getScheme()) && "review".equals(d.getHost())) {
+            String t = d.getQueryParameter("t");
+            intent.setData(null);
+            if (t != null && t.length() < 60000 && t.matches("[a-z0-9]{6,20}\\.[A-Za-z0-9_-]{20,}")) { open = "lizreply:" + t; pendingOpen = open; }
+        }
         String place = intent.getStringExtra("spend_place");
         if (place == null) return open != null;
         int nid = intent.getIntExtra("notif_id", 0);
