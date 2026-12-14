@@ -1102,17 +1102,23 @@ function adjustBank(accId,delta,why){const r=bankRec(accId);if(!r)return false;c
   state.bankLog.push({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why});return true;}
 const bankSyncSkip=new Set();   // outgoings whose money has already come off a balance you typed in
 function syncPaidToBank(before){
+  /* Only ticking (comes off) and unticking (goes back) change a balance. Editing a paid outgoing — its amount, name,
+     or anything else — is a budget correction and leaves the bank alone, because the bank already shows what really left.
+     Moving a paid outgoing to a different account moves the money between those balances. */
   const old=new Map();(before.paydays||[]).forEach(p=>(p.expenses||[]).forEach(e=>old.set(e.id,e)));
-  const ask=[];const missing=new Set();
+  const ask=[];const missing=new Set();const delta=new Map();const why=new Map();
+  const add=(acc,v,w)=>{delta.set(acc,r2((delta.get(acc)||0)+v));(why.get(acc)||why.set(acc,[]).get(acc)).push(w);};
   state.paydays.forEach(p=>p.expenses.forEach(e=>{const o=old.get(e.id);
-    const was=o&&o.done&&o.acc?{acc:o.acc,amt:effAmt(o)}:null,now=e.done&&e.acc?{acc:e.acc,amt:effAmt(e)}:null;
     if(bankSyncSkip.has(e.id)){bankSyncSkip.delete(e.id);return;}
-    if(!(was&&now&&was.acc===now.acc&&Math.abs(was.amt-now.amt)<0.005)&&(was||now)){
-      if(was&&!adjustBank(was.acc,was.amt,`${e.label} unticked`))missing.add(was.acc);
-      if(now&&!adjustBank(now.acc,-now.amt,`${e.label} paid`))missing.add(now.acc);}
+    const wasPaid=!!(o&&o.done&&o.acc),isPaid=!!(e.done&&e.acc);
+    if(wasPaid&&isPaid){if(o.acc!==e.acc){add(o.acc,effAmt(o),`${e.label} moved to another account`);add(e.acc,-effAmt(o),`${e.label} paid`);}}
+    else if(wasPaid&&!isPaid){add(o.acc,effAmt(o),`${e.label} unticked`);}
+    else if(!wasPaid&&isPaid){add(e.acc,-effAmt(e),`${e.label} paid`);}
     if(e.done&&!e.acc&&!e.noAcc&&(!o||!o.done)&&settings.who)ask.push(e.id);}));
+  delta.forEach((v,acc)=>{if(Math.abs(v)<0.005)return;if(!adjustBank(acc,v,why.get(acc).join(", ")))missing.add(acc);});
   if(missing.size)setTimeout(()=>toast(`Set the balance for ${[...missing].map(id=>accName(ACCOUNTS.find(a=>a.id===id))).join(" and ")} first so it can update`),1600);
   return ask;}
+
 /* ---------- a balance went down by hand: what was it? ---------- */
 function noteDrop(logId,reason){const l=state.bankLog.find(x=>x.id===logId);if(l)(l.reasons=l.reasons||[]).push(reason);}
 /* "I typed it wrong" only counts when the balance was put UP by hand just before (within an hour, nothing in between),
@@ -3280,7 +3286,10 @@ async function performGithubSync({manual=false}={},retried){
       break;
     }
   }catch(e){gh.error=e.message;if(e.status===401){gh.busy=false;if(!retried&&await refreshToken()){gh.error=null;updateSyncDot();return await performGithubSync({manual},true);}
-      gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();setTimeout(signPrompt,400);}if(manual)toast(e.message);}
+      // only sign out if GitHub really says the sign-in is dead — a one-off 401 (blip, repo hiccup) shouldn't log you out
+      let dead=false;try{const r=await fetch(`${GITHUB_API}/user`,{headers:{"Authorization":"Bearer "+gh.token,"Accept":"application/vnd.github+json"},cache:"no-store"});dead=r.status===401;}catch(x){dead=false;}
+      if(dead){try{localStorage.setItem("budget_signout",JSON.stringify({at:Date.now(),why:"GitHub said this phone's sign-in is no longer valid (it was removed or replaced)."}));}catch(x){}
+        gh.token=null;if(native("clearToken"))window.BudgetNative.clearToken();setTimeout(()=>signPrompt(true),400);}else gh.error="Couldn't sync just now — will try again";}if(manual)toast(e.message);}
   finally{gh.busy=false;updateSyncDot();if(currentView==="more")renderMore();if(gh.pending){gh.pending=false;scheduleAutoSync(1500);}}
 }
 function scheduleAutoSync(ms=3500){if(!gh.token||!settings.autoSync)return;clearTimeout(gh.timer);gh.timer=setTimeout(()=>performGithubSync(),ms);}
@@ -3293,6 +3302,7 @@ let signPromptOpen=false;
 function signPromptBody(){
   const err=gh.signError;
   return `<div style="font-size:40px;line-height:1">🔑</div><h3 style="margin-top:8px">Sign in to keep the budget in sync</h3>
+    ${(()=>{try{const so=JSON.parse(localStorage.getItem("budget_signout")||"null");return so&&Date.now()-so.at<7*864e5?`<p class="note" style="color:var(--bad)">Signed out ${agoText(so.at)}: ${esc(so.why)}</p>`:"";}catch(e){return "";}})()}
     <p class="sub">This phone isn't signed in to GitHub, so changes won't reach ${settings.who==="Sev"?"Matt":settings.who==="Matt"?"Sev":"the other phone"}. It takes a minute.</p>
     ${gh.code?`<div class="panel" style="margin-top:14px;text-align:center;padding:16px"><div class="faint" style="font-size:13px">Your code (already copied)</div><div class="code num" style="font-size:30px;font-weight:800;letter-spacing:.12em;margin:6px 0">${esc(gh.code)}</div>
       <div class="faint" style="font-size:12.5px">Paste it on GitHub, press Continue, then Authorize. Come back here after — it finishes by itself.</div>
@@ -3301,8 +3311,9 @@ function signPromptBody(){
     :`${err?`<p class="note" style="color:var(--bad);font-weight:600">${esc(err)} — try again.</p>`:""}<div class="sheet-foot"><button class="btn gold wide" id="spGo" ${gh.signing?"disabled":""}>${gh.signing?"Getting a code…":"Sign in with GitHub"}</button></div>`}
     <p style="text-align:center;margin:10px 0 0"><button class="link" id="spLater">Not now</button></p>`;
 }
-function signPrompt(){
+function signPrompt(force){
   if(gh.token||!native("startGithubSignIn"))return;
+  if(!force&&!signPromptOpen){let snooze=0;try{snooze=+localStorage.getItem("budget_sign_snooze")||0;}catch(e){}if(Date.now()<snooze)return;}
   if(signPromptOpen&&!($("#sheet").classList.contains("on")&&$("#sheetBody #spLater")))signPromptOpen=false;
   if(signPromptOpen){const sb=$("#sheetBody");if(sb){sb.innerHTML=signPromptBody();wireSignPrompt(sb);}return;}
   if($("#sheet").classList.contains("on")&&!signPromptOpen)return;
@@ -3313,11 +3324,11 @@ function wireSignPrompt(b){
   on("#spGo",()=>{buzz(10);gh.signError=null;beginGithubDeviceFlow();signPrompt();});
   on("#spCopy",()=>{copyText(gh.code||"");toast("Code copied");});
   on("#spOpen",()=>{const u=gh.verify||"https://github.com/login/device";if(native("openExternal"))window.BudgetNative.openExternal(u);else window.open(u,"_blank","noopener");});
-  on("#spLater",()=>{signPromptOpen=false;closeSheet(true);toast("You'll be asked again next time you open the app");});
+  on("#spLater",()=>{signPromptOpen=false;closeSheet(true);try{localStorage.setItem("budget_sign_snooze",String(Date.now()+12*36e5));}catch(e){}toast("OK — it'll ask again in 12 hours. Changes stay on this phone until then.");});
 }
 window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've already approved it, it'll finish when the connection's back.";const w=$("#spWait");if(w)w.textContent=gh.waitNote;};
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
-window.onGithubAuthSuccess=function(token){gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
+window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");localStorage.removeItem("budget_sign_snooze");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
 window.onAppResume=function(){setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token&&!gh.signing)setTimeout(()=>{if(!$("#sheet").classList.contains("on"))signPrompt();},1200);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
