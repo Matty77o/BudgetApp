@@ -1109,12 +1109,15 @@ function adjustBank(accId,delta,why,extra){const r=bankRec(accId);if(!r)return f
   state.bank=state.bank.filter(x=>x.id!==accId);state.bank.push({id:accId,amount,at,by:settings.who||"",auto:true});
   state.bankLog.push(Object.assign({id:`bl_${accId}_${at}_${Math.random().toString(36).slice(2,5)}`,acc:accId,amount,at,by:settings.who||"",auto:true,why},extra||{}));return true;}
 const bankSyncSkip=new Set();   // outgoings whose money has already come off a balance you typed in
+const JOINT_ACC="acc_joint_starling",RENT_RE=/\brent\b/i;
 function syncPaidToBank(before){
   /* Ticking takes it off the account, unticking puts it back, changing a paid outgoing's amount adjusts by the
      difference, and moving it to another account moves the money. One combined adjustment per account. */
   const old=new Map();(before.paydays||[]).forEach(p=>(p.expenses||[]).forEach(e=>old.set(e.id,e)));
   const ask=[];const missing=new Set();const delta=new Map();const why=new Map();
   const add=(acc,v,w)=>{delta.set(acc,r2((delta.get(acc)||0)+v));(why.get(acc)||why.set(acc,[]).get(acc)).push(w);};
+  // the joint account is only for rent (and UC coming in), so rent is always paid from Joint Starling
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{const o=old.get(e.id);if(e.done&&!(o&&o.done)&&!e.acc&&!e.noAcc&&RENT_RE.test(e.label||""))e.acc=JOINT_ACC;}));   // only when it's ticked now
   state.paydays.forEach(p=>p.expenses.forEach(e=>{const o=old.get(e.id);
     if(bankSyncSkip.has(e.id)){bankSyncSkip.delete(e.id);return;}
     const wasPaid=!!(o&&o.done&&o.acc),isPaid=!!(e.done&&e.acc);
@@ -1903,6 +1906,7 @@ function spendCands(sp){const d=new Date(sp.at).toISOString().slice(0,10);const 
 function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(c=>c.diff<0.01);
   if(exact.some(c=>c.e.spend||(c.e.done&&c.e.paidAt&&Math.abs(c.e.paidAt-sp.at)<4*864e5&&(!acc||c.e.acc===acc.id))))return "skip";
   const open=exact.filter(c=>!c.e.done).sort((a,b)=>a.near-b.near);
+  if(acc&&acc.who==="Joint"){const rent=open.find(c=>RENT_RE.test(c.e.label||""));if(rent)return {link:rent,acc};}   // joint only pays rent
   if(!sp.merchant||!open.length)return null;
   const mc=detectCat(sp.merchant),mw=wordsOf(sp.merchant);
   const fit=open.find(c=>catOf(c.e)===mc&&mc!=="other"||wordsOf(c.e.label).some(w=>mw.includes(w)));
