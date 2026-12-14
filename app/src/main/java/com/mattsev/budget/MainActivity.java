@@ -247,14 +247,23 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         stoppedAt = System.currentTimeMillis();
-        if (!expectReturn && !authInProgress && isLockEnabled() && lockAvailable()) {
+        leftForReal = !expectReturn && !authInProgress;
+        // with no grace period, lock straight away as before
+        if (leftForReal && lockGraceMs() == 0 && isLockEnabled() && lockAvailable()) {
             locked = true; needPrompt = true;
             if (lockView != null) lockView.setVisibility(View.VISIBLE);
         }
     }
+    private boolean leftForReal = false;
+    /** How long you can be in another app (e.g. Starling) before it asks for your fingerprint again. */
+    private long lockGraceMs() { return prefs().getInt("lock_grace_min", 5) * 60_000L; }
 
     @Override protected void onRestart() {
         super.onRestart();
+        if (!locked && leftForReal && isLockEnabled() && lockAvailable() && System.currentTimeMillis() - stoppedAt >= lockGraceMs()) {
+            locked = true; if (lockView != null) lockView.setVisibility(View.VISIBLE);
+        }
+        leftForReal = false;
         if (locked) needPrompt = true;
     }
 
@@ -493,6 +502,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean lockAvailable() { return MainActivity.this.lockAvailable(); }
 
         @JavascriptInterface public boolean isLockEnabled() { return MainActivity.this.isLockEnabled(); }
+        @JavascriptInterface public int getLockGrace() { return prefs().getInt("lock_grace_min", 5); }
+        @JavascriptInterface public void setLockGrace(int minutes) { prefs().edit().putInt("lock_grace_min", Math.max(0, minutes)).apply(); }
 
         @JavascriptInterface public void setLockEnabled(boolean on) {
             if (on) main.post(() -> authenticate(true));

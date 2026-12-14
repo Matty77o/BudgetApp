@@ -3007,7 +3007,8 @@ const MORE={
       ${native("setReminders")?sw("remSw",settings.reminders,"Payday reminders",blocked?'<span class="neg">Notifications are blocked — tap to allow</span>':`${settings.reminderHour||8}am on payday, and 6pm the next day if outgoings are unticked`)+(settings.reminders?`<div class="seg" id="remHour" style="margin-bottom:6px">${[7,8,9,10].map(h=>`<button data-h="${h}" class="${(settings.reminderHour||8)===h?"on":""}">${h}am</button>`).join("")}</div>`:""):""}
       ${native("setReminders")?sw("bankSw",settings.bankCheck,"Daily bank check",settings.who?`A notification at ${fmtHour(settings.bankHour||18)} asking for your bank balances`:"Choose whose phone this is first")+(settings.bankCheck?`<div class="seg" id="bankHour" style="margin-bottom:6px">${[9,12,18,20].map(h=>`<button data-h="${h}" class="${(settings.bankHour||18)===h?"on":""}">${fmtHour(h)}</button>`).join("")}</div>`:""):""}
       ${native("setReminders")&&settings.who==="Sev"?sw("supSw",settings.supportReminder!==false,"Evening check-in","A gentle reminder at 7:30pm when there's money in your accounts — only on this phone"):""}
-      ${lockAvail()?sw("lockSw",lockOn(),"App lock","Fingerprint, face or PIN every time the app is opened"):""}`;},
+      ${lockAvail()?sw("lockSw",lockOn(),"App lock",(()=>{const g=native("getLockGrace")?window.BudgetNative.getLockGrace():0;return g?`Fingerprint, face or PIN when you open it — or come back after ${g<60?g+" min":"an hour"} away`:"Fingerprint, face or PIN every time you leave and come back";})())
+        +(lockOn()&&native("setLockGrace")?`<div class="field" style="margin:6px 0 0"><label>Ask again after being in another app for</label><div class="seg" id="lockGrace">${[[0,"Straight away"],[1,"1 min"],[5,"5 min"],[15,"15 min"],[60,"1 hour"]].map(([m,l])=>`<button data-m="${m}" class="${window.BudgetNative.getLockGrace()===m?"on":""}">${l}</button>`).join("")}</div></div>`:""):""}`;},
     wire(r,on){r.querySelectorAll("#whoSeg button").forEach(b=>b.onclick=()=>{settings.who=b.dataset.w;saveSettings();pushReminders();renderMore();});
       on("#remSw",()=>{if(settings.reminders&&native("notificationsAllowed")&&!window.BudgetNative.notificationsAllowed()){window.BudgetNative.askNotifications();return;}
         settings.reminders=!settings.reminders;saveSettings();if(settings.reminders&&native("askNotifications"))window.BudgetNative.askNotifications();pushReminders();renderMore();});
@@ -3015,7 +3016,8 @@ const MORE={
       on("#supSw",()=>{settings.supportReminder=settings.supportReminder===false;saveSettings();pushReminders();renderMore();});
       on("#bankSw",()=>{settings.bankCheck=!settings.bankCheck;saveSettings();pushReminders();renderMore();});
       r.querySelectorAll("#bankHour button").forEach(b=>b.onclick=()=>{settings.bankHour=+b.dataset.h;saveSettings();pushReminders();renderMore();});
-      on("#lockSw",()=>{const want=!lockOn();const x=r.querySelector("#lockSw");if(x)x.disabled=true;window.BudgetNative.setLockEnabled(want);});}},
+      on("#lockSw",()=>{const want=!lockOn();const x=r.querySelector("#lockSw");if(x)x.disabled=true;window.BudgetNative.setLockEnabled(want);});
+      r.querySelectorAll("#lockGrace button").forEach(b=>b.onclick=()=>{window.BudgetNative.setLockGrace(+b.dataset.m);buzz(5);renderMore();});}},
   shops:{t:"Shops",native:"setShops",
     st(){return settings.shopAlerts?(locStatus()==="background"?`On · ${state.shops.length} shop${state.shops.length===1?"":"s"}`:'<span class="neg">Needs location access</span>'):"Off";},
     html(){const st=locStatus();
