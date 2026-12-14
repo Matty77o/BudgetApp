@@ -49,7 +49,7 @@ public class BudgetWidget extends AppWidgetProvider {
         Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         String raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null);
-        int[] rows = {R.id.w_row0, R.id.w_row1}, labels = {R.id.w_l0, R.id.w_l1}, amts = {R.id.w_a0, R.id.w_a1}, dots = {R.id.w_dot0, R.id.w_dot1};
+        int[] rows = {R.id.w_row0, R.id.w_row1, R.id.w_row2, R.id.w_row3}, labels = {R.id.w_l0, R.id.w_l1, R.id.w_l2, R.id.w_l3}, amts = {R.id.w_a0, R.id.w_a1, R.id.w_a2, R.id.w_a3}, dots = {R.id.w_dot0, R.id.w_dot1, R.id.w_dot2, R.id.w_dot3}, daysV = {R.id.w_day0, R.id.w_day1, R.id.w_day2, R.id.w_day3};
         if (raw == null) {
             v.setTextViewText(R.id.w_bank, "—");
             v.setTextViewText(R.id.w_title, "Open Budget once");
@@ -99,6 +99,15 @@ public class BudgetWidget extends AppWidgetProvider {
             if (items != null) for (int i = 0; i < items.length(); i++) { JSONObject it = items.getJSONObject(i); String dd = it.optString("d");
                 if (dd.compareTo(today) >= 0) { up.add(it); if (dd.compareTo(week) <= 0) total += it.optDouble("a"); } }
             v.setTextViewText(R.id.w_today_t, "Upcoming");
+            double bankTotal = (bank != null && accs != null && accs.length() > 0) ? bank.optDouble("total") : Double.NaN;
+            if (!Double.isNaN(bankTotal)) {
+                double leftAfter = bankTotal - total;
+                v.setViewVisibility(R.id.w_leftbox, View.VISIBLE);
+                v.setTextViewText(R.id.w_left, money(leftAfter));
+                v.setTextColor(R.id.w_left, leftAfter < 0 ? 0xFFFF7A6B : 0xFF4FD8A8);
+                int prog = bankTotal <= 0 ? 0 : (int) Math.max(0, Math.min(1000, Math.round(leftAfter / bankTotal * 1000)));
+                v.setProgressBar(R.id.w_bar, 1000, prog, false);
+            } else v.setViewVisibility(R.id.w_leftbox, View.GONE);
             if (up.isEmpty()) {
                 for (int r : rows) v.setViewVisibility(r, View.GONE);
                 v.setViewVisibility(R.id.w_more, View.GONE);
@@ -111,12 +120,11 @@ public class BudgetWidget extends AppWidgetProvider {
                 for (int i = 0; i < rows.length; i++) {
                     if (i < up.size()) {
                         JSONObject it = up.get(i); String dd = it.optString("d");
-                        String when = dd.equals(today) ? "Today" : dayF.format(inF.parse(dd));
-                        android.text.SpannableString t = new android.text.SpannableString(when + "  " + it.optString("l"));
-                        t.setSpan(new android.text.style.ForegroundColorSpan(0x99FFFFFF), 0, when.length(), 0);
-                        t.setSpan(new android.text.style.RelativeSizeSpan(0.85f), 0, when.length(), 0);
+                        String when = dd.equals(today) ? "TODAY" : dayF.format(inF.parse(dd)).toUpperCase(Locale.UK);
                         v.setViewVisibility(rows[i], View.VISIBLE);
-                        v.setTextViewText(labels[i], t);
+                        v.setTextViewText(daysV[i], when);
+                        v.setTextColor(daysV[i], dd.equals(today) ? 0xFFFFB547 : 0xCCFFFFFF);
+                        v.setTextViewText(labels[i], it.optString("l"));
                         v.setTextViewText(amts[i], money(it.optDouble("a")));
                         v.setInt(dots[i], "setColorFilter", android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
                     } else v.setViewVisibility(rows[i], View.GONE);
