@@ -48,7 +48,7 @@ public class BudgetWidget extends AppWidgetProvider {
         Intent open = new Intent(ctx, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         String raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null);
-        int[] rows = {R.id.w_row0, R.id.w_row1, R.id.w_row2}, labels = {R.id.w_l0, R.id.w_l1, R.id.w_l2}, amts = {R.id.w_a0, R.id.w_a1, R.id.w_a2}, dots = {R.id.w_dot0, R.id.w_dot1, R.id.w_dot2};
+        int[] rows = {R.id.w_row0, R.id.w_row1}, labels = {R.id.w_l0, R.id.w_l1}, amts = {R.id.w_a0, R.id.w_a1}, dots = {R.id.w_dot0, R.id.w_dot1};
         if (raw == null) {
             v.setTextViewText(R.id.w_bank, "—");
             v.setTextViewText(R.id.w_bank_sub, "Open the app once to fill this in");
@@ -98,7 +98,7 @@ public class BudgetWidget extends AppWidgetProvider {
             } else {
                 v.setViewVisibility(R.id.w_clear, View.GONE);
                 v.setTextViewText(R.id.w_today_total, money(total));
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < rows.length; i++) {
                     if (i < due.size()) {
                         JSONObject it = due.get(i);
                         v.setViewVisibility(rows[i], View.VISIBLE);
@@ -108,7 +108,7 @@ public class BudgetWidget extends AppWidgetProvider {
                         v.setInt(dots[i], "setColorFilter", col);
                     } else v.setViewVisibility(rows[i], View.GONE);
                 }
-                if (due.size() > 3) { v.setViewVisibility(R.id.w_more, View.VISIBLE); v.setTextViewText(R.id.w_more, "+" + (due.size() - 3) + " more"); }
+                if (due.size() > rows.length) { v.setViewVisibility(R.id.w_more, View.VISIBLE); v.setTextViewText(R.id.w_more, "+" + (due.size() - rows.length) + " more · tap to see"); }
                 else v.setViewVisibility(R.id.w_more, View.GONE);
             }
         } catch (Exception e) {
