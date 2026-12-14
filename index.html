@@ -1103,7 +1103,12 @@ function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();const pai
 /* ---------- outgoings ↔ bank accounts ----------
    Each outgoing can say which account it comes out of. Ticking it paid takes it off that account's balance
    (unticking puts it back); with no account chosen, the phone that ticked it asks which one. */
-function accChoices(who,keep){const list=ACCOUNTS.filter(a=>!a.savings&&(who?a.who===who:true));
+/* the joint account is only for rent (and UC coming in) — everything else, joint or not, is paid from your own accounts */
+function accChoices(who,keep,label){const rent=/\brent\b/i.test(label||"");
+  if(rent)return ACCOUNTS.filter(a=>a.id==="acc_joint_starling");
+  // Joint Starling is only for rent, Universal Credit, moving money about — and sometimes Clearpay
+  const cp=/clear\s?pay/i.test(label||"");
+  const list=ACCOUNTS.filter(a=>!a.savings&&(a.who!=="Joint"||(cp&&a.id==="acc_joint_starling"))&&(a.who==="Joint"||(who&&who!=="Joint"?a.who===who:true)));
   const nz=list.filter(a=>{const r=bankRec(a.id);return !r||Math.abs(r.amount)>0.004||a.id===keep;});return nz.length?nz:list;}
 function adjustBank(accId,delta,why,extra){const r=bankRec(accId);if(!r)return false;const at=Date.now();const amount=r2(r.amount+delta);
   state.bank=state.bank.filter(x=>x.id!==accId);state.bank.push({id:accId,amount,at,by:settings.who||"",auto:true});
@@ -1214,7 +1219,7 @@ function addUnbudgetedDrop(a,amount,logId,what){
 function askPaidFrom(ids){
   if($("#sheet").classList.contains("on")){setTimeout(()=>askPaidFrom(ids),1500);return;}
   const items=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.includes(e.id)&&e.done&&!e.acc)items.push(e);}));if(!items.length)return;
-  const me=settings.who;const mine=accChoices(me),joint=accChoices("Joint");const opts=[...mine,...joint.filter(a=>!mine.includes(a))];
+  const me=settings.who;const opts=accChoices(me||"Joint");
   const tot=r2(items.reduce((a,e)=>a+effAmt(e),0));
   const b=openSheet(`<h3>Which account did it come out of?</h3><p class="sub">${items.length===1?`${esc(items[0].label)} · ${fmtMoney(tot)}`:`${items.length} outgoings · ${fmtMoney(tot)}`} — it'll be taken off that balance.</p>
     <div style="margin-top:10px">${opts.map(a=>{const r=bankRec(a.id);return `<button class="menu-item" data-a="${a.id}" style="display:flex;align-items:center;gap:12px"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span style="flex:1;text-align:left">${esc(accName(a))}</span><span class="num faint">${r?fmtMoney(r.amount):"not set"}</span></button>`;}).join("")}</div>
@@ -1904,6 +1909,8 @@ function spendCands(sp){const d=new Date(sp.at).toISOString().slice(0,10);const 
   return out;}
 /* returns "skip" (already accounted for), {link:...} (auto) or null (ask) */
 function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(c=>c.diff<0.01);
+  // money going out of Joint Starling is rent or Clearpay — an exact amount is enough to link it
+  if(acc&&acc.id===JOINT_ACC){const j=exact.filter(c=>!c.e.done&&!c.e.spend&&(RENT_RE.test(c.e.label||"")||/clear\s?pay/i.test(c.e.label||""))).sort((a,b)=>a.near-b.near)[0];if(j)return {link:j,acc};}
   if(exact.some(c=>c.e.spend||(c.e.done&&c.e.paidAt&&Math.abs(c.e.paidAt-sp.at)<4*864e5&&(!acc||c.e.acc===acc.id))))return "skip";
   const open=exact.filter(c=>!c.e.done).sort((a,b)=>a.near-b.near);
   if(acc&&acc.who==="Joint"){const rent=open.find(c=>RENT_RE.test(c.e.label||""));if(rent)return {link:rent,acc};}   // joint only pays rent
@@ -1999,7 +2006,8 @@ function maybeAskSpends(force){
 function sortSpend(i){
   const q=spendQ();if(i>=q.length){toast("All sorted 👍");renderAll();return;}
   const sp=q[i];const acc=notifAcc(sp);const d=new Date(sp.at);
-  const cands=spendCands(sp).filter(c=>!c.e.done&&!c.e.spend).sort((a,b)=>a.diff-b.diff||a.near-b.near).slice(0,4);
+  const jointFit=c=>acc&&acc.id===JOINT_ACC&&(RENT_RE.test(c.e.label||"")||/clear\s?pay/i.test(c.e.label||""))?0:1;
+  const cands=spendCands(sp).filter(c=>!c.e.done&&!c.e.spend).sort((a,b)=>jointFit(a)-jointFit(b)||a.diff-b.diff||a.near-b.near).slice(0,4);
   const b=openSheet(`<div class="faint" style="font-size:13px">${q.length>1?`${i+1} of ${q.length} · `:""}${esc(sp.bank)}${acc?` · ${esc(accName(acc))}`:""}</div>
     <h3 style="margin-top:4px">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""}</h3>
     <p class="sub">${d.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"short"})}, ${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}. What was it?</p>
@@ -2249,10 +2257,10 @@ function billForm(pdId,exId,preset){
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
   b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",isNew||!ev.currentTarget.classList.contains("on"));};
   let who=e.who||"";const accSel=b.querySelector("#fAcc");
-  const fillAcc=()=>{const cur=accSel.value||e.acc||"";const list=accChoices(who,cur);const keepCur=cur&&!list.some(a=>a.id===cur)&&ACCOUNTS.find(a=>a.id===cur);
+  const fillAcc=()=>{const cur=accSel.value||e.acc||"";const list=accChoices(who,cur,lab.value);const keepCur=cur&&!list.some(a=>a.id===cur)&&ACCOUNTS.find(a=>a.id===cur);
     accSel.innerHTML=`<option value="">Not chosen — ask when it's paid</option>`+[...list,...(keepCur?[keepCur]:[])].map(a=>{const r=bankRec(a.id);return `<option value="${a.id}" ${a.id===cur?"selected":""}>${esc(accName(a))}${r?" · "+fmtMoney(r.amount):""}</option>`;}).join("");
     if(cur&&![...accSel.options].some(o=>o.value===cur))accSel.value="";};
-  fillAcc();
+  fillAcc();lab.addEventListener("input",()=>fillAcc());
   b.querySelectorAll("#fWho button").forEach(x=>x.onclick=()=>{who=x.dataset.w;b.querySelectorAll("#fWho button").forEach(y=>y.classList.toggle("on",y===x));accSel.value="";fillAcc();});
   if(preset){const a=b.querySelector("#fRep"),w=b.querySelector("#fRepWrap");if(a)a.remove();if(w)w.remove();}
   let freq="every";const rep=b.querySelector("#fRep");
