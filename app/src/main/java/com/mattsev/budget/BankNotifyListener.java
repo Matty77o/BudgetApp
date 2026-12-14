@@ -68,9 +68,11 @@ public class BankNotifyListener extends NotificationListenerService {
                 else { String other = AMOUNT.matcher(title).find() ? text : title; party = other; }
             }
             party = party.replaceAll("£\\s?[0-9.,]+", "").replaceAll("(?i)\\b(you('ve)? (spent|sent|received|paid)|spent|payment|paid|received)\\b", "").replaceAll("[\\p{So}\\p{Cn}]", "").trim();
+            // drop the payment reference: Monzo "Carl Owen: rent", Starling "Carl Owen (rent)"
+            party = party.replaceAll("\\s*:.*$", "").replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
             if (party.length() > 60) party = party.substring(0, 60);
             String id = add(this, bank, amount, party, all, sbn.getPostTime(), in ? "in" : "out", acct);
-            if (id != null && !in && !OWN.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party.replaceAll("\\s*\\([^)]*\\)", ""));
+            if (id != null && !in && !OWN.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party);
         } catch (Exception ignored) {}
     }
 
