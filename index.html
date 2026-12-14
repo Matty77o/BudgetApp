@@ -556,6 +556,13 @@ input[type=number]{-moz-appearance:textfield}
 "use strict";
 /* In a web browser the budget is only kept for this tab: everything goes in session storage and is gone when the tab closes.
    (The Android app keeps its copy in its own private storage, as before.) */
+/* A one-time unlock link tapped in Messages opens here in the browser: show one button that hands it to the app, and nothing else.
+   The key is after the # so it never reaches GitHub's servers; it's also cleared from the address bar. */
+(function(){const m=/^#unlock=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
+  history.replaceState(null,"",location.pathname);
+  const href="intent://unlock?t="+encodeURIComponent(m[1])+"#Intent;scheme=mattsevbudget;package=com.mattsev.budget;end";
+  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:360px;text-align:center"><div style="font-size:44px">🔐</div><h1 style="font-size:24px;margin:10px 0 8px">Unlock the budget</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Tap below to open the Budget app and unlock it on this phone. The link works once.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open Budget</a></div></div>';
+  throw new Error("Unlock link — handed to the app");})();
 (function(){if(window.BudgetNative)return;try{const real=window.localStorage;
   for(let i=real.length-1;i>=0;i--){const k=real.key(i);if(k&&/^(budget|matt_sev)/.test(k))real.removeItem(k);}
   Object.defineProperty(window,"localStorage",{configurable:true,get(){return window.sessionStorage;}});}catch(e){}})();
@@ -755,6 +762,7 @@ function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),d
 window.onQuickSpend=function(){
   if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}
     if(act==="spendon"){turnSpendOn();toast("Spending alerts on");renderAll();return;}
+    if(act&&act.startsWith("unlock:")){acceptHandoff(act.slice(7));return;}
     if(act&&act.startsWith("spend:")){processSpends();const i=spendQ().findIndex(x=>x.id===act.slice(6));if(i>=0){closeSheet(true);setTimeout(()=>sortSpend(i),300);}return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
@@ -3353,9 +3361,9 @@ const MORE={
       return `<p class="sub">How your budget is kept private.</p>
       <div class="ins-sec"><div class="ins-h">Shared budget</div>
         <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
-        ${has?`<button class="btn sm" id="secShow">Show the code</button>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
+        ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button>${native("composeSms")?`<button class="btn sm gold" id="secSend">Send to ${settings.who==="Sev"?"Matt":"Sev"}'s phone</button>`:""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
       <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
-    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
+    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secSend",()=>{closeSheet(true);setTimeout(sendCodeToPhone,200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   backup:{t:"Backup & export",
     st(){return "Restore, or export to a spreadsheet";},
     html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
@@ -3409,6 +3417,47 @@ function turnOnEncryption(){withIdentity("Encrypt the budget",()=>{const c=newBu
       await performGithubSync({});if(!vault.remoteLocked)throw new Error(gh.error||"sync didn't finish");
       closeSheet(true);toast("The shared budget is now encrypted 🔐");renderMore();}
     catch(e){storeCode("");vault.key=null;vault.code=null;y.disabled=false;y.textContent="Encrypt now";toast("Couldn't encrypt — "+e.message);}};});}
+/* ---------- send the code to the other phone by text: a one-time link, no typing ----------
+   The text holds a one-time key; the code itself (locked with that key) waits in the private repo and is deleted once used or after 24 hours.
+   So someone who only sees the text still can't unlock anything without your GitHub, and the link is dead once Sev has tapped it. */
+const HANDOFF_TTL=24*36e5;
+const b64u=u8=>b64e(u8).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const b64ud=s=>b64d(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4));
+const rawKey=u8=>crypto.subtle.importKey("raw",u8,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+function sendCodeToPhone(){const other=settings.who==="Sev"?"Matt":"Sev";
+  withIdentity(`Send the code to ${other}'s phone`,async()=>{
+    if(!await vaultLoad())return toast("This phone doesn't have the code");if(!gh.token)return toast("Sign in first");
+    try{toast("Making a one-time link…");
+      const k=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(10)),x=>CODE_ABC[x&31]).join("").toLowerCase();
+      const body={v:1,at:Date.now(),data:b64e(await sealBytes(new TextEncoder().encode(vault.code),await rawKey(k)))};
+      await ghApi(`/repos/${GITHUB_REPO}/contents/handoff/${id}.json`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"One-time unlock link",content:utf8ToB64(JSON.stringify(body))})});
+      lsSet("budget_handoff",JSON.stringify({id,at:body.at}));
+      const msg=`Tap this to unlock the budget on your phone (works once, for 24 hours):\nhttps://matty77o.github.io/BudgetApp/#unlock=${id}.${b64u(k)}`;
+      if(native("composeSms"))window.BudgetNative.composeSms("",msg);else{copyText(msg);toast("Link copied");}
+      const b=openSheet(`<div style="font-size:34px">📲</div><h3>Text it to ${other}</h3><p class="sub">Messages is open with the link — pick ${other} and send. When ${other} taps it, their phone unlocks. The link only works once, and stops working after 24 hours.</p><div class="sheet-foot"><button class="btn gold wide" id="hoOk">Done</button></div>`);
+      b.querySelector("#hoOk").onclick=()=>closeSheet();}
+    catch(e){toast("Couldn't make the link — "+e.message);}});}
+async function deleteRepoFile(path,why){try{const f=await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`);await ghApi(`/repos/${GITHUB_REPO}/contents/${path}`,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:why,sha:f.sha})});return true;}catch(e){return e.status===404;}}
+/* this phone tapped the link */
+async function acceptHandoff(tok){
+  const [id,k]=(tok||"").split(".");if(!id||!k)return toast("That unlock link isn't complete");
+  if(!gh.token){lsSet("budget_unlock_wait",tok);toast("Sign in to GitHub first — then the link will finish unlocking");return;}
+  lsSet("budget_unlock_wait","");toast("Unlocking…");
+  try{const path=`handoff/${id.replace(/[^a-z0-9]/g,"")}.json`;let f;
+    try{f=await ghApi(`/repos/${GITHUB_REPO}/contents/${path}?t=${Date.now()}`);}catch(e){if(e.status===404)throw new Error("This link has already been used or has run out. Ask for a new one.");throw e;}
+    const d=JSON.parse(b64ToUtf8(f.content));
+    if(Date.now()-d.at>HANDOFF_TTL){await deleteRepoFile(path,"Expired unlock link");throw new Error("This link has run out (it lasts 24 hours). Ask for a new one.");}
+    const code=new TextDecoder().decode(await openBytes(b64d(d.data),await rawKey(b64ud(k))));
+    if(!codeOk(code))throw new Error("The link didn't work");
+    const key=await keyFromCode(code);
+    const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}?t=${Date.now()}`);const rb=JSON.parse(b64ToUtf8(r.content));if(rb.encrypted)await openJSON(rb,key);
+    storeCode(code);vault.key=key;vault.code=code;vault.asked=false;
+    await deleteRepoFile(path,"Unlock link used");
+    if($("#sheet").classList.contains("on")&&$("#bcIn"))closeSheet(true);
+    toast("Unlocked 🔐 — syncing");logAct(`${settings.who||"A phone"} unlocked the budget with a one-time link`);saveState();performGithubSync({manual:true});}
+  catch(e){const b=openSheet(`<div style="font-size:34px">🔗</div><h3>Couldn't unlock</h3><p class="sub">${esc(e.message||"The link didn't work.")}</p><div class="sheet-foot"><button class="btn gold wide" id="hoX">OK</button></div>`);b.querySelector("#hoX").onclick=()=>closeSheet();}}
+/* the sender's phone tidies up a link nobody used */
+async function tidyHandoff(){try{const h=JSON.parse(lsGet("budget_handoff")||"null");if(!h||Date.now()-h.at<HANDOFF_TTL||!gh.token)return;if(await deleteRepoFile(`handoff/${h.id}.json`,"Expired unlock link"))lsSet("budget_handoff","");}catch(e){}}
 function renderMore(){
   const el=$("#v-more");
   const ids=Object.keys(MORE).filter(k=>!MORE[k].native||native(MORE[k].native));
@@ -3686,6 +3735,7 @@ async function performGithubSync({manual=false}={},retried){
       const from=[...new Set(incoming.map(a=>a.who||"the other phone"))].join(" and ");
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
+      setTimeout(tidyHandoff,3000);
       break;
     }
   }catch(e){gh.error=e.message;if(e.needCode){if(!vault.asked){vault.asked=true;setTimeout(()=>askBudgetCode(e.badCode),400);}}
@@ -3732,7 +3782,7 @@ function wireSignPrompt(b){
 }
 window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've already approved it, it'll finish when the connection's back.";const w=$("#spWait");if(w)w.textContent=gh.waitNote;};
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
-window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");performGithubSync({manual:true});};
+window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
 window.onAppResume=function(){if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
