@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:padding="14dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+
+        <!-- left: bank + next payday -->
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1.05" android:layout_height="match_parent" android:orientation="vertical" android:paddingEnd="10dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@mipmap/ic_launcher_round"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="In the bank" android:textColor="#B3FFFFFF" android:textSize="12sp" android:layout_marginStart="6dp"/>
+            </LinearLayout>
+            <TextView android:id="@+id/w_bank" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="28sp" android:textStyle="bold" android:maxLines="1" android:layout_marginTop="2dp" android:fontFamily="sans-serif-condensed"/>
+            <TextView android:id="@+id/w_bank_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#99FFFFFF" android:textSize="11sp" android:maxLines="1" android:ellipsize="end"/>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/widget_card" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+                <TextView android:id="@+id/w_next_when" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFB547" android:textSize="11sp" android:textStyle="bold" android:maxLines="1"/>
+                <TextView android:id="@+id/w_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout android:layout_width="1dp" android:layout_height="match_parent" android:background="#1FFFFFFF" android:layout_marginTop="4dp" android:layout_marginBottom="4dp"/>
+
+        <!-- right: today's outgoings -->
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="12dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/w_today_t" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Today" android:textColor="#B3FFFFFF" android:textSize="12sp"/>
+                <TextView android:id="@+id/w_today_total" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_chip" android:textColor="#FFFFB547" android:textSize="11sp" android:textStyle="bold" android:paddingStart="7dp" android:paddingEnd="7dp" android:paddingTop="2dp" android:paddingBottom="2dp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_row0" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="5dp">
+                <ImageView android:id="@+id/w_dot0" android:layout_width="6dp" android:layout_height="6dp" android:src="@drawable/widget_dot" android:layout_marginEnd="7dp"/>
+                <TextView android:id="@+id/w_l0" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#E6FFFFFF" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+                <TextView android:id="@+id/w_a0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:paddingStart="6dp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_row1" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="5dp">
+                <ImageView android:id="@+id/w_dot1" android:layout_width="6dp" android:layout_height="6dp" android:src="@drawable/widget_dot" android:layout_marginEnd="7dp"/>
+                <TextView android:id="@+id/w_l1" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#E6FFFFFF" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+                <TextView android:id="@+id/w_a1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:paddingStart="6dp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_row2" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="5dp">
+                <ImageView android:id="@+id/w_dot2" android:layout_width="6dp" android:layout_height="6dp" android:src="@drawable/widget_dot" android:layout_marginEnd="7dp"/>
+                <TextView android:id="@+id/w_l2" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#E6FFFFFF" android:textSize="13sp" android:maxLines="1" android:ellipsize="end"/>
+                <TextView android:id="@+id/w_a2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:paddingStart="6dp"/>
+            </LinearLayout>
+            <TextView android:id="@+id/w_more" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#99FFFFFF" android:textSize="11sp" android:paddingTop="4dp"/>
+            <TextView android:id="@+id/w_clear" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="Nothing to pay today 🎉" android:textColor="#CC4FD8A8" android:textSize="13sp" android:visibility="gone"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -822,6 +822,9 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Home-screen widget data (bank, today's outgoings, next paydays). */
+        @JavascriptInterface public void setWidgetData(String json) { BudgetWidget.save(MainActivity.this, json); }
+
         /** Close the app completely (used when someone won't sign in). */
         @JavascriptInterface public void closeApp() { main.post(() -> finishAndRemoveTask()); }
 
