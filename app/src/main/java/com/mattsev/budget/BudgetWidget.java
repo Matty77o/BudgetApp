@@ -91,32 +91,37 @@ public class BudgetWidget extends AppWidgetProvider {
                 v.setTextViewText(R.id.w_next, when + " · " + money(next.optDouble("a")));
             } else v.setTextViewText(R.id.w_next, "No payday planned");
 
-            // to pay today: unpaid outgoings on paydays up to today
+            // upcoming outgoings: unpaid, from today on, soonest first
             JSONArray items = d.optJSONArray("items");
-            ArrayList<JSONObject> due = new ArrayList<>();
+            ArrayList<JSONObject> up = new ArrayList<>();
+            Calendar wk = Calendar.getInstance(); wk.add(Calendar.DAY_OF_YEAR, 7); String week = iso(wk);
             double total = 0;
-            if (items != null) for (int i = 0; i < items.length(); i++) { JSONObject it = items.getJSONObject(i); if (it.optString("d").compareTo(today) <= 0) { due.add(it); total += it.optDouble("a"); } }
-            boolean late = false; for (JSONObject it : due) if (it.optString("d").compareTo(today) < 0) late = true;
-            v.setTextViewText(R.id.w_today_t, late ? "To pay now" : "Today");
-            if (due.isEmpty()) {
+            if (items != null) for (int i = 0; i < items.length(); i++) { JSONObject it = items.getJSONObject(i); String dd = it.optString("d");
+                if (dd.compareTo(today) >= 0) { up.add(it); if (dd.compareTo(week) <= 0) total += it.optDouble("a"); } }
+            v.setTextViewText(R.id.w_today_t, "Upcoming");
+            if (up.isEmpty()) {
                 for (int r : rows) v.setViewVisibility(r, View.GONE);
                 v.setViewVisibility(R.id.w_more, View.GONE);
                 v.setViewVisibility(R.id.w_clear, View.VISIBLE);
                 v.setTextViewText(R.id.w_today_total, "");
             } else {
                 v.setViewVisibility(R.id.w_clear, View.GONE);
-                v.setTextViewText(R.id.w_today_total, money(total));
+                v.setTextViewText(R.id.w_today_total, total > 0 ? money(total) + " this week" : "");
+                SimpleDateFormat inF = new SimpleDateFormat("yyyy-MM-dd", Locale.UK), dayF = new SimpleDateFormat("EEE", Locale.UK);
                 for (int i = 0; i < rows.length; i++) {
-                    if (i < due.size()) {
-                        JSONObject it = due.get(i);
+                    if (i < up.size()) {
+                        JSONObject it = up.get(i); String dd = it.optString("d");
+                        String when = dd.equals(today) ? "Today" : dayF.format(inF.parse(dd));
+                        android.text.SpannableString t = new android.text.SpannableString(when + "  " + it.optString("l"));
+                        t.setSpan(new android.text.style.ForegroundColorSpan(0x99FFFFFF), 0, when.length(), 0);
+                        t.setSpan(new android.text.style.RelativeSizeSpan(0.85f), 0, when.length(), 0);
                         v.setViewVisibility(rows[i], View.VISIBLE);
-                        v.setTextViewText(labels[i], it.optString("l"));
+                        v.setTextViewText(labels[i], t);
                         v.setTextViewText(amts[i], money(it.optDouble("a")));
-                        int col = it.optString("d").compareTo(today) < 0 ? 0xFFFF7A6B : android.graphics.Color.parseColor(it.optString("c", "#FFB547"));
-                        v.setInt(dots[i], "setColorFilter", col);
+                        v.setInt(dots[i], "setColorFilter", android.graphics.Color.parseColor(it.optString("c", "#FFB547")));
                     } else v.setViewVisibility(rows[i], View.GONE);
                 }
-                if (due.size() > rows.length) { v.setViewVisibility(R.id.w_more, View.VISIBLE); v.setTextViewText(R.id.w_more, "+" + (due.size() - rows.length) + " more · tap to see"); }
+                if (up.size() > rows.length) { v.setViewVisibility(R.id.w_more, View.VISIBLE); v.setTextViewText(R.id.w_more, "+" + (up.size() - rows.length) + " more coming up"); }
                 else v.setViewVisibility(R.id.w_more, View.GONE);
             }
         } catch (Exception e) {
