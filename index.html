@@ -725,6 +725,11 @@ input[type=number]{-moz-appearance:textfield}
     const tight=ahead.filter(p=>p.spare<10);if(tight.length)ins.push(["⚠️",`${tight.length} upcoming payday${tight.length===1?" has":"s have"} less than £10 spare: ${tight.slice(0,4).map(p=>`${esc(p.name)} (${dshort(p.date+"T12:00")}, ${money(p.spare)})`).join(", ")}.`]);
     if(catRows[0])ins.push(["🍰",`The largest share of spending is <b>${esc(catRows[0].name)}</b> at ${money(catRows[0].v)} (${Math.round(catRows[0].v/(catTot||1)*100)}%).`]);
     const totBank=d.bank.reduce((a,b)=>a+b.amount,0);
+    const PL=d.payLater||[],SV=d.savings||{accounts:[],fund:{saved:0,planned:0},goals:[],fundItems:[]};
+    const plOwed=PL.reduce((a,x)=>a+(x.owed||0),0);
+    if(PL.length)ins.push(["💳",`Buy now, pay later: <b>${money(plOwed)}</b> owed — ${PL.map(x=>`${esc(x.name)} ${money(x.owed||0)}${x.limit?` of ${money(x.limit)} (${Math.round((x.owed||0)/x.limit*100)}% used)`:""}`).join(", ")}.`]);
+    const svTot=SV.accounts.reduce((a,x)=>a+x.amount,0);
+    ins.push(["🐷",`Savings accounts hold <b>${money(svTot)}</b>; the emergency fund has ${money(SV.fund.saved)} saved and ${money(SV.fund.planned)} planned.`]);
     const wk={};pds.forEach(p=>{const dt=new Date(p.date+"T12:00");dt.setDate(dt.getDate()-((dt.getDay()+6)%7));const key=dt.toISOString().slice(0,10);
       const w=wk[key]=wk[key]||[0,0,0];w[0]+=p.income;p.items.forEach(e=>{w[e.misc?2:1]+=e.amount;});});
     const weeks=Object.keys(wk).sort().map(k=>({label:"w/c "+dshort(k+"T12:00"),values:wk[k].map(v=>Math.round(v*100)/100)}));
@@ -759,6 +764,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="lz-g lz-2" style="margin-top:16px">
           <div class="lz-card"><p class="lz-h2">Every change</p><p class="lz-note">Newest first</p><div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>Account</th><th>Why</th><th class="n">Balance</th></tr></thead><tbody>${(d.bankLog||[]).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.acc)}</td><td class="lz-sub" style="margin:0">${esc(x.why||"Updated by hand")}</td><td class="n">${money(x.amount)}</td></tr>`).join("")||`<tr><td colspan="4">Nothing recorded.</td></tr>`}</tbody></table></div></div>
           <div class="lz-card"><p class="lz-h2">Right now</p><p class="lz-note">As of ${when(d.created)}</p>${hbars(used.slice().sort((a,b)=>b.amount-a.amount).map(a=>({name:a.name,v:a.amount,color:accCol[a.name]})))}${d.bank.length>used.length?`<p class="lz-sub" style="margin-top:12px">${d.bank.length-used.length} other account${d.bank.length-used.length===1?" is":"s are"} empty.</p>`:""}</div></div>`],
+      ["Savings & pay later",savingsPage(d)],
       ["Review conclusion",conclusionPage(d)],
       ["Receipts & statements",files.length?`<p class="lz-note">${files.length} file${files.length===1?"":"s"} · click to open, use ← → to flick through</p><div class="lz-grid">${files.map((f,i)=>`<button class="lz-th" data-file="${i}">${/^image\//.test(f.mime)?`<img src="${src(f)}" alt="">`:`<span style="height:200px;display:grid;place-items:center;font-size:44px;padding:0;background:var(--surface-2)">📄</span>`}<span>${esc(f.name)}</span></button>`).join("")}</div>`:`<div class="lz-card">No receipts or statements were attached.</div>`]];
     shell(`<div class="lz-top"><div class="lz-bar"><img src="icon.svg" alt=""><div><div class="lz-title">Budget review — Matt &amp; Sev</div><div class="lz-meta">Sent by ${esc(d.by)} · ${when(d.created)}</div></div>
@@ -782,6 +788,27 @@ input[type=number]{-moz-appearance:textfield}
     document.addEventListener("keydown",e=>{if(/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||""))return;if(box.classList.contains("on")){if(e.key==="ArrowRight")show(cur+1);if(e.key==="ArrowLeft")show(cur-1);if(e.key==="Escape")box.classList.remove("on");}
       else if(e.key==="ArrowRight")go(tab+1);else if(e.key==="ArrowLeft")go(tab-1);});
   }
+  /* ---- savings and buy now, pay later ---- */
+  function savingsPage(d){const PL=d.payLater||[],SV=d.savings||{accounts:[],fund:{saved:0,planned:0},goals:[],fundItems:[]};
+    const svTot=SV.accounts.reduce((a,x)=>a+x.amount,0),owed=PL.reduce((a,x)=>a+(x.owed||0),0),avail=PL.reduce((a,x)=>a+Math.max(0,x.available||0),0),lim=PL.reduce((a,x)=>a+(x.limit||0),0);
+    const months={};PL.forEach((p,j)=>p.instalments.filter(x=>!x.done).forEach(x=>{const k=x.date.slice(0,7);(months[k]=months[k]||PL.map(()=>0))[j]+=x.amount;}));
+    const mk=Object.keys(months).sort().slice(0,8);
+    return `<div class="lz-g lz-k4">
+        <div class="lz-card"><p class="lz-h">In savings accounts</p><div class="lz-kpi" style="color:var(--good)">${money(svTot)}</div><div class="lz-sub">${SV.accounts.length} account${SV.accounts.length===1?"":"s"}</div></div>
+        <div class="lz-card"><p class="lz-h">Emergency fund</p><div class="lz-kpi">${money(SV.fund.saved)}</div><div class="lz-sub">${money(SV.fund.planned)} more planned${SV.fund.next?` · next ${dshort(SV.fund.next.date+"T12:00")}`:""}</div></div>
+        <div class="lz-card"><p class="lz-h">Pay later owed</p><div class="lz-kpi" style="color:${owed>0?"#FFB547":"var(--text)"}">${money(owed)}</div><div class="lz-sub">Clearpay and Zilch together</div></div>
+        <div class="lz-card"><p class="lz-h">Pay later still available</p><div class="lz-kpi">${money(avail)}</div><div class="lz-sub">of ${money(lim)} in limits</div></div></div>
+      <div class="lz-g lz-2e" style="margin-top:16px">${PL.map(p=>{const pct=p.limit?Math.min(100,Math.round((p.owed||0)/p.limit*100)):0;return `<div class="lz-card"><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px"><div><p class="lz-h2">${esc(p.name)}</p><p class="lz-note" style="margin:0">${p.limit?`${money(p.limit)} limit · ${pct}% used`:"Limit not set"}</p></div><div style="text-align:right"><div class="lz-kpi" style="font-size:24px">${money(p.owed||0)}</div><div class="lz-sub">owed</div></div></div>
+          ${p.limit?`<div style="height:12px;border-radius:6px;background:var(--surface-2);margin:14px 0 4px;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:${pct>80?"#FF7A6B":pct>50?"#FFB547":"#6FD3C1"};border-radius:6px"></i></div><div class="lz-sub">${money(Math.max(0,p.available||0))} available${p.planned?` · ${money(p.planned)} planned purchases still to start`:""}</div>`:""}
+          <table class="lz-t" style="margin-top:14px"><thead><tr><th>Purchase</th><th>Paid</th><th>Next</th><th>Ends</th><th class="n">Left</th></tr></thead><tbody>${p.purchases.map(x=>`<tr><td>${esc(x.item)}</td><td>${x.paid} of ${x.count}</td><td>${x.next?dshort(x.next+"T12:00"):"—"}</td><td>${dshort(x.ends+"T12:00")}</td><td class="n">${money(x.left)}</td></tr>`).join("")||`<tr><td colspan="5" class="lz-sub">Nothing outstanding</td></tr>`}</tbody></table></div>`;}).join("")}</div>
+      ${mk.length?`<div class="lz-card" style="margin-top:16px"><p class="lz-h2">Pay later instalments still to come</p><p class="lz-note">By month</p>${bars(mk.map(k=>({label:new Date(k+"-01T12:00").toLocaleDateString("en-GB",{month:"short",year:"2-digit"}),values:months[k].map(v=>Math.round(v*100)/100)})),PL.map((p,j)=>({name:p.name,color:j?"#8B6CF0":"#FFB547"})),{h:220})}</div>`:""}
+      <div class="lz-g lz-2" style="margin-top:16px">
+        <div class="lz-card"><p class="lz-h2">Savings goals</p><p class="lz-note">Saved so far against each target</p>${SV.goals.map(g=>{const pct=g.target?Math.min(100,g.saved/g.target*100):0;return `<div style="margin:12px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:14px"><span><b>${esc(g.name)}</b></span><span style="font-variant-numeric:tabular-nums">${money(g.saved)} <span class="lz-sub">of ${money(g.target)}</span></span></div>
+            <div style="height:9px;border-radius:5px;background:var(--surface-2);margin-top:6px;overflow:hidden"><i style="display:block;height:100%;width:${pct.toFixed(1)}%;background:#6FD3C1;border-radius:5px"></i></div>
+            <div class="lz-sub">${g.reach==="done"?"Reached ✓":g.reach&&g.reach<d.day?`Planned to reach it by ${dshort(g.reach+"T12:00")} — those payments aren't ticked off yet`:g.reach?`Planned to reach it by ${dshort(g.reach+"T12:00")}`:`${money(g.planned-g.saved)} planned so far — not enough to reach the target yet`}${g.deadline?` · wanted by ${dshort(g.deadline+"T12:00")}`:""}</div></div>`;}).join("")||`<p class="lz-note">No goals set.</p>`}</div>
+        <div class="lz-card"><p class="lz-h2">Savings accounts</p><p class="lz-note">Balances now</p>${hbars(SV.accounts.map(a=>({name:a.name,v:a.amount,color:"#6FD3C1"})))||`<p class="lz-note">None.</p>`}
+          <p class="lz-h2" style="margin-top:18px">Money into savings</p><p class="lz-note">Saving outgoings, recent and planned</p>
+          <div class="lz-scroll" style="max-height:320px"><table class="lz-t"><tbody>${SV.fundItems.map(x=>`<tr><td style="white-space:nowrap">${dshort(x.date+"T12:00")}</td><td>${esc(x.label)}<div class="lz-sub">${esc(x.payday)}</div></td><td>${x.done?`<span class="lz-pill lz-ok">Done</span>`:`<span class="lz-pill lz-mut">Planned</span>`}</td><td class="n">${money(x.amount)}</td></tr>`).join("")||`<tr><td class="lz-sub">Nothing planned.</td></tr>`}</tbody></table></div></div></div>`;}
   /* ---- review conclusion: her findings go back to Matt & Sev as a reply link ---- */
   const OUT={clear:{icon:"✅",label:"Completed — no issues",help:"You've been through it and you're happy with how they're managing.",c:"#6FD3C1"},
     issues:{icon:"⚠️",label:"Completed — with issues",help:"You've found things to fix, or you need them to send you something. The link stays open until you've had it.",c:"#FFB547"},
@@ -2122,6 +2149,12 @@ async function buildLizReview(link,onp){const say=t=>onp&&onp(t);const sc=miscSc
     bank:ACCOUNTS.map(a=>{const r=bankRec(a.id);return r?{name:accName(a),amount:r2(r.amount)}:null;}).filter(Boolean),
     bankLog:state.bankLog.filter(x=>x.at>=Date.now()-60*864e5).sort((a,b)=>b.at-a.at).slice(0,150).map(x=>({acc:accName(ACCOUNTS.find(a=>a.id===x.acc)),amount:x.amount,at:x.at,why:x.why||""})),
     paydays:pds.map(p=>({name:p.name,date:p.date,income:Number(p.income)||0,spare:getPaydaySpare(p),items:p.expenses.map(e=>({label:e.label,amount:effAmt(e),done:!!e.done,misc:isMiscLabel(e.label),cat:CAT_BY_ID[catOf(e)].label,acc:e.acc?accName(ACCOUNTS.find(a=>a.id===e.acc)):""}))})),
+    payLater:PROVIDERS.map(pr=>{const L=bnplLimit(pr.id);return {name:pr.name,limit:L?L.limit:null,available:bnplAvailable(pr.id),owed:bnplOwed(pr.id),planned:bnplPlanned(pr.id),
+      purchases:bnplPurchases().filter(g=>g.prov===pr.name).map(g=>({item:g.item||pr.name,paid:g.paid,count:g.count,left:g.left,next:g.next,ends:g.ends})),
+      instalments:sortedPaydays().flatMap(p=>p.expenses.filter(e=>pr.re.test(e.label||"")).map(e=>({date:p.date,label:e.label,amount:effAmt(e),done:!!e.done}))).filter(x=>x.date>=addDaysISO(t,-45))};}),
+    savings:{accounts:ACCOUNTS.filter(a=>a.savings).map(a=>{const r=bankRec(a.id);return {name:accName(a),amount:r?r2(r.amount):0};}),
+      fund:emergencyFund(),fundItems:sortedPaydays().flatMap(p=>p.expenses.filter(e=>isFundBill(e)||catOf(e)==="save").map(e=>({date:p.date,payday:p.name,label:e.label,amount:effAmt(e),done:!!e.done}))).filter(x=>x.date>=addDaysISO(t,-60)).slice(0,60),
+      goals:state.goals.map(g=>{const st=goalStats(g);return {name:g.name,target:Number(g.target)||0,saved:r2(st.saved||0),planned:r2(st.planned||0),reach:st.reach||null,deadline:g.deadline||null};})},
     misc,files,uploads,csv:budgetCSV(),inbox:inboxCfg()?{repo:INBOX_REPO,token:inboxCfg().token}:null,
     replies:link?lizReplies(link.id).map(r=>({outcome:r.outcome,comments:r.comments,findings:r.findings||[],requests:r.requests||[],name:r.name,at:r.at,receivedAt:r.receivedAt,receivedBy:r.receivedBy})):[]};}
 /* put (or refresh) the scrambled review on its hidden branch */
