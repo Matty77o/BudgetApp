@@ -557,6 +557,8 @@ input[type=number]{-moz-appearance:textfield}
 "use strict";
 /* In a web browser the budget is only kept for this tab: everything goes in session storage and is gone when the tab closes.
    (The Android app keeps its copy in its own private storage, as before.) */
+/* Liz's review is turned off (Sev and Matt agreed, Dec 2026). Everything is still here — set this to false to bring it back. */
+const LIZ_OFF=true;
 /* ---------- Liz's review: a read-only dashboard opened from a one-time link ----------
    The link is …/BudgetApp/#liz=<id>.<key>. The review (budget, unbudgeted spending, receipts, statements) sits
    scrambled on a hidden branch of the public repo; only the key after the # can open it, and the key never
@@ -1950,7 +1952,7 @@ const MISC_LEVELS=[
   {n:2,name:"Receipts",color:"#FF9F5A",up:"6 Misc or £25",asks:"As level 1, plus a photo of the receipt."},
   {n:3,name:"Statements",color:"#FF7A6B",up:"£50 unbudgeted",asks:"As level 2, plus a bank statement for the account it came out of — the app checks it for anything else missing."},
   {n:4,name:"Approval",color:"#E5484D",up:"£150 unbudgeted",asks:"As level 3, plus the other person has to approve it."},
-  {n:5,name:"Accountant review",color:"#B4232A",up:"£500 unbudgeted",asks:"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."}];
+  {n:5,name:LIZ_OFF?"Over £500":"Accountant review",color:"#B4232A",up:"£500 unbudgeted",asks:LIZ_OFF?"As level 4 — over £500 unbudgeted in 30 days.":"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."}];
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
 const MISC_SHORT=["","Say why","+ receipt","+ statement","+ OK","+ to Liz"];
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
@@ -1988,7 +1990,7 @@ const MISC_TELLS=[
   a=>`Again? Another ${a} outside the budget. Receipts from now on.`,
   a=>`This is getting silly. ${a} more, unplanned. Get the bank statement out.`,
   a=>`That's well over £150 unbudgeted now. ${a} more — this needs the other one's OK.`,
-  a=>`Level 5 warning. Over £500 unbudgeted. ${a} more — the budget and bank statements are going to Liz MacDonald for review.`];
+  a=>LIZ_OFF?`Level 5 warning. Over £500 unbudgeted. ${a} more.`:`Level 5 warning. Over £500 unbudgeted. ${a} more — the budget and bank statements are going to Liz MacDonald for review.`];
 
 /* ---------- files: image compression, upload to the private repo ---------- */
 function readFileAsDataURL(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
@@ -2118,8 +2120,8 @@ function lizMessage(){const sc=miscScore();const list=sc.recent.slice(-8);
   return `Hi Liz 👋\n\nHope you're well. Our budget app has put us on level 5 for unbudgeted spending, so we're sending everything to you for a review as agreed.\n\nIn the last 30 days: ${sc.count} unbudgeted payment${sc.count===1?"":"s"} totalling ${fmtMoney(sc.sum)}.\n${list.map(x=>`• ${new Date(x.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})} — ${fmtMoney(effAmt(x.e))}${x.e.misc&&x.e.misc.reason?` (${x.e.misc.reason}${x.e.misc.by?", "+x.e.misc.by:""})`:""}`).join("\n")}\n\nAttached: the budget export (last 90 days and the month ahead, with what each unbudgeted spend was for) and our bank statements.\n\nCould you have a look when you get a chance and let us know what you think we should change?\n\nThanks,\nMatt & Sev`;}
 async function rawFile(path){const r=await fetch(`${GITHUB_API}/repos/${GITHUB_REPO}/contents/${path}`,{headers:{"Accept":"application/vnd.github.raw","Authorization":"Bearer "+gh.token},cache:"no-store"});
   if(!r.ok)throw new Error("Couldn't download "+path.split("/").pop());return await fileOpen(path,b64e(new Uint8Array(await r.arrayBuffer())));}
-function pendingReviews(){return miscEvents().filter(x=>x.e.misc&&x.e.misc.review&&x.e.misc.review.status!=="sent");}
-function sendReviewPack(){
+function pendingReviews(){if(LIZ_OFF)return [];return miscEvents().filter(x=>x.e.misc&&x.e.misc.review&&x.e.misc.review.status!=="sent");}
+function sendReviewPack(){if(LIZ_OFF)return;
   if(settings.who!=="Matt"){toast("Matt sends the review link from his phone");return;}
   csvGate(sendLizLink);}
 /* ---------- the review link for Liz ----------
@@ -2172,7 +2174,7 @@ async function uploadLizReview(link,data){const R=`/repos/${PUBLIC_REPO}`,J={"Co
   const cm=await ghApi(`${R}/git/commits`,{method:"POST",headers:J,body:JSON.stringify({message:"Shared review",tree:tree.sha,parents:parent?[parent]:[]})});
   if(parent)await ghApi(`${R}/git/refs/heads/review-${link.id}`,{method:"PATCH",headers:J,body:JSON.stringify({sha:cm.sha,force:true})});
   else await ghApi(`${R}/git/refs`,{method:"POST",headers:J,body:JSON.stringify({ref:`refs/heads/review-${link.id}`,sha:cm.sha})});}
-async function sendLizLink(){
+async function sendLizLink(){if(LIZ_OFF)return toast("Liz's review is turned off");
   if(!gh.token)return toast("Sign in first");
   const b=openSheet(`<div style="font-size:34px">🔗</div><h3>Making Liz's review link</h3><p class="sub">Packing up the budget, unbudgeted spending, receipts and statements, and scrambling it with a key that only goes in the link.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
   const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
@@ -2213,7 +2215,7 @@ async function fileLizReply(link,r,src){const lid=link.lid;
     return true;}
   return false;}
 /* pick up anything Liz has sent — checked after every sync and when the app opens */
-async function pollLizInbox(){const cfg=inboxCfg();if(!cfg)return;
+async function pollLizInbox(){if(LIZ_OFF)return;const cfg=inboxCfg();if(!cfg)return;
   const H={Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json"};let got=0;
   for(const link of lizLinksAll()){if(!link.key||link.removed||Date.now()>(link.expires||0)+7*864e5)continue;
     let list=[];try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}/contents/replies/${link.lid}?t=${Date.now()}`,{headers:H,cache:"no-store"});if(!r.ok)continue;list=await r.json();}catch(e){continue;}
@@ -2266,11 +2268,11 @@ function lizReviewSheet(linkId){const link=lizLinksAll().find(l=>l.id===linkId)|
     catch(e){toast("Couldn't upload — "+(e.message||"try again"));}});}
 /* links are taken down once they've run out (whoever syncs) */
 async function tidyLizLinks(){if(!gh.token)return;
-  for(const l of lizLinksAll()){if(lizLive(l)||l.removed)continue;
+  for(const l of lizLinksAll()){if((!LIZ_OFF&&lizLive(l))||l.removed)continue;
     try{await ghApi(`/repos/${PUBLIC_REPO}/git/refs/heads/review-${l.lid}`,{method:"DELETE"});}catch(e){if(e.status!==404&&e.status!==422)continue;}
     commit(()=>{const x=state.reviews.find(y=>y.id===l.id);if(x)x.removed=true;},null,false,"");}}
 /* level 5 (or an open review): a card that can't be dismissed */
-function lizCard(){const sc=miscScore();const me=settings.who||"";const last=lizSentRecently();const live=lizLive(last);
+function lizCard(){if(LIZ_OFF)return "";const sc=miscScore();const me=settings.who||"";const last=lizSentRecently();const live=lizLive(last);
   if(sc.level<5&&!live)return "";
   const reps=last?lizReplies(last.id):[],rep=reps[reps.length-1],O=rep&&(LIZ_OUTCOMES[rep.outcome]||LIZ_OUTCOMES.incomplete);
   const todo=rep&&rep.outcome==="issues"?(rep.requests||[]).filter(q=>!lizUploads(last.id).some(u=>u.request===q)).length:0;
@@ -2284,7 +2286,7 @@ function lizCard(){const sc=miscScore();const me=settings.who||"";const last=liz
     <div style="display:flex;gap:8px;margin-top:14px">${last?`<button class="btn ghost" id="lzOpen" style="flex:1">${rep?"Open review":"Review status"}</button>`:""}
     ${me==="Matt"&&sc.level>=5?`<button class="btn ${live?"ghost":"gold"}" id="lzSend" style="flex:1">${live?"Send a new link":"Send to Liz"}</button>`:me!=="Matt"&&!live?`<p class="note" style="margin:0;align-self:center">Matt's phone sends it to Liz on Messenger.</p>`:""}</div></div>`;}
 /* Matt's phone only: try the whole thing without being on level 5 */
-async function testLizLink(){if(settings.who!=="Matt")return;if(!gh.token)return toast("Sign in first");
+async function testLizLink(){if(LIZ_OFF)return;if(settings.who!=="Matt")return;if(!gh.token)return toast("Sign in first");
   const b=openSheet(`<div style="font-size:34px">🧪</div><h3>Making a test review link</h3><p class="sub">Same as Liz's, marked as a test. Nothing is marked as sent and it won't count as a review.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
   const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
   try{const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
@@ -2300,7 +2302,7 @@ async function testLizLink(){if(settings.who!=="Matt")return;if(!gh.token)return
     c.querySelector("#tlOpen").onclick=()=>{if(native("openExternal"))window.BudgetNative.openExternal(url);else window.open(url,"_blank");};
   }catch(e){closeSheet(true);toast("Couldn't make the test link — "+(e.message||"try again"));}}
 
-async function sendReviewPackNow(){
+async function sendReviewPackNow(){if(LIZ_OFF)return;
   const revs=pendingReviews();const files=[];const day=getTodayISO();
   toast("Getting the files ready…");
   files.push({name:`Budget review ${day} - budget.csv`,mime:"text/csv",base64:utf8ToB64(budgetCSV())});
@@ -2332,7 +2334,7 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
       <button class="switch" id="mgNoRec" type="button" style="margin-top:6px"><span class="sw"></span><span>There's no receipt</span></button><input class="inp hidden" id="mgNoRecWhy" placeholder="Why not?" style="margin-top:6px"></div>`:""}
     ${lvl>=3?`<div class="field"><label for="mgAcc">Which account did it come out of?</label><select class="inp" id="mgAcc">${myAccs.map(a=>`<option value="${a.id}">${esc(accName(a))}</option>`).join("")}</select></div><div id="mgSt"></div>`:""}
     ${lvl>=4?`<p class="note">${esc(other)} will have to approve this before it clears.</p>`:""}
-    ${lvl>=5?`<div class="panel" style="padding:14px;margin-top:10px;box-shadow:inset 0 0 0 1.5px #B4232A"><strong>📤 Accountant review</strong><p class="note" style="margin:4px 0 0">Upload statements for all your accounts. They're saved to the shared budget, and ${me==="Matt"?"you'll":"Matt's phone will"} download them with the budget CSV and send them to ${LIZ} on Messenger with a ready-written message.</p><div id="mgSt2"></div></div>`:""}
+    ${(lvl>=5&&!LIZ_OFF)?`<div class="panel" style="padding:14px;margin-top:10px;box-shadow:inset 0 0 0 1.5px #B4232A"><strong>📤 Accountant review</strong><p class="note" style="margin:4px 0 0">Upload statements for all your accounts. They're saved to the shared budget, and ${me==="Matt"?"you'll":"Matt's phone will"} download them with the budget CSV and send them to ${LIZ} on Messenger with a ready-written message.</p><div id="mgSt2"></div></div>`:""}
     <div class="sheet-foot"><button class="btn ghost" id="mgNo">Don't add it</button><button class="btn gold" id="mgGo">Add it</button></div>`,{locked:true,tall:true});
   buzz(60);if(what)b.querySelector("#mgWhat").value=what;
   let receipt=null,receiptRead=null,statements=[];
@@ -2343,9 +2345,9 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     o.innerHTML=rr&&rr.total?(Math.abs(rr.total-amount)>0.05?`<span class="neg">The receipt says ${fmtMoney(rr.total)}, not ${fmtMoney(amount)}. Check the amount.</span>`:`<span class="pos">Receipt says ${fmtMoney(rr.total)} ✓</span>`):"Got the photo (couldn't read a total from it).";};
   const runStatements=async()=>{
     if(lvl<3)return true;
-    const first=ACCOUNTS.find(a=>a.id===b.querySelector("#mgAcc").value);const accs=lvl>=5?[first,...myAccs.filter(a=>a!==first)]:[first];
+    const first=ACCOUNTS.find(a=>a.id===b.querySelector("#mgAcc").value);const accs=(lvl>=5&&!LIZ_OFF)?[first,...myAccs.filter(a=>a!==first)]:[first];
     for(const a of accs){if(statements.some(s=>s.acc===a.id))continue;
-      let host=b.querySelector(`[data-sthost="${a.id}"]`);if(!host){(lvl>=5&&a!==first?b.querySelector("#mgSt2"):b.querySelector("#mgSt")).insertAdjacentHTML("beforeend",`<div data-sthost="${a.id}"></div>`);host=b.querySelector(`[data-sthost="${a.id}"]`);}
+      let host=b.querySelector(`[data-sthost="${a.id}"]`);if(!host){((lvl>=5&&!LIZ_OFF)&&a!==first?b.querySelector("#mgSt2"):b.querySelector("#mgSt")).insertAdjacentHTML("beforeend",`<div data-sthost="${a.id}"></div>`);host=b.querySelector(`[data-sthost="${a.id}"]`);}
       host.scrollIntoView({behavior:"smooth"});
       const r=await statementStep(host,a,{self:amount});if(!r)return false;statements.push(r);host.innerHTML=`<p class="verdict ${r.missing?"bad":"ok"}">${esc(accName(a))}: ${r.count} payments checked, ${r.missing?`${r.missing} not in the budget (${fmtMoney(r.missingTotal)})`:"nothing else missing"}.</p>`;}
     return true;};
@@ -2360,12 +2362,12 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     const rec={at:Date.now(),by:me,level:lvl,reason:what,why};if(path)rec.receipt=path;if(noRec)rec.noReceipt=noRec;if(receiptRead&&receiptRead.total)rec.receiptTotal=receiptRead.total;
     if(statements.length)rec.statements=statements.map(s=>({acc:s.acc,from:s.from,to:s.to,count:s.count,missing:s.missing,missingTotal:s.missingTotal}));
     if(lvl>=4)rec.needsOk=true;
-    if(lvl>=5){const files=[];for(const s of statements){if(!s.file)continue;const nm=`${accName(ACCOUNTS.find(a=>a.id===s.acc))} statement${(s.file.name.match(/\.[a-z0-9]+$/i)||[""])[0]}`;
+    if((lvl>=5&&!LIZ_OFF)){const files=[];for(const s of statements){if(!s.file)continue;const nm=`${accName(ACCOUNTS.find(a=>a.id===s.acc))} statement${(s.file.name.match(/\.[a-z0-9]+$/i)||[""])[0]}`;
         const pth=`reviews/${getTodayISO()}-${Math.random().toString(36).slice(2,7)}/${nm.replace(/[^A-Za-z0-9 ._-]/g,"_")}`;const saved=await saveReceipt(`data:${s.file.mime};base64,${s.file.base64}`,pth);files.push({path:saved,name:nm,mime:s.file.mime});}
       rec.review={status:"waiting",files,at:Date.now(),by:me};}
     const extra=statements.flatMap(s=>s.added);closeSheet(true);
     if(extra.length)setTimeout(()=>{commit(()=>addMiscFromStatement(extra,me),`${extra.length} more unbudgeted from the statement added as Misc`,true,`Statement check found ${extra.length} unbudgeted payment${extra.length===1?"":"s"} (${fmtMoney(r2(extra.reduce((a,t)=>a+t.abs,0)))})`);},600);
-    if(lvl>=5&&me==="Matt")setTimeout(()=>sendReviewPack(),1400);
+    if((lvl>=5&&!LIZ_OFF)&&me==="Matt")setTimeout(()=>sendReviewPack(),1400);
     resolve(rec);};
 });}
 
@@ -2454,7 +2456,7 @@ function whatsNew(){
     ${item("🔁","Moves between your own accounts","Moving money between your own accounts (like Personal → Joint) moves it on the Bank page, and never needs adding to the budget. Money sent to anyone else does.")}
     ${item("🧾","Receipts for impulse spends","Spent on something that isn't in the budget? Add the receipt. Forget once and you get a one-time warning, but it's still accepted. Forget again and that one goes in as unbudgeted. The receipt is read and checked, and anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
     ${head("Unbudgeted spending")}
-    ${item("🚦","Levels for Misc","From 15 Dec, unbudgeted spending (Misc) has five levels, from a warning up to the other person approving it and Liz reviewing everything. Each week with nothing unbudgeted takes you down a level. The card on Home shows where you are and how to get back down.")}
+    ${item("🚦","Levels for Misc","From 15 Dec, unbudgeted spending (Misc) has five levels, from a warning up to the other person approving it"+(LIZ_OFF?"":" and Liz reviewing everything")+". Each week with nothing unbudgeted takes you down a level. The card on Home shows where you are and how to get back down.")}
     ${item("📉","Why did a balance go down?","When you lower a balance by hand, the app asks why — a move to another account, an outgoing, Misc, or a typo.")}
     ${head("The budget")}
     ${item("🏷️","Which account it came from","Each outgoing can say which account it's paid from. Ticking it takes the money off that account, and unticking puts it back.")}
@@ -4120,7 +4122,7 @@ const MORE={
       <div class="ins-sec"><div class="ins-h">Shared budget</div>
         <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
         ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button><button class="btn sm" id="secHist">${lsGet("budget_history_locked")?"Old versions locked ✓":"Lock old versions"}</button>${native("composeSms")?["Sev","Matt"].map(w=>`<button class="btn sm ${w!==settings.who?"gold":""}" data-send="${w}">Send to ${w}'s phone</button>`).join(""):""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
-      ${settings.who==="Matt"&&gh.token?`<div class="ins-sec"><div class="ins-h">Liz's review link</div><p class="faint" style="font-size:13px;margin:0 0 10px">See exactly what Liz gets at level 5 — a test link that works for 24 hours and doesn't count as a review.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secLizTest">🧪 Make a test link</button><button class="btn sm ${inboxCfg()?"":"gold"}" id="secInbox">${inboxCfg()?"✓ Replies come straight in":"Let her replies come straight in"}</button></div></div>`:""}
+      ${!LIZ_OFF&&settings.who==="Matt"&&gh.token?`<div class="ins-sec"><div class="ins-h">Liz's review link</div><p class="faint" style="font-size:13px;margin:0 0 10px">See exactly what Liz gets at level 5 — a test link that works for 24 hours and doesn't count as a review.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secLizTest">🧪 Make a test link</button><button class="btn sm ${inboxCfg()?"":"gold"}" id="secInbox">${inboxCfg()?"✓ Replies come straight in":"Let her replies come straight in"}</button></div></div>`:""}
       <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
     wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secLizTest",()=>{closeSheet(true);setTimeout(testLizLink,200);});on("#secInbox",()=>{closeSheet(true);setTimeout(inboxSetup,200);});on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   backup:{t:"Backup & export",
