@@ -2570,6 +2570,11 @@ function creditPaydays(){const t=getTodayISO();
   commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;const amt=r2((Number(x.income)||0)-(Number(x.extraIn)||0));if(amt>0)adjustBank(payInto(x),amt,`${x.name} — payday`);x.credited=amt;}),
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
     due.map(p=>`${p.name} ${fmtMoney(p.income)} added to ${an(p)}`).join("; "));}
+/* "Food, week 4" carried into "Food, week 5" → "Food, week 4 & 5"; different names → "Gym & Food" */
+function carryName(from,to){const NUM=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;const a=NUM.exec(from||""),b=NUM.exec(to||"");
+  if(a&&b&&a[1].trim().toLowerCase()===b[1].trim().toLowerCase()){const ns=[...new Set([...a[2].match(/\d+/g),...b[2].match(/\d+/g)].map(Number))].sort((x,y)=>x-y);
+    return `${b[1].trim()} ${ns.length>1?ns.slice(0,-1).join(", ")+" & "+ns[ns.length-1]:ns[0]}`;}
+  const parts=(to||"").split(" & ");return parts.some(x=>x.trim().toLowerCase()===(from||"").trim().toLowerCase())?to:`${from} & ${to}`;}
 /* ---------- "Carry over to the next payday": once the next payday arrives, anything unpaid moves along, and anything left unspent goes with it ---------- */
 function carryOver(){const t=getTodayISO();const lines=[];
   const pass=()=>{let moved=false;const s=sortedPaydays();
@@ -2585,13 +2590,18 @@ function carryOver(){const t=getTodayISO();const lines=[];
         if(!e.done&&!spent){p.expenses=p.expenses.filter(x=>x.id!==e.id);}   // folded into next time's one below
         else{e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}}   // what's spent is already off the bank
         if(Math.abs(left)<0.01)return;
-        if(match){const was=Number(match.amount)||0;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
-          lines.push(left>0?`${fmtMoney(left)} left on ${e.label} carried over — ${match.label} is now ${fmtMoney(match.amount)}`:`${e.label} went ${fmtMoney(-left)} over — taken off ${match.label}, now ${fmtMoney(match.amount)}`);moved=true;return;}
+        if(match){const was=Number(match.amount)||0,old=match.label;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
+          match.label=carryName(e.label,match.label);(match.carriedNames=match.carriedNames||[]).push(e.label);
+          lines.push(left>0?`${fmtMoney(left)} left on ${e.label} carried over — ${old} is now ${match.label}, ${fmtMoney(match.amount)}`:`${e.label} went ${fmtMoney(-left)} over — taken off ${old} (now ${match.label}, ${fmtMoney(match.amount)})`);moved=true;return;}
         if(left>0){const cid="co_"+e.id;if(n.expenses.some(x=>x.id===cid))return;
           const x={id:cid,label:e.label,amount:left,done:false,carry:true,carriedFrom:p.id,carryIn:left};if(e.cat)x.cat=e.cat;if(e.who)x.who=e.who;if(e.acc)x.acc=e.acc;n.expenses.push(x);
           lines.push(`${fmtMoney(left)} left on ${e.label} carried over to ${n.name}, ${fmtDayMonth(n.date)}`);moved=true;}
         else{lines.push(`${e.label} went ${fmtMoney(-left)} over (nothing like it next payday to take it from)`);moved=true;}});});
     return moved;};
+  {const s=sortedPaydays();let fixed=false;s.forEach((p,i)=>{const n=s.slice(i+1).find(q=>q.date>p.date);if(!n)return;
+    p.expenses.forEach(e=>{if(e.carriedLeft===undefined||Math.abs(e.carriedLeft)<0.01)return;const b=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();
+      const m=n.expenses.find(x=>x.carryIn&&!x.carriedNames&&b(x.label)===b(e.label));if(m&&!fixed){fixed=[];}if(m)fixed.push([m,e.label]);});});
+    if(fixed&&fixed.length){adjQuiet=true;try{commit(()=>fixed.forEach(([m,l])=>{const x=state.paydays.flatMap(p=>p.expenses).find(y=>y.id===m.id);if(x&&!x.carriedNames){x.label=carryName(l,x.label);x.carriedNames=[l];}}),null,false,"");}finally{adjQuiet=false;}}}
   const any=sortedPaydays().some(p=>p.expenses.some(e=>e.carry&&!isLocked(e)));if(!any)return;
   adjQuiet=true;try{commit(()=>{for(let k=0;k<12&&pass();k++);},null,false,"");}finally{adjQuiet=false;}
   if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} things carried over to the next payday`);}}

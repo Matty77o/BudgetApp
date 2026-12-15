@@ -144,7 +144,24 @@ public class MainActivity extends Activity {
         if (!crashedRecently && isLockEnabled() && lockAvailable()) { locked = true; needPrompt = true; lockView.setVisibility(View.VISIBLE); }
         takeSpendIntent(getIntent());
         if (savedInstanceState != null && !crashedRecently) webView.restoreState(savedInstanceState);
-        else webView.loadUrl(APP_URL);
+        else loadApp();
+    }
+
+    /** Online: always check GitHub for the newest version (a quick "not changed" if it's the same). Offline: use the saved copy. */
+    private void loadApp() {
+        boolean online = false;
+        try { android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            online = nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET); } catch (Exception ignored) {}
+        if (online) {
+            webView.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+            java.util.Map<String, String> h = new java.util.HashMap<>();
+            h.put("Cache-Control", "no-cache"); h.put("Pragma", "no-cache");
+            webView.loadUrl(APP_URL, h);
+        } else {
+            webView.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            webView.loadUrl(APP_URL);
+        }
     }
 
     /** If the app crashed last time, show what happened with Copy / Share. Returns true if it was in the last 2 minutes. */
