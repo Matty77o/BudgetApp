@@ -21,7 +21,7 @@ public class BankNotifyListener extends NotificationListenerService {
     static final String PREFS = "bank_spends";
     private static final Pattern AMOUNT = Pattern.compile("[-−]?\\s?£\\s?([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{2})?|[0-9]+(?:\\.[0-9]{2})?)");
     private static final Pattern INCOMING = Pattern.compile("(?i)\\b(received|paid you|sent you|transferred you|refund|refunded|credited|top ?up|topped up|deposit|money in|you got|you.ve got|incoming|interest|cashback|salary|has arrived|arrived)\\b");
-    private static final Pattern NOT_SPEND = Pattern.compile("(?i)\\b(balance is|your balance|declined|failed|limit|reminder|statement|security (alert|check|update)|log ?in|sign ?in|verify|code|savings goal|round ?up|pot|requested|request|owe)\\b");
+    private static final Pattern NOT_SPEND = Pattern.compile("(?i)\\b(balance is|your balance|declined|failed|limit|reminder|statement|security (alert|check|update)|log ?in|sign ?in|verify|code|savings goal|round ?up|pots?|requested|request|owe|budget|halfway|on track|over your|left to spend|spent (today|this week|this month|so far)|spent .{0,15}\\b(today|this week|this month|so far)|summary|deposited|withdrew|withdrawn|moved .{0,40}\\b(into|out of|from)|added .{0,40}\\bto (your )?(savings|pot)|salary sorter|instant access|will (be|go)|going out|due (today|tomorrow)|tomorrow|upcoming|coming up|scheduled|standing order set|direct debit set|bill reminder)\\b");
 
     static String bankOf(String pkg) {
         if (pkg == null) return null;

@@ -2747,7 +2747,9 @@ function guardRestricted(){const s=sortedPaydays();const moves=[];
   commit(()=>moves.forEach(m=>{const F=state.paydays.find(x=>x.id===m.from),T=state.paydays.find(x=>x.id===m.to);const e=F&&F.expenses.find(x=>x.id===m.e);if(!e||!T)return;F.expenses=F.expenses.filter(x=>x.id!==m.e);T.expenses.push(e);}),
     null,false,moves.map(m=>`${m.label} moved off the Best Start Food Card to ${m.toName} — that card is only for food`).join("; "));
   toast(moves.length===1?`${moves[0].label} moved to ${moves[0].toName} — the Best Start Food Card is only for food`:`${moves.length} things moved off the Best Start Food Card — it's only for food`);}
-function tidySpendQ(){const q=spendQ();if(!q.length)return;const keep=[],link=[];
+// bank messages that aren't payments (Monzo pots, budget alerts, reminders) — never asked about
+const NOT_PAYMENT_RE=/\b(budget|halfway|on track|over your|left to spend|pots?|savings goal|round ?ups?|deposited|withdrew|salary sorter|summary|reminder|upcoming|scheduled|tomorrow)\b/i;
+function tidySpendQ(){const q0=spendQ();const q=q0.filter(sp=>!NOT_PAYMENT_RE.test(sp.merchant||""));if(q.length!==q0.length)setSpendQ(q);if(!q.length){if(q.length!==q0.length)renderAll();return;}const keep=[],link=[];
   const tx=[];q.forEach(sp=>{if(sp.kind==="in"){keep.push(sp);return;}const m=autoMatch(sp);if(m==="skip")return;if(m&&m.link){link.push({sp,m});return;}if(isTaxi(sp.merchant)){tx.push(sp);return;}keep.push(sp);});
   if(keep.length===q.length)return;setSpendQ(keep);
   if(tx.length){commit(()=>tx.forEach(sp=>addTaxi(sp)),`${tx.length} taxi${tx.length===1?"":"s"} added`,true,"");}
