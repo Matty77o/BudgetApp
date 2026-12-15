@@ -1696,7 +1696,7 @@ const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L
 
 function billRowHTML(p,e,{showPayday=false,swipe=true}={}){
   const c=CAT_BY_ID[catOf(e)];
-  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry&&e.carriedLeft===undefined?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b> (${fmtMoney(e.spent)} spent)`:"")+(e.carriedLeft!==undefined?` · ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off next time`}`:"")+(e.carryIn?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
+  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry&&e.carriedLeft===undefined?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.carryIn>0&&(e.spent||0)<e.carryIn?` · <b>${fmtMoney(r2(e.carryIn-(e.spent||0)))} carried over left</b>`:e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b>`:"")+(e.carriedLeft!==undefined?` · ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off next time`}`:"")+(e.carryIn&&!(e.carry&&!e.done&&e.carryIn>0)?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
   const diff=e.done&&e.actual!==undefined&&Number(e.actual)!==Number(e.amount);
   const amt=diff?`<div class="row-amt num">${fmtMoney(e.actual)}<s class="was">${fmtShort(e.amount)}</s></div>`:`<div class="row-amt num">${fmtMoney(e.amount)}</div>`;
   const row=`<div class="row ${e.done?"done":""} ${diff?"has-actual":""}" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}">
@@ -2498,15 +2498,29 @@ function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(
   if(exact.some(c=>c.e.spend||(c.e.done&&c.e.paidAt&&Math.abs(c.e.paidAt-sp.at)<4*864e5&&(!acc||c.e.acc===acc.id))))return "skip";
   const open=exact.filter(c=>!c.e.done).sort((a,b)=>a.near-b.near);
   if(acc&&acc.who==="Joint"){const rent=open.find(c=>RENT_RE.test(c.e.label||""));if(rent)return {link:rent,acc};}   // joint only pays rent
+  if(sp.merchant){const mc0=detectCat(sp.merchant),mw0=wordsOf(sp.merchant),d=new Date(sp.at).toISOString().slice(0,10);
+    const run=spendCands(sp).filter(c=>c.e.carry&&!c.e.done&&!isLocked(c.e)&&c.p.date<=addDaysISO(d,1)&&(Number(c.e.amount)||0)-(c.e.spent||0)>0.004&&(catOf(c.e)===mc0&&mc0!=="other"||wordsOf(c.e.label).some(w=>mw0.includes(w))))
+      .sort((a,b)=>(b.e.carryIn?1:0)-(a.e.carryIn?1:0)||a.p.date.localeCompare(b.p.date));   // carried-over money gets used first, then the oldest
+    if(run.length&&!open.length)return {link:run[0],acc};}
   if(!sp.merchant||!open.length)return null;
   const mc=detectCat(sp.merchant),mw=wordsOf(sp.merchant);
   const fit=open.find(c=>catOf(c.e)===mc&&mc!=="other"||wordsOf(c.e.label).some(w=>mw.includes(w)));
   return fit?{link:fit,acc}:null;}
+/* the next open outgoing like this one (same name apart from the week number), in this payday or a later one */
+const runBase=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();
+function runNext(p,e){const b=runBase(e.label);for(const q of sortedPaydays().filter(q=>q.date>=p.date)){const n=q.expenses.find(y=>y.id!==e.id&&!y.done&&runBase(y.label)===b);if(n)return {p:q,e:n};}return null;}
 function linkSpend(sp,p,e,acc,extra){
   const x=state.paydays.find(q=>q.id===p.id).expenses.find(y=>y.id===e.id);
-  if(x.carry&&!x.done){x.spent=r2((x.spent||0)+sp.amount);(x.spends=x.spends||[]).push({id:sp.id,amount:sp.amount,merchant:sp.merchant||"",bank:sp.bank||"",at:sp.at});
-    if(acc){x.acc=acc.id;delete x.noAcc;adjustBank(acc.id,-sp.amount,`${x.label}${sp.merchant?" — "+sp.merchant:""}`);}
-    if(x.spent>=(Number(x.amount)||0)-0.005){x.done=true;x.paidAt=sp.at;x.actual=x.spent;bankSyncSkip.add(x.id);}
+  if(x.carry&&!x.done){
+    if(acc)adjustBank(acc.id,-sp.amount,`${x.label}${sp.merchant?" — "+sp.merchant:""}`);
+    // spend it off this one first; anything over spills into the next one like it (e.g. Food, week 4 & 5 → Food, week 6)
+    let rest=sp.amount,cur=x,curP=state.paydays.find(q=>q.id===p.id);
+    while(rest>0.004&&cur){const room=r2((Number(cur.amount)||0)-(cur.spent||0));const next=rest>room+0.005?runNext(curP,cur):null;
+      const take=next?Math.max(0,room):rest;
+      cur.spent=r2((cur.spent||0)+take);(cur.spends=cur.spends||[]).push({id:sp.id,amount:r2(take),merchant:sp.merchant||"",bank:sp.bank||"",at:sp.at,...(take<sp.amount-0.004?{part:r2(sp.amount)}:{})});
+      if(acc){cur.acc=acc.id;delete cur.noAcc;}
+      if(cur.spent>=(Number(cur.amount)||0)-0.005){cur.done=true;cur.paidAt=sp.at;cur.actual=cur.spent;bankSyncSkip.add(cur.id);}
+      rest=r2(rest-take);if(next){next.e.carry=true;cur=next.e;curP=next.p;}else cur=null;}
     Object.assign(x,extra||{});return;}
   x.done=true;x.paidAt=x.paidAt||sp.at;if(acc){x.acc=acc.id;delete x.noAcc;}x.spend={id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at};
   if(sp.amount<effAmt(x)-0.005)x.actual=sp.amount;Object.assign(x,extra||{});}
@@ -2571,16 +2585,28 @@ function creditPaydays(){const t=getTodayISO();
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
     due.map(p=>`${p.name} ${fmtMoney(p.income)} added to ${an(p)}`).join("; "));}
 /* "Food, week 4" carried into "Food, week 5" → "Food, week 4 & 5"; different names → "Gym & Food" */
-function carryName(from,to){const NUM=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;const a=NUM.exec(from||""),b=NUM.exec(to||"");
-  if(a&&b&&a[1].trim().toLowerCase()===b[1].trim().toLowerCase()){const ns=[...new Set([...a[2].match(/\d+/g),...b[2].match(/\d+/g)].map(Number))].sort((x,y)=>x-y);
+function tidyCarryName(l){const parts=(l||"").split(/\s*&\s*/);if(parts.length<2)return l;let out=parts[0].trim();for(const x of parts.slice(1))out=carryName(out,x.trim(),true);return out;}
+function carryName(from,to,raw){if(!raw){from=tidyCarryName(from);to=tidyCarryName(to);}
+  const NUM=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;const a=NUM.exec(from||""),b=NUM.exec(to||"");const w=x=>x.toLowerCase().replace(/[^a-z]+/g," ").trim();
+  if(a&&b&&w(a[1])===w(b[1])){const ns=[...new Set([...a[2].match(/\d+/g),...b[2].match(/\d+/g)].map(Number))].sort((x,y)=>x-y);
     return `${b[1].trim()} ${ns.length>1?ns.slice(0,-1).join(", ")+" & "+ns[ns.length-1]:ns[0]}`;}
+  if(b&&!a&&w(from)===w(b[1]))return to;
   const parts=(to||"").split(" & ");return parts.some(x=>x.trim().toLowerCase()===(from||"").trim().toLowerCase())?to:`${from} & ${to}`;}
 /* ---------- "Carry over to the next payday": once the next payday arrives, anything unpaid moves along, and anything left unspent goes with it ---------- */
 function carryOver(){const t=getTodayISO();const lines=[];
+  {const s=sortedPaydays();const heal=[];s.forEach((p,i)=>{const prev=s.slice(0,i).reverse().find(q=>q.date<p.date);
+      p.expenses.forEach(e=>{if(!e.carryIn)return;const t=tidyCarryName(e.label);if(t!==e.label)heal.push(()=>{e.label=t;});
+        if(!prev)return;const src=prev.expenses.find(x=>x.carry&&x.done&&x.carriedLeft===undefined&&runBase(x.label)===runBase(e.label)&&Math.abs((Number(x.amount)||0)-effAmt(x)-e.carryIn)<0.02);
+        if(src)heal.push(()=>{src.carriedLeft=r2(e.carryIn);});});});
+    if(heal.length){adjQuiet=true;try{commit(()=>heal.forEach(f=>f()),null,false,"");}finally{adjQuiet=false;}}}
+  {const need=state.paydays.flatMap(p=>p.expenses).filter(e=>e.carryIn&&!e.carry&&!e.done);   // carried-into ones are running balances too
+    if(need.length){adjQuiet=true;try{commit(()=>need.forEach(e=>e.carry=true),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
     s.forEach((p,i)=>{const n=s.slice(i+1).find(q=>q.date>p.date);if(!n||payOn(n)>t)return;
       p.expenses.slice().forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined)return;
         const base=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();   // "Food, week 5" ↔ "Food, week 6"
+        const already=n.expenses.find(x=>(x.carriedNames||[]).includes(e.label)||x.id==="co_"+e.id);
+        if(already&&e.done){e.carriedLeft=r2(already.carryIn||0);moved=true;return;}
         const match=n.expenses.find(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
         const spent=e.done?effAmt(e):(e.spent||0),left=r2((Number(e.amount)||0)-spent);
         if(!e.done&&!spent&&!match){   // nothing spent and nothing like it next time: the whole outgoing moves along
@@ -2591,7 +2617,7 @@ function carryOver(){const t=getTodayISO();const lines=[];
         else{e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}}   // what's spent is already off the bank
         if(Math.abs(left)<0.01)return;
         if(match){const was=Number(match.amount)||0,old=match.label;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
-          match.label=carryName(e.label,match.label);(match.carriedNames=match.carriedNames||[]).push(e.label);
+          match.label=carryName(e.label,match.label);(match.carriedNames=match.carriedNames||[]).push(e.label);match.carry=true;
           lines.push(left>0?`${fmtMoney(left)} left on ${e.label} carried over — ${old} is now ${match.label}, ${fmtMoney(match.amount)}`:`${e.label} went ${fmtMoney(-left)} over — taken off ${old} (now ${match.label}, ${fmtMoney(match.amount)})`);moved=true;return;}
         if(left>0){const cid="co_"+e.id;if(n.expenses.some(x=>x.id===cid))return;
           const x={id:cid,label:e.label,amount:left,done:false,carry:true,carriedFrom:p.id,carryIn:left};if(e.cat)x.cat=e.cat;if(e.who)x.who=e.who;if(e.acc)x.acc=e.acc;n.expenses.push(x);
@@ -2601,7 +2627,7 @@ function carryOver(){const t=getTodayISO();const lines=[];
   {const s=sortedPaydays();let fixed=false;s.forEach((p,i)=>{const n=s.slice(i+1).find(q=>q.date>p.date);if(!n)return;
     p.expenses.forEach(e=>{if(e.carriedLeft===undefined||Math.abs(e.carriedLeft)<0.01)return;const b=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();
       const m=n.expenses.find(x=>x.carryIn&&!x.carriedNames&&b(x.label)===b(e.label));if(m&&!fixed){fixed=[];}if(m)fixed.push([m,e.label]);});});
-    if(fixed&&fixed.length){adjQuiet=true;try{commit(()=>fixed.forEach(([m,l])=>{const x=state.paydays.flatMap(p=>p.expenses).find(y=>y.id===m.id);if(x&&!x.carriedNames){x.label=carryName(l,x.label);x.carriedNames=[l];}}),null,false,"");}finally{adjQuiet=false;}}}
+    if(fixed&&fixed.length){adjQuiet=true;try{commit(()=>fixed.forEach(([m,l])=>{const x=state.paydays.flatMap(p=>p.expenses).find(y=>y.id===m.id);if(x&&!x.carriedNames){x.label=carryName(l,x.label);x.carriedNames=[l];x.carry=true;}}),null,false,"");}finally{adjQuiet=false;}}}
   const any=sortedPaydays().some(p=>p.expenses.some(e=>e.carry&&!isLocked(e)));if(!any)return;
   adjQuiet=true;try{commit(()=>{for(let k=0;k<12&&pass();k++);},null,false,"");}finally{adjQuiet=false;}
   if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} things carried over to the next payday`);}}
