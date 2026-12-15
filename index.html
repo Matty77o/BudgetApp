@@ -2588,8 +2588,7 @@ function creditPaydays(){const t=getTodayISO();
 function tidyCarryName(l){const parts=(l||"").split(/\s*&\s*/);if(parts.length<2)return l;let out=parts[0].trim();for(const x of parts.slice(1))out=carryName(out,x.trim(),true);return out;}
 function carryName(from,to,raw){if(!raw){from=tidyCarryName(from);to=tidyCarryName(to);}
   const NUM=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;const a=NUM.exec(from||""),b=NUM.exec(to||"");const w=x=>x.toLowerCase().replace(/[^a-z]+/g," ").trim();
-  if(a&&b&&w(a[1])===w(b[1])){const last=Math.max(...a[2].match(/\d+/g).map(Number));   // "Food, week 4 & 5" carrying on is week 5's money
-    const ns=[...new Set([last,...b[2].match(/\d+/g).map(Number)])].sort((x,y)=>x-y);
+  if(a&&b&&w(a[1])===w(b[1])){const ns=[...new Set([...a[2].match(/\d+/g),...b[2].match(/\d+/g)].map(Number))].sort((x,y)=>x-y);   // keeps every week: Food, week 4, 5 & 6
     return `${b[1].trim()} ${ns.length>1?ns.slice(0,-1).join(", ")+" & "+ns[ns.length-1]:ns[0]}`;}
   if(b&&!a&&w(from)===w(b[1]))return to;
   const parts=(to||"").split(" & ");return parts.some(x=>x.trim().toLowerCase()===(from||"").trim().toLowerCase())?to:`${from} & ${to}`;}
