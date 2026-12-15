@@ -1696,7 +1696,7 @@ const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L
 
 function billRowHTML(p,e,{showPayday=false,swipe=true}={}){
   const c=CAT_BY_ID[catOf(e)];
-  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry&&e.carriedLeft===undefined?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.carryIn>0&&(e.spent||0)<e.carryIn?` · <b>${fmtMoney(r2(e.carryIn-(e.spent||0)))} carried over left</b>`:e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b>`:"")+(e.carriedLeft!==undefined?` · ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off next time`}`:"")+(e.carryIn&&!(e.carry&&!e.done&&e.carryIn>0)?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
+  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry&&e.carriedLeft===undefined&&!(e.carryIn>0)?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.carryIn>0&&(e.spent||0)<e.carryIn?` · <b>${fmtMoney(r2(e.carryIn-(e.spent||0)))} carried over left</b>`:e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b>`:"")+(e.carriedLeft!==undefined?` · ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off next time`}`:"")+(e.carryIn&&!(e.carry&&!e.done&&e.carryIn>0)?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
   const diff=e.done&&e.actual!==undefined&&Number(e.actual)!==Number(e.amount);
   const amt=diff?`<div class="row-amt num">${fmtMoney(e.actual)}<s class="was">${fmtShort(e.amount)}</s></div>`:`<div class="row-amt num">${fmtMoney(e.amount)}</div>`;
   const row=`<div class="row ${e.done?"done":""} ${diff?"has-actual":""}" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}">
@@ -2602,19 +2602,21 @@ function carryOver(){const t=getTodayISO();const lines=[];
   {const need=state.paydays.flatMap(p=>p.expenses).filter(e=>e.carryIn&&!e.carry&&!e.carryOff&&!e.done);   // carried-into ones are running balances too
     if(need.length){adjQuiet=true;try{commit(()=>need.forEach(e=>e.carry=true),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
-    s.forEach((p,i)=>{const n=s.slice(i+1).find(q=>q.date>p.date);if(!n||payOn(n)>t)return;
-      p.expenses.slice().forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined)return;
+    s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=l=>Math.max(0,...((l||"").match(/\d+/g)||[]).map(Number));
+      p.expenses.slice().sort((a,b)=>wk(a.label)-wk(b.label)).forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined||!p.expenses.includes(e))return;
         const base=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();   // "Food, week 5" ↔ "Food, week 6"
+        // a later week paid from this same payday takes it straight away (Food, week 5 → Food, week 6); otherwise it waits for the next payday
+        const later=p.expenses.filter(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label)&&wk(x.label)>wk(e.label)).sort((a,b)=>wk(a.label)-wk(b.label))[0];
+        const n=later?p:nx;if(!n||(!later&&payOn(n)>t))return;
         const already=n.expenses.find(x=>(x.carriedNames||[]).includes(e.label)||x.id==="co_"+e.id);
         if(already&&e.done){e.carriedLeft=r2(already.carryIn||0);moved=true;return;}
-        const match=n.expenses.find(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
+        const match=later||n.expenses.find(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
         const spent=e.done?effAmt(e):(e.spent||0),left=r2((Number(e.amount)||0)-spent);
         if(!e.done&&!spent&&!match){   // nothing spent and nothing like it next time: the whole outgoing moves along
           p.expenses=p.expenses.filter(x=>x.id!==e.id);e.carriedFrom=p.id;n.expenses.push(e);
           if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}
           lines.push(`${e.label} (${fmtMoney(e.amount)}) wasn't paid — carried over to ${n.name}, ${fmtDayMonth(n.date)}`);moved=true;return;}
-        if(!e.done&&!spent){p.expenses=p.expenses.filter(x=>x.id!==e.id);}   // folded into next time's one below
-        else{e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}}   // what's spent is already off the bank
+        e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}   // stays here with an arrow; what's spent is already off the bank
         if(Math.abs(left)<0.01)return;
         if(match){const was=Number(match.amount)||0,old=match.label;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
           match.label=carryName(e.label,match.label);(match.carriedNames=match.carriedNames||[]).push(e.label);match.carry=true;
@@ -3063,7 +3065,7 @@ function billForm(pdId,exId,preset){
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
       if(c){if(ex.cat!==c)ex.catAt=Date.now();ex.cat=c;}else delete ex.cat; if(who)ex.who=who;else delete ex.who;
       if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc;
-      if(b.querySelector("#fCarry").classList.contains("on")){ex.carry=true;delete ex.carryOff;}else{delete ex.carry;if(ex.carryIn)ex.carryOff=true;}
+      if(b.querySelector("#fCarry").classList.contains("on")){if(!ex.carry)setTimeout(()=>carryOver(),400);ex.carry=true;delete ex.carryOff;}else{delete ex.carry;if(ex.carryIn)ex.carryOff=true;}
       if(isNew&&preset&&preset.noSync)bankSyncSkip.add(ex.id);
       if(isNew&&preset&&preset.onAdded)setTimeout(()=>preset.onAdded(ex),0); if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
