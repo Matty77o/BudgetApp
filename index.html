@@ -2600,7 +2600,7 @@ function carryOver(){const t=getTodayISO();const lines=[];
         if(!prev)return;const src=prev.expenses.find(x=>x.carry&&x.done&&x.carriedLeft===undefined&&runBase(x.label)===runBase(e.label)&&Math.abs((Number(x.amount)||0)-effAmt(x)-e.carryIn)<0.02);
         if(src)heal.push(()=>{src.carriedLeft=r2(e.carryIn);});});});
     if(heal.length){adjQuiet=true;try{commit(()=>heal.forEach(f=>f()),null,false,"");}finally{adjQuiet=false;}}}
-  {const need=state.paydays.flatMap(p=>p.expenses).filter(e=>e.carryIn&&!e.carry&&!e.done);   // carried-into ones are running balances too
+  {const need=state.paydays.flatMap(p=>p.expenses).filter(e=>e.carryIn&&!e.carry&&!e.carryOff&&!e.done);   // carried-into ones are running balances too
     if(need.length){adjQuiet=true;try{commit(()=>need.forEach(e=>e.carry=true),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
     s.forEach((p,i)=>{const n=s.slice(i+1).find(q=>q.date>p.date);if(!n||payOn(n)>t)return;
@@ -3064,7 +3064,7 @@ function billForm(pdId,exId,preset){
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
       if(c){if(ex.cat!==c)ex.catAt=Date.now();ex.cat=c;}else delete ex.cat; if(who)ex.who=who;else delete ex.who;
       if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc;
-      if(b.querySelector("#fCarry").classList.contains("on"))ex.carry=true;else delete ex.carry;
+      if(b.querySelector("#fCarry").classList.contains("on")){ex.carry=true;delete ex.carryOff;}else{delete ex.carry;if(ex.carryIn)ex.carryOff=true;}
       if(isNew&&preset&&preset.noSync)bankSyncSkip.add(ex.id);
       if(isNew&&preset&&preset.onAdded)setTimeout(()=>preset.onAdded(ex),0); if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
