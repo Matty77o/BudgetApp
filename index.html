@@ -2637,10 +2637,12 @@ function carryOver(){const t=getTodayISO();const lines=[];
         const match=later||cands.find(x=>wk(x.label)===wk(e.label)+1)||cands.filter(x=>wk(x.label)>wk(e.label)).sort((a,b)=>wk(a.label)-wk(b.label))[0]||cands.sort((a,b)=>wk(a.label)-wk(b.label))[0];
         const spent=e.done?effAmt(e):(e.spent||0),left=r2((Number(e.amount)||0)-spent);
         if(!e.done&&!spent&&!match){   // nothing spent and nothing like it next time: the whole outgoing moves along
+          {const snapOf=x=>{const c=JSON.parse(JSON.stringify(x));delete c.carryUndo;return c;};e.carryUndo={kind:"move",from:p.id,to:n.id,e:snapOf(e)};}
           p.expenses=p.expenses.filter(x=>x.id!==e.id);e.carriedFrom=p.id;n.expenses.push(e);
           if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}
           lines.push(`${e.label} (${fmtMoney(e.amount)}) wasn't paid — carried over to ${n.name}, ${fmtDayMonth(n.date)}`);moved=true;return;}
         const srcParts=partsOf(e,p.date);
+        {const snapOf=x=>{const c=JSON.parse(JSON.stringify(x));delete c.carryUndo;return c;};e.carryUndo={from:p.id,to:n.id,e:snapOf(e),m:match?snapOf(match):null,mid:match?match.id:null,cid:match?null:"co_"+e.id};}
         e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}   // stays here with an arrow; what's spent is already off the bank
         if(Math.abs(left)<0.01)return;
         if(match){const was=Number(match.amount)||0,old=match.label;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
@@ -2665,6 +2667,24 @@ function carryOver(){const t=getTodayISO();const lines=[];
   const any=sortedPaydays().some(p=>p.expenses.some(e=>e.carry&&!isLocked(e)));if(!any)return;
   adjQuiet=true;try{commit(()=>{for(let k=0;k<12&&pass();k++);},null,false,"");}finally{adjQuiet=false;}
   if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} things carried over to the next payday`);}}
+/* ---------- undo a carry over: puts both outgoings back exactly as they were, and turns carry over off so it doesn't happen again ---------- */
+function undoCarry(eid){let src,srcP;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid){src=e;srcP=p;}}));const u=src&&src.carryUndo;
+  if(!u){toast("Can't undo this one — it was carried over before undo was added");return;}
+  const from=state.paydays.find(p=>p.id===u.from),to=state.paydays.find(p=>p.id===u.to);if(!from||!to){toast("That payday has gone, so this can't be undone");return;}
+  const tgt=u.mid?to.expenses.find(x=>x.id===u.mid):u.cid?to.expenses.find(x=>x.id===u.cid):(u.kind==="move"?src:null);
+  if(tgt&&tgt.carriedLeft!==undefined){toast(`${tgt.label} has already carried on — undo that one first`);return;}
+  const was=u.kind==="move"?0:(u.m?(u.m.spent||0):0),now=tgt?(tgt.spent||0):0;
+  if(tgt&&now>was+0.004&&u.kind!=="move"){toast(`${fmtMoney(r2(now-was))} has already been spent from ${tgt.label}, so it can't be undone`);return;}
+  if(u.kind==="move"&&now>0.004){toast(`${fmtMoney(now)} has already been spent from it, so it can't be undone`);return;}
+  const label=u.e.label;
+  commit(()=>{const T=state.paydays.find(p=>p.id===u.to),F=state.paydays.find(p=>p.id===u.from);
+    if(u.kind==="move"){T.expenses=T.expenses.filter(x=>x.id!==eid);const back={...u.e};back.carry=false;back.carryOff=true;F.expenses.push(back);
+      if(back.recurId){const r=state.recurring.find(z=>z.id===back.recurId);if(r)r.skip=(r.skip||[]).filter(x=>x!==F.id);}return;}
+    if(u.mid){const i=T.expenses.findIndex(x=>x.id===u.mid);if(i>=0)T.expenses[i]=u.m;}
+    if(u.cid)T.expenses=T.expenses.filter(x=>x.id!==u.cid);
+    const j=F.expenses.findIndex(x=>x.id===eid);if(j>=0){const back={...u.e};back.carry=false;back.carryOff=true;F.expenses[j]=back;}
+  },`Undid carry over of ${label}`,true);
+  closeSheet(true);toast(`Carry over undone — ${label} is back, and won't carry over again unless you switch it on`);}
 /* ---------- reversals, refunds and declined payments: never asked about ---------- */
 const REV_RE=/\b(?:was |been |has been )?(reversed|refunded|refund|cancell?ed|declined|voided|returned)\b(?: by the merchant)?/i;
 function revKind(sp){if(sp.kind==="declined")return "declined";if(sp.kind==="rev")return "reversed";const m=REV_RE.exec(sp.merchant||"");return m?(/declin/i.test(m[1])?"declined":"reversed"):null;}
@@ -3015,6 +3035,9 @@ function billForm(pdId,exId,preset){
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
     ${(()=>{if(isNew||!(e.carryIn||e.parts))return "";const ps=partsOf(e,p.date);if(!ps.length||(ps.length<2&&ps[0].wk===undefined))return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
       return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What's in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span><span class="num">${fmtMoney(x.amt)}</span></div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
+    ${!isNew&&e.carriedLeft!==undefined?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
+      return `<div class="panel" style="padding:12px 14px;margin:6px 0 14px;border:1px solid #59C2FF55"><div style="font-weight:600;margin-bottom:4px">⇢ Carried over</div><div class="faint" style="font-size:13.5px;line-height:1.45">${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off`}${tgt?` ${e.carriedLeft>=0?"to":""} <b>${esc(tgt.label)}</b>${to.id!==p.id?` (${esc(to.name)}, ${fmtDayMonth(to.date)})`:""}`:""}.</div>
+        ${e.carryUndo?`<button class="btn ghost" id="fUndoCarry" type="button" style="width:100%;margin-top:10px">↶ Undo carry over</button>`:""}</div>`;})():""}
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
@@ -3028,6 +3051,7 @@ function billForm(pdId,exId,preset){
   const lab=b.querySelector("#fLabel"),amt=b.querySelector("#fAmt"),cat=b.querySelector("#fCat");
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
+  {const u=b.querySelector("#fUndoCarry");if(u)u.onclick=()=>undoCarry(e.id);}
   b.querySelector("#fCarry").onclick=ev=>{ev.currentTarget.classList.toggle("on");buzz(6);};
   b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",isNew||!ev.currentTarget.classList.contains("on"));};
   let who=e.who||"";const accSel=b.querySelector("#fAcc");
