@@ -3425,8 +3425,9 @@ function getZilchBoostFee(price) {
 /* Shared 4-payment planner (Clearpay, Zilch, Zilch Boost).
    Instalment 1 is paid upfront on the purchase payday; instalments 2, 3 and 4 fall due 2, 4 and 6 weeks later,
    so each must be covered by a payday on or before its due date. Paying everything off within a month is preferred.
-   Each later instalment goes on the last payday before it's due that has room, so they're spread out rather than all on one day. */
-function fourWayPlan(parts, canStart) {
+   Each instalment goes on the earliest payday with room — or, with "Spread the payments" switched on, the last payday before it's due. */
+let planSpread=false;
+function fourWayPlan(parts, canStart, spread = planSpread) {
   const today = getTodayISO();
   const up = sortedPaydays().filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p));
   for (let si = 0; si < up.length; si++) {
@@ -3440,8 +3441,9 @@ function fourWayPlan(parts, canStart) {
       const out = [];
       let ok = true;
       for (let i = 0; i < 4; i++) {
-        // spread them out: each later payment goes on the last payday before it's due that has room (not all on the first payday)
-        const slot = i === 0 ? pool[0] : pool.filter(x => x.payday.date <= due(i) && x.spare >= parts[i] - 0.001).pop();
+        // normally the earliest payday with room; with "Spread the payments" on, the last payday before it's due with room
+        const fits = pool.filter(x => x.payday.date <= due(i) && x.spare >= parts[i] - 0.001);
+        const slot = i === 0 ? pool[0] : spread ? fits.pop() : fits[0];
         if (!slot || slot.spare < parts[i] - 0.001) { ok = false; break; }
         slot.spare = Math.round((slot.spare - parts[i]) * 100) / 100;
         out.push({ payday: slot.payday, amount: parts[i], spareAfter: slot.spare, i });
@@ -3523,9 +3525,9 @@ function evaluatePlanMethod(method, itemName, price) {
       blankInactive: true,
       title: method === "zilch" ? "Zilch (1/4)" : "Clearpay (1/4)",
       badge: "SAME DAY",
-      desc: "All instalments clear on the same day — pay Outright instead.",
+      desc: "All instalments clear on the same day — pay Outright, or switch on Spread the payments.",
       rightText: "Use Outright",
-      summaryText: `${providerName} would clear all instalments on the same day — Outright is recommended instead.`,
+      summaryText: `${providerName} would clear all instalments on the same day — pay Outright instead, or switch on Spread the payments to put them on later paydays.`,
       allocations: []
     };
   }
@@ -3791,7 +3793,9 @@ function drawPlanner(){drawLoans();
   let sched="";
   if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
   const clearpayWarning=act.method==="clearpay"&&cpNeedsRound(price)&&cpAnswered===String(price)&&!cpRounded?"":act.method==="clearpay"&&cpRounded&&cpRounded.rounded===price?`<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px">Rounded up from ${fmtMoney(cpRounded.orig)} to ${fmtMoney(price)} for Clearpay. Clearpay will refund the ${fmtMoney(r2(price-cpRounded.orig))} difference, so amend the payments if needed.</div>`:act.method==="clearpay"&&cpNeedsRound(price)?(()=>{const extra=Math.max(0,Math.round((Math.ceil(price-0.000001)-price)*100)/100);return `<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px"><strong>Amazon Clearpay rounds the first payment UP to the next whole pound.</strong> Make sure you have an extra ${fmtMoney(extra)} available to cover that rounding (for example, £100.01 rounds up to £101). Refunds may reduce the final payment.</div>`;})():"";
-  res.innerHTML=`${clearpayWarning}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
+  const spreadSw=["clearpay","zilch","zilch_boost"].includes(act.method)?`<button class="switch ${planSpread?"on":""}" id="planSpread" type="button" style="margin:0 0 10px"><span class="sw"></span><span>Spread the payments<br><span class="faint" style="font-size:12.5px">Puts each payment on the last payday before it's due, instead of the first one with room</span></span></button>`:"";
+  res.innerHTML=`${clearpayWarning}${spreadSw}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
+  {const sw=$("#planSpread");if(sw)sw.onclick=()=>{planSpread=!planSpread;buzz(6);drawPlanner();};}
   $("#planAdd").disabled=!act.available;$("#planAdd").textContent=!act.available?"Add to paydays":act.method==="save"?`Save for it — ready by ${fmtDayMonth(act.readyBy)}`:`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`;
 }
 
@@ -3951,7 +3955,7 @@ function fastestLoanPlan(amount){
       if(!to)return null;to.expenses.push(r.e);moves.push({kind:"bill",id:r.e.id,label:r.e.label,amount:amt,from:r.from,fromDate:r.fromDate,to:to.id,toDate:to.date});
     }
     for(const r of removed.filter(x=>!x.stay&&x.kind==="bnpl")){
-      const amts=r.parts.map(x=>Number(x.e.amount)||0);const fp=fourWayPlan(amts,d=>d>end);if(!fp)return null;
+      const amts=r.parts.map(x=>Number(x.e.amount)||0);const fp=fourWayPlan(amts,d=>d>end,false);if(!fp)return null;
       const order=[...fp.allocs].sort((a,b)=>a.i-b.i);
       r.parts.forEach((x,i)=>{const to=state.paydays.find(p=>p.id===order[i].payday.id);to.expenses.push(x.e);});
       moves.push({kind:"bnpl",label:`${r.name} (${r.prov})`,amount:r2(amts.reduce((a,b)=>a+b,0)),fromDate:r.parts[0].fromDate,toDate:order[0].payday.date,
