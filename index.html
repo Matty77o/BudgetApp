@@ -2514,8 +2514,9 @@ function runNext(p,e){const b=runBase(e.label);for(const q of sortedPaydays().fi
 const WK_RE=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;
 function wkNums(l){const m=WK_RE.exec(l||"");return m?m[2].match(/\d+/g).map(Number):[];}
 /* what's left of each week, oldest first */
-function partsOf(e){if(Array.isArray(e.parts))return e.parts.filter(x=>x.amt>0.004).map(x=>({...x}));
-  const ns=wkNums(e.label);let left=r2((Number(e.amount)||0)-(e.done?effAmt(e):(e.spent||0)));if(!ns.length||left<=0.004)return [];
+function partsOf(e,date){if(Array.isArray(e.parts))return e.parts.filter(x=>x.amt>0.004).map(x=>({...x}));
+  const ns=wkNums(e.label);let left=r2((Number(e.amount)||0)-(e.done?effAmt(e):(e.spent||0)));if(left<=0.004)return [];
+  if(!ns.length)return date?[{d:date,amt:left}]:[];   // no week number (e.g. Electric and Gas): kept by the payday it came from
   if(ns.length===1)return [{wk:ns[0],amt:left}];
   // older ones without a breakdown: this week's own money is the amount without what was carried in; the carried money is the earlier weeks
   const own=r2(Math.max(0,(Number(e.amount)||0)-(Number(e.carryIn)||0)));const per=own||120;const out=[];let carried=r2((Number(e.amount)||0)-own);
@@ -2639,13 +2640,15 @@ function carryOver(){const t=getTodayISO();const lines=[];
           p.expenses=p.expenses.filter(x=>x.id!==e.id);e.carriedFrom=p.id;n.expenses.push(e);
           if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}
           lines.push(`${e.label} (${fmtMoney(e.amount)}) wasn't paid — carried over to ${n.name}, ${fmtDayMonth(n.date)}`);moved=true;return;}
-        const srcParts=partsOf(e);
+        const srcParts=partsOf(e,p.date);
         e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}   // stays here with an arrow; what's spent is already off the bank
         if(Math.abs(left)<0.01)return;
         if(match){const was=Number(match.amount)||0,old=match.label;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
-          if(wkNums(e.label).length&&wkNums(match.label).length){const mine=partsOf({...match,amount:was});
+          const plain=!wkNums(e.label).length&&!wkNums(match.label).length&&base(e.label)===base(match.label);
+          if(plain||wkNums(e.label).length&&wkNums(match.label).length){const mine=partsOf({...match,amount:was},n.date);
             let ps=left>0?[...srcParts,...mine]:mine;if(left<0){let o=-left;for(const x of ps){const t=Math.min(x.amt,o);x.amt=r2(x.amt-t);o=r2(o-t);}}
-            const byWk=new Map();ps.forEach(x=>byWk.set(x.wk,r2((byWk.get(x.wk)||0)+x.amt)));match.parts=[...byWk].map(([wk,amt])=>({wk,amt})).sort((a,b)=>a.wk-b.wk);
+            const key=x=>x.wk!==undefined?"w"+x.wk:"d"+x.d;const byK=new Map();ps.forEach(x=>{const k=key(x);const y=byK.get(k);if(y)y.amt=r2(y.amt+x.amt);else byK.set(k,{...x});});
+            match.parts=[...byK.values()].sort((a,b)=>a.wk!==undefined&&b.wk!==undefined?a.wk-b.wk:String(a.d||"").localeCompare(String(b.d||"")));
             if(!match.parts.some(x=>x.amt>0.004))match.parts=mine.slice(-1).map(x=>({...x,amt:0}));relabelParts(match);}
           else match.label=carryName(e.label,match.label);
           (match.carriedNames=match.carriedNames||[]).push(e.label);match.carry=true;
@@ -3010,8 +3013,8 @@ function billForm(pdId,exId,preset){
     <div class="field"><label for="fLabel">What is it?</label><input class="inp" id="fLabel" list="dlLabels" autocomplete="off" placeholder="e.g. Electric and Gas" value="${esc(e.label)}">${datalist("dlLabels",labels)}</div>
     <div class="two"><div class="field"><label for="fAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${e.amount===""?"":e.amount}"></div></div>
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
-    ${(()=>{if(isNew||!(e.carryIn||e.parts))return "";const ps=partsOf(e);if(!ps.length)return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
-      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What's in it — left of each week, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${esc(wl)} ${x.wk}</span><span class="num">${fmtMoney(x.amt)}</span></div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
+    ${(()=>{if(isNew||!(e.carryIn||e.parts))return "";const ps=partsOf(e,p.date);if(!ps.length||(ps.length<2&&ps[0].wk===undefined))return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
+      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What's in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span><span class="num">${fmtMoney(x.amt)}</span></div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
