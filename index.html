@@ -1578,6 +1578,7 @@ function explainDrop(a,amount,logId){
   const others=ACCOUNTS.filter(x=>x.id!==a.id);
   const b=openSheet(`<h3>Why did it go down ${fmtMoney(amount)}?</h3><p class="sub">${esc(accName(a))} — pick what it was so the budget stays right.</p>
     <div class="menu" style="margin-top:10px">
+      <button class="menu-item" data-k="appwrong"><span style="font-size:20px">🛠️</span><span style="flex:1;text-align:left"><strong>The app had it wrong</strong><br><small class="faint">just a correction — nothing was spent</small></span></button>
       <button class="menu-item" data-k="transfer"><span style="font-size:20px">🔁</span><span style="flex:1;text-align:left"><strong>Moved to another account</strong><br><small class="faint">e.g. to savings or the joint account</small></span></button>
       <button class="menu-item" data-k="outgoing"><span style="font-size:20px">🧾</span><span style="flex:1;text-align:left"><strong>An outgoing in the budget</strong><br><small class="faint">${top.length?`e.g. ${esc(top[0].e.label)} · ${fmtMoney(effAmt(top[0].e))}`:"link it to one"}</small></span></button>
       <button class="menu-item" data-k="misc"><span style="font-size:20px">⚠️</span><span style="flex:1;text-align:left"><strong>Something not in the budget</strong><br><small class="faint">adds it as Misc</small></span></button>
@@ -1586,6 +1587,7 @@ function explainDrop(a,amount,logId){
         :`<div class="menu-item" style="opacity:.5;cursor:default"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${esc(ta.why)}</small></span></div>`;})()}
     </div>`,{locked:true});
   const rest=(used)=>{const left=r2(amount-used);if(left>=0.5)setTimeout(()=>{toast(`${fmtMoney(left)} still to explain`);explainDrop(a,left,logId);},700);};
+  b.querySelector('[data-k="appwrong"]').onclick=()=>{closeSheet(true);commit(()=>noteDrop(logId,{type:"correction",amount}),null,false,`${settings.who||""} corrected ${accName(a)} by ${fmtMoney(amount)} — the app had it wrong`);toast("Corrected — nothing added to the budget");};
   b.querySelector('[data-k="transfer"]').onclick=()=>{closeSheet(true);
     const b2=openSheet(`<h3>Moved ${fmtMoney(amount)} to…</h3><p class="sub">It'll be added to that account's balance too.</p><div style="margin-top:10px">${others.map(x=>{const r=bankRec(x.id);return `<button class="menu-item" data-to="${x.id}" style="display:flex;align-items:center;gap:12px"><span class="bdot" style="background:${BANK_COLOR[x.bank]}"></span><span style="flex:1;text-align:left">${esc(accName(x))}</span><span class="num faint">${r?fmtMoney(r.amount):"not set"}</span></button>`;}).join("")}</div>
       <div class="field" style="margin-top:10px"><label for="trAmt">How much was moved?</label><div class="money-inp"><span>£</span><input class="inp num" id="trAmt" type="number" inputmode="decimal" step="0.01" value="${amount.toFixed(2)}"></div></div>
