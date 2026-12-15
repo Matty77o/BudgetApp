@@ -139,6 +139,7 @@ main{max-width:560px;margin:0 auto;padding:4px 16px calc(var(--nav-h) + 96px + e
 .chk svg{width:18px;height:18px;fill:var(--gold-ink);opacity:0;transform:scale(.4);transition:transform .4s var(--spring),opacity .15s}
 .chk.on{background:var(--gold);border-color:var(--gold)}
 .chk.on svg{opacity:1;transform:none}
+.chk.co{background:transparent;border-color:#59C2FF}.chk.co svg{fill:#59C2FF;opacity:1;transform:none}
 .tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--gold-soft);color:var(--gold-text);vertical-align:1px;margin-left:6px}
 .tag.bad{background:var(--bad-soft);color:var(--bad)}
 .tag.good{background:var(--good-soft);color:var(--good)}
@@ -994,7 +995,9 @@ function catOf(ex){return CAT_BY_ID[ex.cat]?ex.cat:detectCat(ex.label);}
 function sortedPaydays(){return [...state.paydays].sort((a,b)=>(a.date||"").localeCompare(b.date||"")||(a.name||"").localeCompare(b.name||""));}
 const PEOPLE=["Matt","Sev"];
 function effAmt(e){return (e.done&&e.actual!==undefined)?(Number(e.actual)||0):(Number(e.amount)||0);}
-function plannedOf(p){return r2((p.expenses||[]).reduce((s,e)=>s+effAmt(e),0));}
+/* what this payday itself puts towards an outgoing: money carried over to the next payday still counts here, money carried in from the last one doesn't */
+function budAmt(e){return effAmt(e)+(Number(e.carriedLeft)||0)-(Number(e.carryIn)||0);}
+function plannedOf(p){return r2((p.expenses||[]).reduce((s,e)=>s+budAmt(e),0));}
 function paidOf(p){return r2((p.expenses||[]).filter(e=>e.done).reduce((s,e)=>s+effAmt(e),0));}
 function getPaydaySpare(p){return r2((Number(p.income)||0)-plannedOf(p));}
 /* the day the money actually lands — Monzo can pay it a day early ("Brought it forward") */
@@ -1254,7 +1257,7 @@ function forecast(months=6){
   let dueNow=0;s.filter(p=>p.date<=asOf).forEach(p=>p.expenses.forEach(e=>{if(out(e))dueNow+=effAmt(e);}));
   bal=r2(bal-dueNow);const pts=[{date:asOf,bal,now:true}];
   s.filter(p=>p.date>asOf&&p.date<=end).forEach(p=>{
-    bal=r2(bal+(Number(p.income)||0)-p.expenses.filter(out).reduce((a,e)=>a+effAmt(e),0));
+    bal=r2(bal+(Number(p.income)||0)-p.expenses.filter(out).reduce((a,e)=>a+budAmt(e),0));
     pts.push({date:p.date,bal,p});});
   let low=pts[0];pts.forEach(x=>{if(x.bal<low.bal)low=x;});
   return {pts,low,dueNow:r2(dueNow),asOf,amount:Number(b.amount)||0,at:b.at};
@@ -1688,15 +1691,16 @@ function pushWidget(){try{if(native("setOwner"))window.BudgetNative.setOwner(set
   window.BudgetNative.setWidgetData(JSON.stringify({title:who?`${who}'s money`:"In the bank",bank:accs.length?{total,accs:accList,at:latest}:null,items:items.slice(0,200),pays,pal:widgetPal(),at:Date.now()}));
 }catch(e){}},600);}
 function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank})[v]();}
+const ICON_CARRY='<svg viewBox="0 0 24 24"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>';
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
 
 function billRowHTML(p,e,{showPayday=false,swipe=true}={}){
   const c=CAT_BY_ID[catOf(e)];
-  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b> (${fmtMoney(e.spent)} spent)`:"")+(e.carryIn?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
+  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry&&e.carriedLeft===undefined?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b> (${fmtMoney(e.spent)} spent)`:"")+(e.carriedLeft!==undefined?` · ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off next time`}`:"")+(e.carryIn?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
   const diff=e.done&&e.actual!==undefined&&Number(e.actual)!==Number(e.amount);
   const amt=diff?`<div class="row-amt num">${fmtMoney(e.actual)}<s class="was">${fmtShort(e.amount)}</s></div>`:`<div class="row-amt num">${fmtMoney(e.amount)}</div>`;
   const row=`<div class="row ${e.done?"done":""} ${diff?"has-actual":""}" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}">
-    <button class="chk ${e.done?"on":""}" data-act="toggle" aria-label="${e.done?"Mark unpaid":"Mark paid"}">${ICON_CHECK}</button>
+    ${e.carriedLeft!==undefined?`<button class="chk co" data-act="edit" aria-label="Carried over to the next payday" title="Carried over to the next payday">${ICON_CARRY}</button>`:`<button class="chk ${e.done?"on":""}" data-act="toggle" aria-label="${e.done?"Mark unpaid":"Mark paid"}">${ICON_CHECK}</button>`}
     <button class="row-main" data-act="edit"><div class="row-t">${isLocked(e)?'<span title="Locked to this date" style="font-size:.8em;margin-right:4px">🔒</span>':""}${esc(e.label)}</div><div class="row-s"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c.color};margin-right:6px"></i>${sub}</div></button>
     ${amt}</div>`;
   return swipe?`<div class="swp" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}"><div class="sw-bg"><span class="sw-l">${e.done?"Unpaid":"Paid"}</span><span class="sw-r">Move</span></div>${row}</div>`:row;
@@ -1705,7 +1709,7 @@ function wireRows(root,{drag=false}={}){
   root.querySelectorAll(".row[data-ex]").forEach(r=>{
     const pd=r.dataset.pd,ex=r.dataset.ex;
     const t=r.querySelector('[data-act="toggle"]');if(t)t.onclick=ev=>{ev.stopPropagation();toggleBill(pd,ex,t);};
-    const ed=r.querySelector('[data-act="edit"]');if(ed)ed.onclick=()=>billForm(pd,ex);
+    r.querySelectorAll('[data-act="edit"]').forEach(ed=>ed.onclick=ev=>{ev.stopPropagation();billForm(pd,ex);});
   });
   root.querySelectorAll(".swp").forEach(sw=>attachSwipe(sw,drag));
 }
