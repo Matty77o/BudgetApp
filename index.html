@@ -2496,7 +2496,7 @@ function spendCands(sp){const d=new Date(sp.at).toISOString().slice(0,10);const 
   sortedPaydays().forEach(p=>{if(p.date<addDaysISO(d,-21)||p.date>addDaysISO(d,7))return;p.expenses.forEach(e=>out.push({p,e,diff:Math.abs(effAmt(e)-sp.amount),near:Math.abs(new Date(p.date)-new Date(d))}));});
   return out;}
 /* returns "skip" (already accounted for), {link:...} (auto) or null (ask) */
-const SHOP_RE=/\b(sainsbury'?s?|js online|tesco|asda|aldi|lidl|morrisons|co-?op|iceland|m\s*&\s*s|marks\s*(&|and)\s*spencer|farmfoods|waitrose|ocado)\b/i;   // supermarkets: the weekly shop
+const SHOP_RE=/\b(sainsbury'?s?|js online)\b/i;   // the weekly shop is Sainsbury's — anything else (e.g. walking to Tesco) is asked about
 const TAKEAWAY_RE=/\b(uber\s*eats|deliveroo|just\s*eat|takeaway|mcdonald'?s|kfc|burger|greggs|domino'?s|pizza|subway|nando'?s|costa|starbucks|coffee|cafe|caf\u00e9|restaurant|chippy|kebab|wetherspoon|pub)\b/i;   // takeaways and eating out don't come out of the Food pot by themselves
 function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(c=>c.diff<0.01);
   // money going out of Joint Starling is rent or Clearpay — an exact amount is enough to link it
