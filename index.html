@@ -2610,7 +2610,9 @@ function carryOver(){const t=getTodayISO();const lines=[];
         const n=later?p:nx;if(!n||(!later&&payOn(n)>t))return;
         const already=n.expenses.find(x=>(x.carriedNames||[]).includes(e.label)||x.id==="co_"+e.id);
         if(already&&e.done){e.carriedLeft=r2(already.carryIn||0);moved=true;return;}
-        const match=later||n.expenses.find(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
+        // next payday: look for the next week number first (week 4, 5 & 6 → week 7), then the nearest later week, then any with the same name
+        const cands=n.expenses.filter(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
+        const match=later||cands.find(x=>wk(x.label)===wk(e.label)+1)||cands.filter(x=>wk(x.label)>wk(e.label)).sort((a,b)=>wk(a.label)-wk(b.label))[0]||cands.sort((a,b)=>wk(a.label)-wk(b.label))[0];
         const spent=e.done?effAmt(e):(e.spent||0),left=r2((Number(e.amount)||0)-spent);
         if(!e.done&&!spent&&!match){   // nothing spent and nothing like it next time: the whole outgoing moves along
           p.expenses=p.expenses.filter(x=>x.id!==e.id);e.carriedFrom=p.id;n.expenses.push(e);
