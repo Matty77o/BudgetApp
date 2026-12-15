@@ -2643,9 +2643,9 @@ function carryOver(){const t=getTodayISO();const lines=[];
         const later=p.expenses.filter(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label)&&wk(x.label)>wk(e.label)).sort((a,b)=>wk(a.label)-wk(b.label))[0];
         const laterOk=later&&payOn(p)<=t?later:null;   // weeks in a payday that hasn't come yet stay as they are
         let n=laterOk?p:null;
-        if(!n){const ahead=s.slice(i+1).filter(q=>q.date>p.date&&q.date<=addDaysISO(p.date,62));const has=q=>q.expenses.some(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
+        if(!n){const ahead=s.slice(i+1).filter(q=>q.date>p.date&&q.date<=addDaysISO(p.date,62)&&(catOf(e)==="food"||!isRestrictedBuyPayday(q)));const has=q=>q.expenses.some(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
           n=ahead.find(q=>payOn(q)<=t&&has(q))||null;
-          if(!n){if(ahead.some(has))return;if(!nx||payOn(nx)>t)return;n=nx;}}
+          if(!n){if(ahead.some(has))return;const nx2=catOf(e)==="food"?nx:s.slice(i+1).find(q=>q.date>p.date&&!isRestrictedBuyPayday(q));if(!nx2||payOn(nx2)>t)return;n=nx2;}}
         const already=n.expenses.find(x=>(x.carriedNames||[]).includes(e.label)||x.id==="co_"+e.id);
         if(already&&e.done){e.carriedLeft=r2(already.carryIn||0);moved=true;return;}
         // next payday: look for the next week number first (week 4, 5 & 6 → week 7), then the nearest later week, then any with the same name
@@ -2734,6 +2734,17 @@ const TAXI_RE=/\b(taxi|taxis|cab|cabs|minicab|private hire|uber(?!\s*eats)|bolt(
 function isTaxi(t){return TAXI_RE.test(t||"");}
 function addTaxi(sp){const p=spendPayday(sp);const acc=notifAcc(sp);const ex={id:uid("ex"),label:`Taxi${sp.merchant&&!/^taxi$/i.test(sp.merchant.trim())?` — ${sp.merchant}`:""}`,amount:sp.amount,done:true,paidAt:sp.at,cat:"transport",taxi:true,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};
   if(acc)ex.acc=acc.id;p.expenses.push(ex);return ex.label;}
+function guardRestricted(){const s=sortedPaydays();const moves=[];
+  s.forEach((p,i)=>{if(!isRestrictedBuyPayday(p))return;p.expenses.forEach(e=>{if(catOf(e)==="food")return;
+    // the latest payday before it with room (so it's never late), else the next one with room, else the one just before
+    const ok=q=>!isRestrictedBuyPayday(q)&&(Number(q.income)||0)>0;const room=q=>getPaydaySpare(q)-moves.filter(m=>m.to===q.id).reduce((a,m)=>a+m.amt,0)>=effAmt(e)-0.005;
+    const before=s.slice(0,i).reverse().filter(q=>ok(q)&&q.date>=addDaysISO(p.date,-21));
+    const to=before.find(room)||s.slice(i+1).filter(q=>ok(q)&&q.date<=addDaysISO(p.date,14)).find(room)||s.slice(0,i).reverse().find(ok)||s.slice(i+1).find(ok);
+    if(to)moves.push({amt:effAmt(e),e:e.id,from:p.id,to:to.id,label:e.label,toName:`${to.name}, ${fmtDayMonth(to.date)}`});});});
+  if(!moves.length)return;
+  commit(()=>moves.forEach(m=>{const F=state.paydays.find(x=>x.id===m.from),T=state.paydays.find(x=>x.id===m.to);const e=F&&F.expenses.find(x=>x.id===m.e);if(!e||!T)return;F.expenses=F.expenses.filter(x=>x.id!==m.e);T.expenses.push(e);}),
+    null,false,moves.map(m=>`${m.label} moved off the Best Start Food Card to ${m.toName} — that card is only for food`).join("; "));
+  toast(moves.length===1?`${moves[0].label} moved to ${moves[0].toName} — the Best Start Food Card is only for food`:`${moves.length} things moved off the Best Start Food Card — it's only for food`);}
 function tidySpendQ(){const q=spendQ();if(!q.length)return;const keep=[],link=[];
   const tx=[];q.forEach(sp=>{if(sp.kind==="in"){keep.push(sp);return;}const m=autoMatch(sp);if(m==="skip")return;if(m&&m.link){link.push({sp,m});return;}if(isTaxi(sp.merchant)){tx.push(sp);return;}keep.push(sp);});
   if(keep.length===q.length)return;setSpendQ(keep);
@@ -3065,8 +3076,8 @@ function paydayMenu(id){
 
 /* ---------- forms ---------- */
 function datalist(id,values){return `<datalist id="${id}">${[...new Set(values)].filter(Boolean).sort().map(v=>`<option value="${esc(v)}">`).join("")}</datalist>`;}
-function paydayOptions(selId){const t=getTodayISO();const s=sortedPaydays();const from=addDaysISO(t,-45);
-  return s.filter(p=>p.date>=from||p.id===selId).map(p=>`<option value="${esc(p.id)}" ${p.id===selId?"selected":""}>${fmtShortDate(p.date)} — ${esc(p.name)} (${fmtShort(getPaydaySpare(p))} spare)</option>`).join("");}
+function paydayOptions(selId,notFood){const t=getTodayISO();const s=sortedPaydays();const from=addDaysISO(t,-45);
+  return s.filter(p=>p.date>=from||p.id===selId).map(p=>`<option value="${esc(p.id)}" ${p.id===selId?"selected":""} ${notFood&&isRestrictedBuyPayday(p)&&p.id!==selId?"disabled":""}>${fmtShortDate(p.date)} — ${esc(p.name)} (${fmtShort(getPaydaySpare(p))} spare)</option>`).join("");}
 
 function billForm(pdId,exId,preset){
   const isNew=!exId;let p=pdId?state.paydays.find(x=>x.id===pdId):getTrueNextPayday()||currentPayday();
@@ -3082,7 +3093,7 @@ function billForm(pdId,exId,preset){
       return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What's in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span><span class="num">${fmtMoney(x.amt)}</span></div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
     ${!isNew&&e.carriedLeft!==undefined?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
       return `<div style="display:flex;align-items:center;gap:10px;margin:8px 0 14px;font-size:13.5px;line-height:1.4"><span class="faint" style="flex:1;min-width:0">⇢ ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off`}${tgt?` ${e.carriedLeft>=0?"to":""} <b>${esc(tgt.label)}</b>`:""}</span>${e.carryUndo?`<button class="btn sm ghost" id="fUndoCarry" type="button" style="flex:none">Undo</button>`:""}</div>`;})():""}
-    <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id)}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
+    <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id,!isNew&&catOf(e)!=="food")}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
@@ -3130,7 +3141,7 @@ function billForm(pdId,exId,preset){
     const turnOn=!lockSw.classList.contains("on");
     askCode(turnOn?"Confirm the emergency code to lock this payment.":"Enter the emergency code to unlock this payment.",()=>{lockSw.classList.toggle("on",turnOn);syncLock();});};
   lab.addEventListener("input",syncLock);syncLock();
-  b.querySelector("#fSave").onclick=()=>{
+  b.querySelector("#fSave").onclick=()=>{setTimeout(()=>guardRestricted(),700);
     const label=lab.value.trim();const amount=r2(parseFloat(amt.value));
     if(!label){lab.focus();toast("Give the outgoing a name");return;}
     if(!(amount>0)){amt.focus();toast("Enter an amount");return;}
@@ -4635,7 +4646,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -4658,7 +4669,7 @@ window.onQuickSpend();
 setTimeout(()=>flushAdjustments(),2500);
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
