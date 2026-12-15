@@ -2805,12 +2805,14 @@ function sortSpend(i){
     <div class="ins-h" style="margin-top:14px">Or it's something else</div>
     <div class="field" style="margin-top:4px"><input class="inp" id="spWhat" placeholder="What was it? e.g. Bus fare, lunch" value="${esc(sp.merchant||"")}"></div>
     <div class="two"><button class="btn" id="spKnown">I know what it was</button><button class="btn ghost" id="spMisc">Don't know</button></div>
+    <button class="menu-item" id="spNot" style="margin-top:10px"><span style="font-size:20px">↩️</span><span style="flex:1;text-align:left"><strong>Not spending</strong><br><small class="faint">e.g. paying someone back or moving money — just comes off the balance</small></span></button>
     <p style="text-align:center;margin:10px 0 0"><button class="link" id="spLater">Ask me tomorrow</button></p>`,{tall:true});
   const done=()=>{const q2=spendQ().filter(x=>x.id!==sp.id);setSpendQ(q2);closeSheet(true);setTimeout(()=>sortSpend(i),250);};
   b.querySelectorAll("[data-k]").forEach(x=>x.onclick=()=>{const c=cands[+x.dataset.k];closeSheet(true);const over=r2(sp.amount-effAmt(c.e));
     commit(()=>linkSpend(sp,c.p,c.e,acc),`Linked to ${c.e.label}`,true,`${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} linked to ${c.e.label}`);
     if(over>=0.01){toast(`${fmtMoney(over)} more than budgeted — that part's unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:over,id:sp.id+"_over"},acc,`Over the budget for ${c.e.label}`,()=>done(),()=>done()),900);}else done();});
   b.querySelector("#spLater").onclick=()=>{closeSheet(true);setTimeout(()=>sortSpend(i+1),200);};
+  b.querySelector("#spNot").onclick=()=>{commit(()=>{if(acc)adjustBank(acc.id,-sp.amount,`Not part of the budget${sp.merchant?" — "+sp.merchant:""}`);},null,false,`${settings.who||""} said ${fmtMoney(sp.amount)}${sp.merchant?" to "+sp.merchant:""} wasn't spending — taken off ${acc?accName(acc):"the balance"}, nothing added to the budget`);toast("Taken off the balance — not added to the budget");done();};
   b.querySelector("#spMisc").onclick=()=>{closeSheet(true);addSpendAsMisc(sp,acc,`Don't know — ${sp.merchant||sp.bank}`,()=>done(),()=>sortSpend(i));};
   b.querySelector("#spKnown").onclick=()=>{const what=b.querySelector("#spWhat").value.trim();if(what.length<2){toast("Say what it was");return;}closeSheet(true);
     {const ws=wordsOf(what).filter(w=>w.length>=3);const hit=ws.length&&spendCands(sp).filter(c=>!c.e.done&&!c.e.spend&&wordsOf(c.e.label).some(w=>ws.includes(w))&&Math.abs(effAmt(c.e)-sp.amount)<=Math.max(1,sp.amount*0.05)).sort((a,b)=>a.diff-b.diff||a.near-b.near)[0];
