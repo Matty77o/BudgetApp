@@ -1759,7 +1759,8 @@ function toggleBill(pdId,exId,btn){
   const p=state.paydays.find(x=>x.id===pdId);const e=p&&p.expenses.find(x=>x.id===exId);if(!e)return;
   buzz(e.done?6:14);if(btn){btn.classList.toggle("on");}
   const wasDone=e.done;const inBills=$("#sheet").classList.contains("on")&&$("#dueRows");
-  setTimeout(()=>{commit(()=>{e.done=!wasDone;if(e.done){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}},wasDone?null:`${e.label} marked paid`,true,`${wasDone?"Unticked":"Ticked"} ${e.label}`);if(inBills&&btn){const sw=btn.closest(".swp");if(sw&&!wasDone){sw.style.transition="opacity .25s";sw.style.opacity=".35";}}},btn?140:0);
+  setTimeout(()=>{commit(()=>{const P=state.paydays.find(x=>x.id===pdId);const e=P&&P.expenses.find(x=>x.id===exId);if(!e)return;   // look it up again: a sync may have swapped the budget in the meantime
+    e.done=!wasDone;if(e.done){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}},wasDone?null:`${e.label} marked paid`,true,`${wasDone?"Unticked":"Ticked"} ${e.label}`);if(inBills&&btn){const sw=btn.closest(".swp");if(sw&&!wasDone){sw.style.transition="opacity .25s";sw.style.opacity=".35";}}},btn?140:0);
 }
 
 /* ---------- HOME ---------- */
