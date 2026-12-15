@@ -2509,7 +2509,10 @@ function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(
   if(!sp.merchant||!open.length)return null;
   const mc=detectCat(sp.merchant),mw=wordsOf(sp.merchant);
   const fit=open.find(c=>catOf(c.e)===mc&&mc!=="other"||wordsOf(c.e.label).some(w=>mw.includes(w)));
-  return fit?{link:fit,acc}:null;}
+  if(fit)return {link:fit,acc};
+  // only one outgoing with exactly this amount, pence and all (e.g. £319.37 = Council Tax): that's what it is, whatever the shop's called
+  const pence=Math.abs(sp.amount-Math.round(sp.amount))>0.004;const uniq=open.filter(c=>!c.e.spend&&!isLocked(c.e));
+  return pence&&uniq.length===1?{link:uniq[0],acc}:null;}
 /* the next open outgoing like this one (same name apart from the week number), in this payday or a later one */
 const runBase=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();
 function runNext(p,e){const b=runBase(e.label);for(const q of sortedPaydays().filter(q=>q.date>=p.date)){const n=q.expenses.find(y=>y.id!==e.id&&!y.done&&runBase(y.label)===b);if(n)return {p:q,e:n};}return null;}

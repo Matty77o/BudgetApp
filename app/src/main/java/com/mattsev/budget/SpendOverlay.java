@@ -41,8 +41,12 @@ public class SpendOverlay {
             Calendar lo = Calendar.getInstance(); lo.add(Calendar.DAY_OF_YEAR, -21);
             Calendar hi = Calendar.getInstance(); hi.add(Calendar.DAY_OF_YEAR, 7);
             String a = f.format(lo.getTime()), b = f.format(hi.getTime());
+            // the app only links it by itself when exactly one outgoing has this exact amount, pence and all — otherwise show the card
+            if (Math.abs(amount - Math.round(amount)) < 0.005) return false;
+            int n = 0;
             for (int i = 0; i < items.length(); i++) { JSONObject it = items.getJSONObject(i); String d = it.optString("d");
-                if (d.compareTo(a) >= 0 && d.compareTo(b) <= 0 && Math.abs(it.optDouble("a") - amount) < 0.01) return true; }
+                if (d.compareTo(a) >= 0 && d.compareTo(b) <= 0 && Math.abs(it.optDouble("a") - amount) < 0.01) n++; }
+            return n == 1;
         } catch (Exception ignored) {}
         return false;
     }
