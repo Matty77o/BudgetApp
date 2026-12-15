@@ -2567,7 +2567,7 @@ function partyWho(s){s=(s||"").replace(/\([^)]*\)/g," ");const m=/matthew\s+wood
 const MAIN_ACC={Matt:"acc_matt_starling",Sev:"acc_sev_monzo",Joint:"acc_joint_starling"};   // where each of you mostly keeps money
 function ownAccFor(who,bank,not){const c=ACCOUNTS.filter(a=>!a.savings&&a.who===who&&(!not||a.id!==not.id));
   const same=c.find(a=>a.bank===bank);const r=same&&bankRec(same.id);
-  if(same&&(same.id===MAIN_ACC[who]||(r&&Math.abs(r.amount)>=0.005)))return same;   // same bank, and that account's actually in use
+  if(same&&same.id===MAIN_ACC[who])return same;
   return c.find(a=>a.id===MAIN_ACC[who])||same||(c.length===1?c[0]:null);}
 function partyAcc(sp,not){const t=(sp.merchant||"").toLowerCase();if(!t)return null;
   const pot=ACCOUNTS.find(a=>a.title&&a.id!==(not&&not.id)&&a.bank===sp.bank&&t.includes(a.title.toLowerCase().split(" ")[0]));if(pot)return pot;
@@ -2612,7 +2612,7 @@ function tickSavingsFor(pot,from,sp){let hit=null;
   if(!hit)return;bankSyncSkip.add(hit.e.id);linkSpend(sp,hit.p,hit.e,from);}
 /* on payday the budgeted amount goes into its account; the bank's notification corrects it if it's different */
 function creditPaydays(){const t=getTodayISO();
-  const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&payOn(p)<=t&&p.credited===undefined&&payInto(p)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
+  const due=sortedPaydays().filter(p=>p.date>=AUTO_IN_START&&payOn(p)<=t&&p.credited===undefined&&payInto(p)&&payIntoName(p.name)&&(Number(p.income)||0)>0&&bankRec(payInto(p)));
   if(!due.length)return;const an=p=>accName(ACCOUNTS.find(a=>a.id===payInto(p)));
   commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;const amt=r2((Number(x.income)||0)-(Number(x.extraIn)||0));if(amt>0)adjustBank(payInto(x),amt,`${x.name} — payday`);x.credited=amt;}),
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
@@ -2948,7 +2948,7 @@ function accountInsights(a){
         <div class="kv"><span>Updates</span><span class="num">${st.updates}${st.updates?` · every ${Math.max(1,Math.round(st.span/st.updates))} day${Math.round(st.span/st.updates)>1?"s":""} or so`:""}</span></div>
       </div>
       <div class="ins-sec"><div class="ins-h">History</div>${hist.map((x,i)=>{const prev=hist[i+1];const d=prev?r2(x.amount-prev.amount):null;
-        return `<div class="kv"><span>${dd(x.at)}<br><small class="faint">${new Date(x.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}${x.by?" · "+esc(x.by):""}</small></span><span class="num">${fmtMoney(x.amount)}${d?` <small class="${d>0?"pos":"neg"}">${d>0?"+":"−"}${fmtShort(Math.abs(d))}</small>`:""}</span></div>`;}).join("")}</div>`}
+        return `<div class="kv"><span>${dd(x.at)}<br><small class="faint">${new Date(x.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}${x.by?" · "+esc(x.by):""}${x.why?`<br>${esc(String(x.why).replace(/ \((Starling|Monzo|Revolut) notification\)/,""))}`:x.auto?"":"<br>Balance typed in"}</small></span><span class="num">${fmtMoney(x.amount)}${d?` <small class="${d>0?"pos":"neg"}">${d>0?"+":"−"}${fmtShort(Math.abs(d))}</small>`:""}</span></div>`;}).join("")}</div>`}
       <div class="sheet-foot"><button class="btn ghost" id="aiClose">Close</button>${ok?`<button class="btn gold" id="aiUpd">Update balance</button>`:""}</div>`;
     const b=openSheet(body,{tall:true});
     b.querySelector("#aiClose").onclick=closeSheet;const u=b.querySelector("#aiUpd");if(u)u.onclick=()=>{closeSheet();setTimeout(()=>accountAmount(a),220);};
