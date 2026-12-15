@@ -33,6 +33,8 @@ public class BankNotifyListener extends NotificationListenerService {
 
     private static final Pattern ACCT = Pattern.compile("^\\s*([A-Za-z][A-Za-z' ]{1,24}?)\\s*[•·|]\\s+");          // Starling: "Joint • You sent …"
     private static final Pattern REVERSAL = Pattern.compile("(?i)\\b(reversed|refunded|refund|cancell?ed|declined|voided|returned)\\b");
+    /** taxis are added to the budget by the app itself — no card, no receipt */
+    private static final Pattern TAXI = Pattern.compile("(?i)\\b(taxi|taxis|cab|cabs|minicab|private hire|uber(?!\\s*eats)|bolt(?!\\s*food)|free\\s?now|comcab|rainbow city)\\b");
     private static final Pattern OWN = Pattern.compile("(?i)matthew\\s+wood|matt\\s+wood|sevgi|hudaverdi");
     private static final Pattern IN_FROM = Pattern.compile("(?i)\\bfrom\\s+([^£\\n]{2,60}?)\\s*(?:[.!]|$)");
     private static final Pattern X_SENT_YOU = Pattern.compile("(?i)^\\W*([^£\\n]{2,60}?)\\s+(?:sent|paid|transferred)\\s+you\\b");
@@ -77,7 +79,7 @@ public class BankNotifyListener extends NotificationListenerService {
             if (rev) party = party.replaceAll("(?i)\\s*\\b(was|has been|been)?\\s*(reversed|refunded|cancell?ed|declined|voided|returned)\\b.*$", "").trim();
             String kind = rev ? (rv.group(1).toLowerCase().startsWith("declin") ? "declined" : "rev") : in ? "in" : "out";
             String id = add(this, bank, amount, party, all, sbn.getPostTime(), kind, acct);
-            if (id != null && !in && !rev && !OWN.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party);
+            if (id != null && !in && !rev && !OWN.matcher(party).find() && !TAXI.matcher(party).find()) SpendOverlay.maybeShow(this, id, bank, amount, party);
         } catch (Exception ignored) {}
     }
 

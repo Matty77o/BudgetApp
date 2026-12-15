@@ -2725,9 +2725,14 @@ function handleReversal(sp,q){const kind=revKind(sp)||"reversed",shop=cleanMerch
   const acc=notifAcc(sp);if(acc)adjustBank(acc.id,sp.amount,`${shop||"Refund"} — ${kind==="reversed"?"reversed":"refund"} (${sp.bank} notification)`);
   return `${fmtMoney(sp.amount)} back from ${shop}${acc?" into "+accName(acc):""}`;}
 let newIncomeQs=[];
+const TAXI_RE=/\b(taxi|taxis|cab|cabs|minicab|private hire|uber(?!\s*eats)|bolt(?!\s*food)|free\s?now|comcab|rainbow city)\b/i;
+function isTaxi(t){return TAXI_RE.test(t||"");}
+function addTaxi(sp){const p=spendPayday(sp);const acc=notifAcc(sp);const ex={id:uid("ex"),label:`Taxi${sp.merchant&&!/^taxi$/i.test(sp.merchant.trim())?` — ${sp.merchant}`:""}`,amount:sp.amount,done:true,paidAt:sp.at,cat:"transport",taxi:true,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};
+  if(acc)ex.acc=acc.id;p.expenses.push(ex);return ex.label;}
 function tidySpendQ(){const q=spendQ();if(!q.length)return;const keep=[],link=[];
-  q.forEach(sp=>{if(sp.kind==="in"){keep.push(sp);return;}const m=autoMatch(sp);if(m==="skip")return;if(m&&m.link){link.push({sp,m});return;}keep.push(sp);});
+  const tx=[];q.forEach(sp=>{if(sp.kind==="in"){keep.push(sp);return;}const m=autoMatch(sp);if(m==="skip")return;if(m&&m.link){link.push({sp,m});return;}if(isTaxi(sp.merchant)){tx.push(sp);return;}keep.push(sp);});
   if(keep.length===q.length)return;setSpendQ(keep);
+  if(tx.length){commit(()=>tx.forEach(sp=>addTaxi(sp)),`${tx.length} taxi${tx.length===1?"":"s"} added`,true,"");}
   if(link.length)commit(()=>link.forEach(({sp,m})=>linkSpend(sp,m.link.p,m.link.e,m.acc)),`Linked ${link.length} waiting spend${link.length===1?"":"s"}`,true,link.map(({sp,m})=>`${fmtMoney(sp.amount)} at ${sp.merchant} linked to ${m.link.e.label}`).join("; "));
   renderAll();}
 function processSpends(){
@@ -2747,13 +2752,15 @@ function processSpends(){
     if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}
     if(newIncomeQs.length){const q=spendQ();newIncomeQs.forEach(x=>{if(!q.some(y=>y.id===x.id))q.unshift(x);});setSpendQ(q);newIncomeQs=[];renderAll();
       setTimeout(()=>{if(!$("#sheet").classList.contains("on"))sortSpend(0);},1200);}}
-  const q=spendQ();const linked=[];
+  const q=spendQ();const linked=[];const taxis=[];
   const sameSpend=(a,b)=>a.id===b.id||(a.bank===b.bank&&Math.abs((a.amount||0)-(b.amount||0))<0.005&&(a.merchant||"").trim().toLowerCase()===(b.merchant||"").trim().toLowerCase()&&Math.abs((a.at||0)-(b.at||0))<15*60e3);
   got.filter(sp=>!moves.includes(sp)).forEach(sp=>{if(q.some(x=>sameSpend(x,sp))||linked.some(l=>sameSpend(l.sp,sp)))return;const m=autoMatch(sp);
     if(m==="skip")return;
     if(m&&m.link){linked.push({sp,m});return;}
+    if(isTaxi(sp.merchant)){taxis.push(sp);return;}
     q.push(sp);});
   setSpendQ(q);
+  if(taxis.length){const ls=[];commit(()=>taxis.forEach(sp=>ls.push(addTaxi(sp))),null,false,"");logAct(taxis.map((sp,i)=>`${fmtMoney(sp.amount)} ${ls[i]} added — taxis don't need a receipt`).join("; "));saveState();renderAll();}
   if(linked.length)commit(()=>linked.forEach(({sp,m})=>linkSpend(sp,m.link.p,m.link.e,m.acc)),
     linked.length===1?`Linked ${fmtMoney(linked[0].sp.amount)} at ${linked[0].sp.merchant} to ${linked[0].m.link.e.label}`:`Linked ${linked.length} spends to the budget`,true,
     linked.map(({sp,m})=>`${fmtMoney(sp.amount)} at ${sp.merchant} (${sp.bank}) linked to ${m.link.e.label}`).join("; "));
@@ -2799,6 +2806,8 @@ function addSpendAsMisc(sp,acc,what,ok,back){
       `${fmtMoney(sp.amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} as unbudgeted (Misc) — level ${rec.level}: ${rec.reason}`);
     ok&&ok();});}
 function knownSpend(sp,acc,what,ok,back){
+  if(isTaxi(what)||isTaxi(sp.merchant)){commit(()=>{const p=spendPayday(sp);const ex={id:uid("ex"),label:what,amount:sp.amount,done:true,paidAt:sp.at,cat:"transport",taxi:true,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};if(acc)ex.acc=acc.id;p.expenses.push(ex);},
+    `Added ${what} (${fmtMoney(sp.amount)})`,true,`${settings.who||""} added ${what} ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} — taxis don't need a receipt`);toast("Taxi added — no receipt needed");ok&&ok();return;}
   const strike=noRecStrike();
   const b=openSheet(`<h3>Receipt for ${esc(what)}</h3><p class="sub">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""} wasn't in the budget, so it needs a receipt. Add a photo of it.</p>
     <div class="field" style="margin-top:10px"><label for="kAmt">How much of it was for ${esc(what)}?</label><div class="money-inp"><span>£</span><input class="inp num" id="kAmt" type="number" inputmode="decimal" step="0.01" value="${sp.amount.toFixed(2)}"></div><div class="faint" id="kRest" style="font-size:12.5px;margin-top:4px"></div></div>
