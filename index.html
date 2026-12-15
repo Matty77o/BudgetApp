@@ -1026,7 +1026,7 @@ function allMonths(){
 function monthPaydays(ym){return sortedPaydays().filter(p=>ymOf(p)===ym);}
 function monthTotals(ym){
   const ps=monthPaydays(ym);let income=0,planned=0,paid=0,saved=0;const cats={},who={};
-  ps.forEach(p=>{income+=Number(p.income)||0;(p.expenses||[]).forEach(e=>{const a=effAmt(e);planned+=a;if(e.done){paid+=a;if(e.actual!==undefined)saved+=(Number(e.amount)||0)-a;}const c=catOf(e);cats[c]=(cats[c]||0)+a;const w=e.who||"Joint";who[w]=(who[w]||0)+a;});});
+  ps.forEach(p=>{income+=Number(p.income)||0;(p.expenses||[]).forEach(e=>{const a=budAmt(e);planned+=a;if(e.done){paid+=a;if(e.actual!==undefined&&e.carriedLeft===undefined)saved+=(Number(e.amount)||0)-effAmt(e);}const c=catOf(e);cats[c]=(cats[c]||0)+a;const w=e.who||"Joint";who[w]=(who[w]||0)+a;});});
   return {count:ps.length,income:r2(income),planned:r2(planned),paid:r2(paid),spare:r2(income-planned),cats,who,saved:r2(saved)};
 }
 function bnplSummary(){
