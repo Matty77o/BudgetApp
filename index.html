@@ -2498,6 +2498,7 @@ function spendCands(sp){const d=new Date(sp.at).toISOString().slice(0,10);const 
 function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(c=>c.diff<0.01);
   // money going out of Joint Starling is rent or Clearpay — an exact amount is enough to link it
   if(acc&&acc.id===JOINT_ACC){const j=exact.filter(c=>!c.e.done&&!c.e.spend&&(RENT_RE.test(c.e.label||"")||/clear\s?pay/i.test(c.e.label||""))).sort((a,b)=>a.near-b.near)[0];if(j)return {link:j,acc};}
+  if(state.paydays.some(p=>p.expenses.some(e=>[e.spend,...(e.spends||[])].some(x=>x&&x.id!==sp.id&&(x.part||x.amount||effAmt(e))&&Math.abs((x.part||x.amount||effAmt(e))-sp.amount)<0.005&&(x.merchant||"").trim().toLowerCase()===(sp.merchant||"").trim().toLowerCase()&&x.at&&Math.abs(x.at-sp.at)<15*60e3))))return "skip";   // the same payment sent twice
   if(exact.some(c=>c.e.spend||(c.e.done&&c.e.paidAt&&Math.abs(c.e.paidAt-sp.at)<4*864e5&&(!acc||c.e.acc===acc.id))))return "skip";
   const open=exact.filter(c=>!c.e.done).sort((a,b)=>a.near-b.near);
   if(acc&&acc.who==="Joint"){const rent=open.find(c=>RENT_RE.test(c.e.label||""));if(rent)return {link:rent,acc};}   // joint only pays rent
@@ -2687,6 +2688,22 @@ function undoCarry(eid){let src,srcP;state.paydays.forEach(p=>p.expenses.forEach
     const j=F.expenses.findIndex(x=>x.id===eid);if(j>=0){const back={...u.e};back.carry=false;back.carryOff=true;F.expenses[j]=back;}
   },`Undid carry over of ${label}`,true);
   closeSheet(true);toast(`Carry over undone — ${label} is back, and won't carry over again unless you switch it on`);}
+/* ---------- a payment typed in by name ("council tax") when that outgoing was already in the budget:
+   put it on the real outgoing and take the extra one (or the Misc) away, so nothing's counted twice ---------- */
+function repairNamedSpends(){const fixes=[];const all=sortedPaydays();
+  all.forEach(p=>p.expenses.forEach(x=>{if(!x.spend||!x.spend.added||!x.done)return;
+    const text=x.label==="Misc"?((x.misc&&x.misc.reason)||""):x.label;const ws=wordsOf(text).filter(w=>w.length>=3&&!["receipt","know","dont"].includes(w));if(!ws.length)return;
+    const d=new Date(x.spend.at||x.paidAt||Date.now()).toISOString().slice(0,10);
+    for(const q of all){if(q.date<addDaysISO(d,-21)||q.date>addDaysISO(d,31))continue;
+      const o=q.expenses.find(e=>e.id!==x.id&&!(e.spend&&e.spend.added)&&!(e.done&&e.spend)&&wordsOf(e.label).some(w=>ws.includes(w))&&Math.abs(effAmt(e)-x.amount)<0.01);
+      if(o){fixes.push({x:x.id,o:o.id,label:o.label,amt:x.amount,misc:x.label==="Misc"});break;}}}));
+  if(!fixes.length)return;
+  adjQuiet=true;try{commit(()=>fixes.forEach(f=>{let X,O;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===f.x)X={p,e};if(e.id===f.o)O={p,e};}));if(!X||!O)return;
+    const o=O.e,x=X.e;if(!o.done){o.done=true;o.paidAt=x.paidAt;if(x.acc){o.acc=x.acc;delete o.noAcc;}bankSyncSkip.add(o.id);}
+    else if(x.acc)adjustBank(x.acc,x.amount,`${f.label} was counted twice — put back`);
+    o.spend={...x.spend,added:false};X.p.expenses=X.p.expenses.filter(e=>e.id!==x.id);}),null,false,"");}finally{adjQuiet=false;}
+  logAct(fixes.map(f=>`${fmtMoney(f.amt)} put on ${f.label} instead of ${f.misc?"Misc":"a separate entry"}`).join("; "));saveState();renderAll();
+  toast(fixes.length===1?`${fixes[0].label} was in twice — fixed`:`${fixes.length} doubled payments fixed`);}
 /* ---------- reversals, refunds and declined payments: never asked about ---------- */
 const REV_RE=/\b(?:was |been |has been )?(reversed|refunded|refund|cancell?ed|declined|voided|returned)\b(?: by the merchant)?/i;
 function revKind(sp){if(sp.kind==="declined")return "declined";if(sp.kind==="rev")return "reversed";const m=REV_RE.exec(sp.merchant||"");return m?(/declin/i.test(m[1])?"declined":"reversed"):null;}
@@ -2723,7 +2740,8 @@ function processSpends(){
     if(newIncomeQs.length){const q=spendQ();newIncomeQs.forEach(x=>{if(!q.some(y=>y.id===x.id))q.unshift(x);});setSpendQ(q);newIncomeQs=[];renderAll();
       setTimeout(()=>{if(!$("#sheet").classList.contains("on"))sortSpend(0);},1200);}}
   const q=spendQ();const linked=[];
-  got.filter(sp=>!moves.includes(sp)).forEach(sp=>{if(q.some(x=>x.id===sp.id))return;const m=autoMatch(sp);
+  const sameSpend=(a,b)=>a.id===b.id||(a.bank===b.bank&&Math.abs((a.amount||0)-(b.amount||0))<0.005&&(a.merchant||"").trim().toLowerCase()===(b.merchant||"").trim().toLowerCase()&&Math.abs((a.at||0)-(b.at||0))<15*60e3);
+  got.filter(sp=>!moves.includes(sp)).forEach(sp=>{if(q.some(x=>sameSpend(x,sp))||linked.some(l=>sameSpend(l.sp,sp)))return;const m=autoMatch(sp);
     if(m==="skip")return;
     if(m&&m.link){linked.push({sp,m});return;}
     q.push(sp);});
@@ -2743,6 +2761,7 @@ function maybeAskSpends(force){
 function sortSpend(i){
   const q=spendQ();if(i>=q.length){toast("All sorted 👍");renderAll();return;}
   if(q[i].kind==="in")return sortIncome(i);
+  if(autoMatch(q[i])==="skip"){setSpendQ(q.filter((x,j)=>j!==i));return sortSpend(i);}   // already accounted for — don't ask again
   const sp=q[i];const acc=notifAcc(sp);const d=new Date(sp.at);
   const jointFit=c=>acc&&acc.id===JOINT_ACC&&(RENT_RE.test(c.e.label||"")||/clear\s?pay/i.test(c.e.label||""))?0:1;
   const cands=spendCands(sp).filter(c=>!c.e.done&&!c.e.spend).sort((a,b)=>jointFit(a)-jointFit(b)||a.diff-b.diff||a.near-b.near).slice(0,4);
@@ -2760,7 +2779,9 @@ function sortSpend(i){
     if(over>=0.01){toast(`${fmtMoney(over)} more than budgeted — that part's unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:over,id:sp.id+"_over"},acc,`Over the budget for ${c.e.label}`,()=>done(),()=>done()),900);}else done();});
   b.querySelector("#spLater").onclick=()=>{closeSheet(true);setTimeout(()=>sortSpend(i+1),200);};
   b.querySelector("#spMisc").onclick=()=>{closeSheet(true);addSpendAsMisc(sp,acc,`Don't know — ${sp.merchant||sp.bank}`,()=>done(),()=>sortSpend(i));};
-  b.querySelector("#spKnown").onclick=()=>{const what=b.querySelector("#spWhat").value.trim();if(what.length<2){toast("Say what it was");return;}closeSheet(true);knownSpend(sp,acc,what,()=>done(),()=>sortSpend(i));};
+  b.querySelector("#spKnown").onclick=()=>{const what=b.querySelector("#spWhat").value.trim();if(what.length<2){toast("Say what it was");return;}closeSheet(true);
+    {const ws=wordsOf(what).filter(w=>w.length>=3);const hit=ws.length&&spendCands(sp).filter(c=>!c.e.done&&!c.e.spend&&wordsOf(c.e.label).some(w=>ws.includes(w))&&Math.abs(effAmt(c.e)-sp.amount)<=Math.max(1,sp.amount*0.05)).sort((a,b)=>a.diff-b.diff||a.near-b.near)[0];
+      if(hit){commit(()=>linkSpend(sp,hit.p,hit.e,acc),`Linked to ${hit.e.label}`,true,`${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} linked to ${hit.e.label}`);toast(`That's ${hit.e.label} in the budget — linked it`);done();return;}}knownSpend(sp,acc,what,()=>done(),()=>sortSpend(i));};
 }
 function spendPayday(sp){const d=new Date(sp.at).toISOString().slice(0,10);return [...sortedPaydays()].reverse().find(q=>q.date<=d)||sortedPaydays()[0];}
 function addSpendAsMisc(sp,acc,what,ok,back){
@@ -4587,7 +4608,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -4610,7 +4631,7 @@ window.onQuickSpend();
 setTimeout(()=>flushAdjustments(),2500);
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
