@@ -3425,7 +3425,7 @@ function getZilchBoostFee(price) {
 /* Shared 4-payment planner (Clearpay, Zilch, Zilch Boost).
    Instalment 1 is paid upfront on the purchase payday; instalments 2, 3 and 4 fall due 2, 4 and 6 weeks later,
    so each must be covered by a payday on or before its due date. Paying everything off within a month is preferred.
-   Each instalment goes on the earliest payday with room. */
+   Each later instalment goes on the last payday before it's due that has room, so they're spread out rather than all on one day. */
 function fourWayPlan(parts, canStart) {
   const today = getTodayISO();
   const up = sortedPaydays().filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p));
@@ -3440,7 +3440,8 @@ function fourWayPlan(parts, canStart) {
       const out = [];
       let ok = true;
       for (let i = 0; i < 4; i++) {
-        const slot = i === 0 ? pool[0] : pool.find(x => x.payday.date <= due(i) && x.spare >= parts[i] - 0.001);
+        // spread them out: each later payment goes on the last payday before it's due that has room (not all on the first payday)
+        const slot = i === 0 ? pool[0] : pool.filter(x => x.payday.date <= due(i) && x.spare >= parts[i] - 0.001).pop();
         if (!slot || slot.spare < parts[i] - 0.001) { ok = false; break; }
         slot.spare = Math.round((slot.spare - parts[i]) * 100) / 100;
         out.push({ payday: slot.payday, amount: parts[i], spareAfter: slot.spare, i });
