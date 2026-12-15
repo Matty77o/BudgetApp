@@ -1267,7 +1267,8 @@ function forecast(months=6){
    Then one line goes in the shared activity (and the other phone gets a notification). */
 const ADJ_WAIT=2*60*1000;
 const adjItems=p=>Object.fromEntries(p.expenses.filter(e=>!e.spend&&!e.misc).map(e=>[e.id,{l:e.label,a:r2(Number(e.amount)||0),done:!!e.done}]));
-function noteAdjustments(before){try{
+let adjQuiet=false;   // automatic moves (e.g. carrying over) aren't someone adjusting the budget
+function noteAdjustments(before){if(adjQuiet)return;try{
   const oldP=new Map((before.paydays||[]).map(p=>[p.id,p]));let pend=null;try{pend=JSON.parse(lsGet("budget_adj_pend")||"null");}catch(e){}
   let touched=false;
   state.paydays.forEach(p=>{const o=oldP.get(p.id);if(!o)return;const A=adjItems(o),B=adjItems(p);
@@ -1526,8 +1527,8 @@ function syncPaidToBank(before){
     const wasPaid=!!(o&&o.done&&o.acc),isPaid=!!(e.done&&e.acc);
     if(wasPaid&&isPaid){if(o.acc!==e.acc){add(o.acc,effAmt(o),`${e.label} moved to another account`);add(e.acc,-effAmt(e),`${e.label} paid`);}
       else if(Math.abs(effAmt(o)-effAmt(e))>=0.005)add(e.acc,r2(effAmt(o)-effAmt(e)),`${e.label} changed ${fmtMoney(effAmt(o))} → ${fmtMoney(effAmt(e))}`);}
-    else if(wasPaid&&!isPaid){add(o.acc,effAmt(o),`${e.label} unticked`);}
-    else if(!wasPaid&&isPaid){add(e.acc,-effAmt(e),`${e.label} paid`);}
+    else if(wasPaid&&!isPaid){const v=r2(effAmt(o)-(o.spent||0));if(v>0.004)add(o.acc,v,`${e.label} unticked`);}
+    else if(!wasPaid&&isPaid){const v=r2(effAmt(e)-(e.spent||0));if(v>0.004)add(e.acc,-v,`${e.label} paid`);}
     if(e.done&&!e.acc&&!e.noAcc&&(!o||!o.done)&&settings.who)ask.push(e.id);}));
   delta.forEach((v,acc)=>{if(Math.abs(v)<0.005)return;if(!adjustBank(acc,v,why.get(acc).join(", ")))missing.add(acc);});
   if(missing.size)setTimeout(()=>toast(`Set the balance for ${[...missing].map(id=>accName(ACCOUNTS.find(a=>a.id===id))).join(" and ")} first so it can update`),1600);
@@ -1691,7 +1692,7 @@ const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L
 
 function billRowHTML(p,e,{showPayday=false,swipe=true}={}){
   const c=CAT_BY_ID[catOf(e)];
-  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"");
+  const sub=(showPayday?`${fmtShortDate(p.date)} · ${esc(p.name)}`:esc(c.label))+(e.who?` · ${esc(e.who)}`:"")+(e.recurId?` · <span title="Repeats">↻</span>`:"")+(e.carry?` · <span title="Carries over to the next payday">⇢ carries over</span>`:"")+(e.carry&&!e.done&&e.spent?` · <b>${fmtMoney(r2((Number(e.amount)||0)-e.spent))} left</b> (${fmtMoney(e.spent)} spent)`:"")+(e.carryIn?` · ${e.carryIn>0?"+":"−"}${fmtMoney(Math.abs(e.carryIn))} from last time`:"");
   const diff=e.done&&e.actual!==undefined&&Number(e.actual)!==Number(e.amount);
   const amt=diff?`<div class="row-amt num">${fmtMoney(e.actual)}<s class="was">${fmtShort(e.amount)}</s></div>`:`<div class="row-amt num">${fmtMoney(e.amount)}</div>`;
   const row=`<div class="row ${e.done?"done":""} ${diff?"has-actual":""}" data-pd="${esc(p.id)}" data-ex="${esc(e.id)}">
@@ -2499,6 +2500,10 @@ function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(
   return fit?{link:fit,acc}:null;}
 function linkSpend(sp,p,e,acc,extra){
   const x=state.paydays.find(q=>q.id===p.id).expenses.find(y=>y.id===e.id);
+  if(x.carry&&!x.done){x.spent=r2((x.spent||0)+sp.amount);(x.spends=x.spends||[]).push({id:sp.id,amount:sp.amount,merchant:sp.merchant||"",bank:sp.bank||"",at:sp.at});
+    if(acc){x.acc=acc.id;delete x.noAcc;adjustBank(acc.id,-sp.amount,`${x.label}${sp.merchant?" — "+sp.merchant:""}`);}
+    if(x.spent>=(Number(x.amount)||0)-0.005){x.done=true;x.paidAt=sp.at;x.actual=x.spent;bankSyncSkip.add(x.id);}
+    Object.assign(x,extra||{});return;}
   x.done=true;x.paidAt=x.paidAt||sp.at;if(acc){x.acc=acc.id;delete x.noAcc;}x.spend={id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at};
   if(sp.amount<effAmt(x)-0.005)x.actual=sp.amount;Object.assign(x,extra||{});}
 /* ---------- paydays, money in and moves between your own accounts ---------- */
@@ -2561,6 +2566,31 @@ function creditPaydays(){const t=getTodayISO();
   commit(()=>due.forEach(p=>{const x=state.paydays.find(q=>q.id===p.id);if(x.credited!==undefined)return;const amt=r2((Number(x.income)||0)-(Number(x.extraIn)||0));if(amt>0)adjustBank(payInto(x),amt,`${x.name} — payday`);x.credited=amt;}),
     due.length===1?`${due[0].name} (${fmtMoney(due[0].income)}) added to ${an(due[0])}`:`${due.length} paydays added to the Bank page`,false,
     due.map(p=>`${p.name} ${fmtMoney(p.income)} added to ${an(p)}`).join("; "));}
+/* ---------- "Carry over to the next payday": once the next payday arrives, anything unpaid moves along, and anything left unspent goes with it ---------- */
+function carryOver(){const t=getTodayISO();const lines=[];
+  const pass=()=>{let moved=false;const s=sortedPaydays();
+    s.forEach((p,i)=>{const n=s.slice(i+1).find(q=>q.date>p.date);if(!n||payOn(n)>t)return;
+      p.expenses.slice().forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined)return;
+        const base=l=>(l||"").toLowerCase().replace(/\d+/g,"").replace(/[^a-z]+/g," ").trim();   // "Food, week 5" ↔ "Food, week 6"
+        const match=n.expenses.find(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
+        const spent=e.done?effAmt(e):(e.spent||0),left=r2((Number(e.amount)||0)-spent);
+        if(!e.done&&!spent&&!match){   // nothing spent and nothing like it next time: the whole outgoing moves along
+          p.expenses=p.expenses.filter(x=>x.id!==e.id);e.carriedFrom=p.id;n.expenses.push(e);
+          if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}
+          lines.push(`${e.label} (${fmtMoney(e.amount)}) wasn't paid — carried over to ${n.name}, ${fmtDayMonth(n.date)}`);moved=true;return;}
+        if(!e.done&&!spent){p.expenses=p.expenses.filter(x=>x.id!==e.id);}   // folded into next time's one below
+        else{e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}}   // what's spent is already off the bank
+        if(Math.abs(left)<0.01)return;
+        if(match){const was=Number(match.amount)||0;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
+          lines.push(left>0?`${fmtMoney(left)} left on ${e.label} carried over — ${match.label} is now ${fmtMoney(match.amount)}`:`${e.label} went ${fmtMoney(-left)} over — taken off ${match.label}, now ${fmtMoney(match.amount)}`);moved=true;return;}
+        if(left>0){const cid="co_"+e.id;if(n.expenses.some(x=>x.id===cid))return;
+          const x={id:cid,label:e.label,amount:left,done:false,carry:true,carriedFrom:p.id,carryIn:left};if(e.cat)x.cat=e.cat;if(e.who)x.who=e.who;if(e.acc)x.acc=e.acc;n.expenses.push(x);
+          lines.push(`${fmtMoney(left)} left on ${e.label} carried over to ${n.name}, ${fmtDayMonth(n.date)}`);moved=true;}
+        else{lines.push(`${e.label} went ${fmtMoney(-left)} over (nothing like it next payday to take it from)`);moved=true;}});});
+    return moved;};
+  const any=sortedPaydays().some(p=>p.expenses.some(e=>e.carry&&!isLocked(e)));if(!any)return;
+  adjQuiet=true;try{commit(()=>{for(let k=0;k<12&&pass();k++);},null,false,"");}finally{adjQuiet=false;}
+  if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} things carried over to the next payday`);}}
 /* ---------- reversals, refunds and declined payments: never asked about ---------- */
 const REV_RE=/\b(?:was |been |has been )?(reversed|refunded|refund|cancell?ed|declined|voided|returned)\b(?: by the merchant)?/i;
 function revKind(sp){if(sp.kind==="declined")return "declined";if(sp.kind==="rev")return "reversed";const m=REV_RE.exec(sp.merchant||"");return m?(/declin/i.test(m[1])?"declined":"reversed"):null;}
@@ -2913,6 +2943,7 @@ function billForm(pdId,exId,preset){
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
+    <button class="switch ${e.carry?"on":""}" id="fCarry" type="button"><span class="sw"></span><span>Carry over to the next payday<br><span class="faint" style="font-size:12.5px">Spends come off what's left. At the next payday anything left is added to the next one (e.g. Food week 6), and going over takes it off</span></span></button>
     <div class="field ${e.done&&!isNew?"":"hidden"}" id="fActWrap" style="margin-top:4px"><label for="fAct">Actually cost (leave blank if it was the same)</label><div class="money-inp"><span>£</span><input class="inp num" id="fAct" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${e.amount===""?"0.00":Number(e.amount).toFixed(2)}" value="${e.actual!==undefined?e.actual:""}"></div></div>
     ${e.recurId&&state.recurring.some(r=>r.id===e.recurId)?`<p class="note">↻ This outgoing repeats on every ${esc((state.recurring.find(r=>r.id===e.recurId)||{}).paydayName||"")}. Change or stop it under More → Repeating outgoings.</p>`
       :`<button class="switch" id="fRep" type="button"><span class="sw"></span><span id="fRepTxt">Repeat on every ${esc(p.name)}</span></button>
@@ -2921,6 +2952,7 @@ function billForm(pdId,exId,preset){
   const lab=b.querySelector("#fLabel"),amt=b.querySelector("#fAmt"),cat=b.querySelector("#fCat");
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
+  b.querySelector("#fCarry").onclick=ev=>{ev.currentTarget.classList.toggle("on");buzz(6);};
   b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",isNew||!ev.currentTarget.classList.contains("on"));};
   let who=e.who||"";const accSel=b.querySelector("#fAcc");
   const fillAcc=()=>{const cur=accSel.value||e.acc||"";const list=accChoices(who,cur,lab.value);const keepCur=cur&&!list.some(a=>a.id===cur)&&ACCOUNTS.find(a=>a.id===cur);
@@ -2991,6 +3023,7 @@ function billForm(pdId,exId,preset){
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
       if(c){if(ex.cat!==c)ex.catAt=Date.now();ex.cat=c;}else delete ex.cat; if(who)ex.who=who;else delete ex.who;
       if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc;
+      if(b.querySelector("#fCarry").classList.contains("on"))ex.carry=true;else delete ex.carry;
       if(isNew&&preset&&preset.noSync)bankSyncSkip.add(ex.id);
       if(isNew&&preset&&preset.onAdded)setTimeout(()=>preset.onAdded(ex),0); if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
@@ -4453,7 +4486,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -4476,7 +4509,7 @@ window.onQuickSpend();
 setTimeout(()=>flushAdjustments(),2500);
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
