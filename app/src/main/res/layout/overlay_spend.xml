@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="12dp" android:clipToPadding="false">
-    <LinearLayout android:id="@+id/ov_card" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/overlay_bg" android:elevation="14dp" android:padding="16dp">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="16dp" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/ov_card" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/overlay_bg" android:elevation="16dp" android:paddingStart="18dp" android:paddingEnd="14dp" android:paddingTop="14dp" android:paddingBottom="16dp">
+        <!-- top line: app icon, "Just spent · Monzo" with the bank's colour dot, close -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-            <ImageView android:layout_width="36dp" android:layout_height="36dp" android:src="@mipmap/ic_launcher_round"/>
-            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="12dp">
-                <TextView android:id="@+id/ov_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#B3FFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end"/>
-                <TextView android:id="@+id/ov_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFFFF" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
-            </LinearLayout>
-            <TextView android:id="@+id/ov_x" android:layout_width="32dp" android:layout_height="32dp" android:gravity="center" android:text="✕" android:textColor="#99FFFFFF" android:textSize="16sp"/>
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/budget_logo" android:scaleType="fitCenter"/>
+            <TextView android:id="@+id/ov_sub" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:textSize="13sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/ov_x" android:layout_width="30dp" android:layout_height="30dp" android:gravity="center" android:text="✕" android:textSize="13sp" android:contentDescription="Close"/>
         </LinearLayout>
-        <TextView android:id="@+id/ov_msg" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#CCFFFFFF" android:textSize="13sp" android:layout_marginTop="10dp" android:text="This isn't in the budget yet. Want to sort it now?"/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="12dp">
-            <TextView android:id="@+id/ov_later" android:layout_width="0dp" android:layout_weight="1" android:layout_height="40dp" android:gravity="center" android:background="@drawable/overlay_btn2" android:text="Later" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold"/>
+        <!-- the amount is the headline; where it was spent sits under it so long shop names never cut the amount off -->
+        <TextView android:id="@+id/ov_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="30sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:letterSpacing="-0.02" android:fontFeatureSettings="tnum" android:maxLines="1"/>
+        <TextView android:id="@+id/ov_merchant" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/ov_msg" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13.5sp" android:layout_marginTop="6dp" android:lineSpacingExtra="2dp" android:text="Not in the budget yet. Sort it now while you remember?"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="14dp" android:layout_marginEnd="4dp">
+            <TextView android:id="@+id/ov_later" android:layout_width="0dp" android:layout_weight="1" android:layout_height="46dp" android:gravity="center" android:background="@drawable/overlay_btn2" android:text="Later" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:maxLines="1"/>
             <FrameLayout android:layout_width="10dp" android:layout_height="1dp"/>
-            <TextView android:id="@+id/ov_go" android:layout_width="0dp" android:layout_weight="1.4" android:layout_height="40dp" android:gravity="center" android:background="@drawable/overlay_btn" android:text="Sort it now" android:textColor="#1B1F3B" android:textSize="14sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/ov_go" android:layout_width="0dp" android:layout_weight="1.5" android:layout_height="46dp" android:gravity="center" android:background="@drawable/overlay_btn" android:text="Sort it now" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:textStyle="bold" android:maxLines="1"/>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

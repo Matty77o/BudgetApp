@@ -26,7 +26,7 @@ final class SpendNag {
                 b = new Notification.Builder(c, CH);
             } else b = new Notification.Builder(c).setPriority(Notification.PRIORITY_MIN);
             Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open_action", "spendon");
-            b.setSmallIcon(R.drawable.ic_notify)
+            b.setSmallIcon(R.drawable.ic_notify).setColor(Pal.load(c).gold)
              .setContentTitle("Spending alerts are off")
              .setContentText("Tap to turn them on — spends, transfers and paydays then update the budget by themselves.")
              .setStyle(new Notification.BigTextStyle().bigText("Tap to turn them on — spends, transfers and paydays then update the budget by themselves."))

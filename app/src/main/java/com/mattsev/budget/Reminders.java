@@ -26,7 +26,7 @@ final class Reminders {
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         int old = sp.getInt("count", 0);
-        for (int i = 0; i < old; i++) am.cancel(pending(app, i, null, null, null));
+        for (int i = 0; i < old; i++) am.cancel(pending(app, i, null, null, null, null));
         JSONArray arr;
         try { arr = new JSONArray(json == null ? "[]" : json); } catch (Exception e) { arr = new JSONArray(); }
         long now = System.currentTimeMillis();
@@ -36,7 +36,7 @@ final class Reminders {
             if (o == null) continue;
             long at = o.optLong("at", 0);
             if (at <= now) continue;
-            PendingIntent p = pending(app, n, o.optString("title", "Budget"), o.optString("text", ""), o.optString("open", ""));
+            PendingIntent p = pending(app, n, o.optString("title", "Budget"), o.optString("text", ""), o.optString("open", ""), o.optString("sound", ""));
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p);
             n++;
         }
@@ -47,27 +47,28 @@ final class Reminders {
         schedule(c, c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("json", "[]"));
     }
 
-    private static PendingIntent pending(Context c, int code, String title, String text, String open) {
+    private static PendingIntent pending(Context c, int code, String title, String text, String open, String sound) {
         Intent i = new Intent(c, ReminderReceiver.class);
         i.setAction(ACTION);
         if (title != null) { i.putExtra("title", title); i.putExtra("text", text); }
         if (open != null && !open.isEmpty()) i.putExtra("open", open);
+        if (sound != null && !sound.isEmpty()) i.putExtra("sound", sound);
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     static final String ACTION_DISMISS = "com.mattsev.budget.DISMISS";
 
-    static void ensureChannels(NotificationManager nm) {
+    static void ensureChannels(Context c, NotificationManager nm) {
+        Sounds.ensure(c);
         if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Payday reminders", NotificationManager.IMPORTANCE_DEFAULT));
-            nm.createNotificationChannel(new NotificationChannel("shops", "Left a shop", NotificationManager.IMPORTANCE_DEFAULT));
+
         }
     }
 
     static void showShop(Context c, String place) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        ensureChannels(nm);
+        ensureChannels(c, nm);
         int id = 500000 + (int) (System.currentTimeMillis() % 100000);
         Intent open = new Intent(c, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -79,12 +80,11 @@ final class Reminders {
         no.putExtra("notif_id", id);
         PendingIntent nothing = PendingIntent.getBroadcast(c, id, no, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String text = "Did you spend anything? Add it to your latest payday so the budget stays right.";
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, "shops") : new Notification.Builder(c);
-        b.setSmallIcon(R.drawable.ic_notify)
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, Sounds.CH_SHOP) : new Notification.Builder(c);
+        b.setSmallIcon(R.drawable.ic_notify).setColor(Pal.load(c).gold)
             .setContentTitle("Just left " + place + "?")
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
-            .setColor(0xFFFFB547)
             .setAutoCancel(true)
             .setContentIntent(tap)
             .addAction(new Notification.Action.Builder(null, "Add what I spent", tap).build())
@@ -92,23 +92,23 @@ final class Reminders {
         try { nm.notify(id, b.build()); } catch (SecurityException ignored) {}
     }
 
-    static void show(Context c, String title, String text) { show(c, title, text, null); }
+    static void show(Context c, String title, String text) { show(c, title, text, null, null); }
+    static void show(Context c, String title, String text, String openAction) { show(c, title, text, openAction, null); }
 
-    static void show(Context c, String title, String text, String openAction) {
+    static void show(Context c, String title, String text, String openAction, String sound) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        ensureChannels(nm);
+        ensureChannels(c, nm);
         Intent open = new Intent(c, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (openAction != null && !openAction.isEmpty()) open.putExtra("open_action", openAction);
         int code = (openAction == null ? "" : openAction).hashCode() & 0xffff;
         PendingIntent tap = PendingIntent.getActivity(c, code, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
-        b.setSmallIcon(R.drawable.ic_notify)
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, "money".equals(sound) ? Sounds.CH_MONEY : Sounds.CH_REMIND) : new Notification.Builder(c);
+        b.setSmallIcon(R.drawable.ic_notify).setColor(Pal.load(c).gold)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
-            .setColor(0xFFFFB547)
             .setAutoCancel(true)
             .setContentIntent(tap);
         try { nm.notify((int) (System.currentTimeMillis() % 1000000), b.build()); } catch (SecurityException ignored) {}

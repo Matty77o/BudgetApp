@@ -254,7 +254,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 
 /* ---------- nav ---------- */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);padding-bottom:env(safe-area-inset-bottom)}
-.tabs-in{max-width:560px;margin:0 auto;height:var(--nav-h);display:grid;grid-template-columns:repeat(5,1fr)}
+.tabs-in{max-width:560px;margin:0 auto;height:var(--nav-h);display:grid;grid-template-columns:repeat(6,1fr)}
 .tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);font-size:12.5px;font-weight:600}
 .tab .pill{width:56px;height:32px;border-radius:999px;display:grid;place-items:center;transition:background .25s,width .4s var(--spring)}
 .tab.on .pill{width:64px}
@@ -518,6 +518,83 @@ mark{background:var(--gold-soft);color:var(--gold-text);border-radius:3px;paddin
 .hidden{display:none!important}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 input[type=number]{-moz-appearance:textfield}
+
+/* ---------- 3.5 motion: one set of curves everywhere (Material 3 "emphasized") ---------- */
+:root{--emph:cubic-bezier(.2,0,0,1);--emph-in:cubic-bezier(.3,0,.8,.15);--press:cubic-bezier(.2,0,0,1)}
+.sheet{transition:transform .5s var(--emph)}
+.sheet:not(.on){transition:transform .24s var(--emph-in),visibility 0s .24s}
+.sheet.on>*{animation:sheetIn .42s var(--emph) both}
+.sheet.on>*:nth-child(2){animation-delay:.03s}.sheet.on>*:nth-child(3){animation-delay:.06s}.sheet.on>*:nth-child(n+4){animation-delay:.08s}
+@keyframes sheetIn{from{opacity:0;transform:translateY(10px)}}
+.scrim{transition:opacity .32s var(--emph),backdrop-filter .32s var(--emph)}
+.scrim.on{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.view.on{animation:viewin .32s var(--emph)}
+@keyframes viewin{from{opacity:0;transform:translateY(8px)}}
+::view-transition-old(root){animation:vtOut .16s var(--emph-in) both}
+::view-transition-new(root){animation:vtIn .3s var(--emph) both}
+@keyframes vtOut{to{opacity:0}}
+@keyframes vtIn{from{opacity:0;transform:translateY(8px)}}
+.snack{transition:transform .42s var(--emph),opacity .3s var(--emph)}
+.snack:not(.on){opacity:0;transition:transform .2s var(--emph-in),opacity .2s,visibility 0s .2s}
+.switch .sw{transition:background .25s var(--emph)}
+.switch .sw::after{transition:transform .32s var(--spring),width .2s var(--emph)}
+.switch:active .sw::after{width:26px}
+.chk{transition:background .2s var(--emph),border-color .2s var(--emph),transform .25s var(--spring)}
+.chk:active{transform:scale(.88)}
+.btn,.row,.tile,.bankcard,.mcard,.goal,.brow,.menu-item,.ncard,.env,.acpick,.ins-acc,.tab .pill,.chip,.seg button{-webkit-tap-highlight-color:transparent}
+.btn:active,.tile:active,.bankcard:active,.mcard:active,.goal:active,.menu-item:active,.env:active,.acpick:active,.ins-acc:active,.chip:active{transform:scale(.97);transition:transform .12s var(--press)}
+.brow:active,.row:active{opacity:.82;transition:opacity .1s}
+.menu-item,.brow,.chip,.ins-acc{transition:transform .3s var(--spring),opacity .2s,background .2s}
+.env-fill,.gbar .sv,.pd-prog span,.bcol .b{transition-timing-function:var(--emph)!important;transition-duration:.6s!important}
+@media (prefers-reduced-motion:reduce){.sheet.on>*{animation:none}::view-transition-old(root),::view-transition-new(root){animation:none}}
+
+/* ---------- 3.5 phone styles: the layout follows the phone (Matt: One UI, Sev: Nothing OS) — same fonts and colours ---------- */
+/* One UI: a big, airy title area up top, roomy rounded groups */
+body.ui-oneui .view.on{padding-top:14px}
+body.ui-oneui .lead,body.ui-oneui .view h1{letter-spacing:-.02em}
+body.ui-oneui .tile,body.ui-oneui .bankcard,body.ui-oneui .mcard,body.ui-oneui .goal,body.ui-oneui .rows,body.ui-oneui .panel{border-radius:26px}
+body.ui-oneui .sheet{border-radius:30px 30px 0 0}
+body.ui-oneui .tab .pill{height:34px}
+/* Nothing OS: flat, outlined, a dot-matrix texture and the red dot — no fills, no shadows */
+body.ui-nothing{--nd-red:#D71921;--nd-line:color-mix(in srgb,var(--text) 16%,transparent)}
+body.ui-nothing .bar{background-image:radial-gradient(color-mix(in srgb,var(--text) 10%,transparent) 1px,transparent 1.3px);background-size:9px 9px}
+body.ui-nothing .tile,body.ui-nothing .bankcard,body.ui-nothing .mcard,body.ui-nothing .goal,body.ui-nothing .rows,body.ui-nothing .panel,body.ui-nothing .ncard,body.ui-nothing .acpick,body.ui-nothing .ins-pot{
+  background:color-mix(in srgb,var(--surface) 45%,var(--bg));border:1px solid var(--nd-line);box-shadow:none!important;border-radius:20px}
+body.ui-nothing .sheet{border-radius:24px 24px 0 0;border-top:1px solid var(--nd-line)}
+body.ui-nothing .inp{border-radius:12px;background:transparent}
+body.ui-nothing .seg button{border-radius:999px}
+body.ui-nothing .btn{border-radius:999px}
+body.ui-nothing .btn.ghost{background:transparent;border:1px solid var(--nd-line)}
+body.ui-nothing .ins-h::before,body.ui-nothing .bgroup-h>span:first-child::before,body.ui-nothing .block-h>:first-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--nd-red);margin-right:8px;vertical-align:2px}
+body.ui-nothing .tab .pill{background:none!important;position:relative}
+body.ui-nothing .tab.on .pill::after{content:"";position:absolute;bottom:-3px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--nd-red)}
+body.ui-nothing nav,body.ui-nothing .nav{border-top:1px solid var(--nd-line)}
+body.ui-nothing .chk{border-width:1.5px}
+
+/* 3.5: labels never break onto two lines inside buttons, chips and segments — they shrink a touch instead */
+.btn,.seg button,.chip,.tag,.sheet-foot .btn{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.seg button{padding-inline:6px;font-size:clamp(12px,3.6vw,14px)}
+.sheet-foot .btn{font-size:clamp(13px,3.9vw,15px);padding-inline:12px}
+
+/* 3.5 Insights page */
+.ins-fold{background:var(--surface);border-radius:24px;margin-top:10px;overflow:hidden}
+.ins-fold>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:16px;cursor:pointer}
+.ins-fold>summary::-webkit-details-marker{display:none}
+.ins-fold>summary>span{flex:1}
+.fold-chev{width:24px;height:24px;fill:var(--muted);transition:transform .35s var(--emph)}
+.ins-fold[open] .fold-chev{transform:rotate(180deg)}
+.ins-fold-b{padding:0 14px 16px}
+.ins-fold[open] .ins-fold-b{animation:sheetIn .35s var(--emph)}
+.ins-fold-b>.panel,body.ui-nothing .ins-fold-b>.panel{margin-top:0;background:transparent;padding:0;border:0!important;box-shadow:none!important}
+.mbars{display:flex;gap:8px;align-items:flex-end;height:150px;padding-top:8px}
+.mbar{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%}
+.mbar-b{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.mbar-b i{display:block;width:70%;max-width:34px;border-radius:8px 8px 4px 4px;min-height:4px}
+.mbar-v{font-size:11.5px;font-weight:700}
+.mbar-l{font-size:12px;color:var(--muted);font-weight:600}.mbar-l.on{color:var(--text)}
+/* six tabs: a little narrower */
+.tab{font-size:11px;min-width:0}.tab .pill{width:46px}.tab.on .pill{width:52px}
+body.ui-nothing .ins-fold{background:color-mix(in srgb,var(--surface) 45%,var(--bg));border:1px solid var(--nd-line)}
 </style>
 </head>
 <body>
@@ -534,6 +611,7 @@ input[type=number]{-moz-appearance:textfield}
   <section class="view" id="v-paydays"></section>
   <section class="view" id="v-goals"></section>
   <section class="view" id="v-plan"></section>
+  <section class="view" id="v-insights"></section>
   <section class="view" id="v-more"></section>
   <section class="view" id="v-bank"></section>
 </main>
@@ -544,6 +622,7 @@ input[type=number]{-moz-appearance:textfield}
   <button class="tab on" data-v="home"><span class="pill"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></span>Home</button>
   <button class="tab" data-v="paydays"><span class="pill"><svg viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg></span>Paydays</button>
   <button class="tab" data-v="goals"><span class="pill"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 10a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></span>Goals</button>
+  <button class="tab" data-v="insights"><span class="pill"><svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></span>Insights</button>
   <button class="tab" data-v="plan"><span class="pill"><svg viewBox="0 0 24 24"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/></svg></span>Buy</button>
   <button class="tab" data-v="more"><span class="pill"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></span>More</button>
 </div></nav>
@@ -1221,7 +1300,7 @@ function potPlanned(a){if(!a.covers)return null;const t=getTodayISO();const item
   return {items,sum:r2(items.reduce((x,i)=>x+effAmt(i.e),0))};}
 const SPACE_IN="acc_matt_starling",SPACE_ID="space_spare_starling";   // the Spare Space lives inside Matt's Starling — Starling's total already includes it
 function updateSpace(after){const r=bankRec(SPACE_ID);const b=openSheet(`<h3>Spare Space</h3><p class="sub">How much is in the Spare Space now? It's part of Matt's Starling, so this doesn't change that balance.</p>
-  <div class="field"><label for="spAmt">In the Space</label><div class="money-in"><span>£</span><input class="inp num" id="spAmt" type="number" inputmode="decimal" step="0.01" value="${r?r.amount:""}"></div></div>
+  <div class="field"><label for="spAmt">In the Space</label><div class="money-inp"><span>£</span><input class="inp num" id="spAmt" type="number" inputmode="decimal" step="0.01" value="${r?r.amount:""}"></div></div>
   <div class="sheet-foot"><button class="btn ghost" id="spCancel">Cancel</button><button class="btn gold" id="spSave">Save</button></div>`);
   b.querySelector("#spCancel").onclick=()=>closeSheet();
   b.querySelector("#spSave").onclick=()=>{const v=parseFloat(b.querySelector("#spAmt").value);if(isNaN(v)){toast("Type an amount");return;}
@@ -1330,7 +1409,11 @@ function notifyAdjustments(){try{if(!native("notifyChanges"))return;const me=set
   const list=state.activity.filter(a=>(a.kind==="adjust"||a.kind==="bug"||a.kind==="bugdone")&&a.who&&a.who!==me).slice(-20).map(a=>({at:a.at,who:a.who,text:a.text,kind:a.kind}));
   if(list.length)window.BudgetNative.notifyChanges(JSON.stringify(list));}catch(e){}}
 function logAct(text){
-  if(!text)return;state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text});
+  if(!text)return;
+  // several changes at once are logged one per line, so the history reads cleanly
+  const parts=Array.isArray(text)?text:String(text).split("; ");
+  if(parts.length>1){parts.forEach(t=>logAct(t));return;}text=parts[0];if(!text)return;
+  state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text});
   if(state.activity.length>160)state.activity.splice(0,state.activity.length-160);
 }
 function fmtHour(h){return h===12?"12pm":h>12?(h-12)+"pm":h+"am";}
@@ -1478,7 +1561,7 @@ function pushReminders(){
     const at=(iso,hour)=>{const d=parseISO(iso);d.setHours(hour,0,0,0);return d.getTime();};
     sortedPaydays().forEach(p=>{
       const unpaid=p.expenses.filter(e=>!e.done);const sum=r2(unpaid.reduce((a,e)=>a+effAmt(e),0));
-      if(p.date>=t&&p.date<=lim)list.push({at:at(p.date,h),title:`${p.name} lands today`,
+      if(p.date>=t&&p.date<=lim)list.push({at:at(p.date,h),sound:"money",title:`${p.name} lands today`,
         text:`${fmtMoney(p.income)} in. `+(unpaid.length?`${unpaid.length} outgoing${unpaid.length===1?"":"s"} to pay (${fmtMoney(sum)}).`:"No outgoings on it yet.")});
       const nudge=addDaysISO(p.date,1);
       if(unpaid.length&&nudge>=t&&nudge<=lim)list.push({at:at(nudge,18),title:`${unpaid.length} outgoing${unpaid.length===1?"":"s"} still unticked`,
@@ -1660,13 +1743,16 @@ let currentView="home";
 let selectedMonth=null;
 const openPaydays=new Set(),openGoals=new Set();
 function go(v,opts={}){
+  // page changes cross-fade with the view-transition API where the phone supports it
+  if(opts.vt&&!opts.noVT&&v!==currentView&&document.startViewTransition&&!matchMedia("(prefers-reduced-motion: reduce)").matches&&!document.body.classList.contains("sheet-open")){
+    document.startViewTransition(()=>go(v,{...opts,noVT:true}));return;}
   currentView=v;
   document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));
   document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.dataset.v===v));
   renderView(v);updateFab();
   if(!opts.keepScroll)window.scrollTo({top:0});
 }
-document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{buzz(6);go(t.dataset.v);});
+document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{buzz(6);go(t.dataset.v,{vt:true});});
 function updateFab(){
   const fab=$("#fab");const map={goals:"New goal"};
   if(map[currentView]){fab.classList.remove("hide");$("#fabLabel").textContent=map[currentView];}else fab.classList.add("hide");
@@ -1700,7 +1786,7 @@ function renderAll(){renderView(currentView);updateBell();pushWidget();}
 let widgetTimer=null;
 /* the app's colours right now (budget gold, or the phone's own), so the widget and the pop-up match */
 function widgetPal(){const cs=getComputedStyle(document.documentElement),cv=k=>{const v=(cs.getPropertyValue(k)||"").trim();return /^#[0-9a-f]{6}$/i.test(v)?v:"";};
-  return {bg:cv("--bg"),surface:cv("--surface"),s2:cv("--surface-2"),s3:cv("--surface-3"),line:cv("--line"),text:cv("--text"),muted:cv("--muted"),faint:cv("--faint"),gold:cv("--gold"),goldInk:cv("--gold-ink"),goldText:cv("--gold-text"),good:cv("--good"),bad:cv("--bad"),light:document.documentElement.dataset.theme==="light"};}
+  return {bg:cv("--bg"),surface:cv("--surface"),s2:cv("--surface-2"),s3:cv("--surface-3"),line:cv("--line"),text:cv("--text"),muted:cv("--muted"),faint:cv("--faint"),gold:cv("--gold"),goldInk:cv("--gold-ink"),goldText:cv("--gold-text"),good:cv("--good"),bad:cv("--bad"),ui:(typeof uiStyle==="function"?uiStyle():"standard"),light:document.documentElement.dataset.theme==="light"};}
 function pushWidget(){try{if(native("setOwner"))window.BudgetNative.setOwner(settings.who||"");}catch(e){}if(!native("setWidgetData"))return;clearTimeout(widgetTimer);widgetTimer=setTimeout(()=>{try{
   const t=getTodayISO(),until=addDaysISO(t,62);const who=settings.who;
   // this phone's own accounts plus the joint ones — no savings, nothing at £0
@@ -1712,7 +1798,22 @@ function pushWidget(){try{if(native("setOwner"))window.BudgetNative.setOwner(set
   const pays=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-1)&&!isRestrictedBuyPayday(p)).slice(0,12).map(p=>({d:p.date,n:p.name,a:Number(p.income)||0}));
   window.BudgetNative.setWidgetData(JSON.stringify({title:who?`${who}'s money`:"In the bank",bank:accs.length?{total,accs:accList,at:latest}:null,items:items.slice(0,200),pays,pal:widgetPal(),at:Date.now()}));
 }catch(e){}},600);}
-function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank})[v]();}
+function renderView(v){({home:renderHome,paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank,insights:renderInsights})[v]();}
+/* ---------- Insights: every graph in one place, each section folds away ---------- */
+function insOpen(k,def){try{const v=localStorage.getItem("budget_ins_"+k);return v===null?def:v==="1";}catch(e){return def;}}
+function renderInsights(){const el=$("#v-insights");if(!el)return;
+  const months=sortedPaydays().map(p=>ymOf(p)).filter((m,i,a)=>a.indexOf(m)===i);const now=getTodayISO().slice(0,7);const mi=Math.max(0,months.indexOf(now));
+  const show=months.slice(Math.max(0,mi-2),mi+4);const tots=show.map(m=>({m,t:monthTotals(m)}));const mx=Math.max(1,...tots.map(x=>Math.abs(x.t.spare)));
+  const sc=miscScore();
+  const sec=(k,title,sub,body,def)=>`<details class="ins-fold" data-k="${k}" ${insOpen(k,def)?"open":""}><summary><span><strong>${title}</strong><br><small class="faint">${sub}</small></span><svg class="fold-chev" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></summary><div class="ins-fold-b">${body}</div></details>`;
+  el.innerHTML=`<div class="lead"><div class="lead-kicker">Insights</div><h1>How the money's doing</h1><p class="lead-sub">Everything with a graph lives here. Tap a section to open or close it.</p></div>
+    ${sec("money","Where it went","Spending, each account, savings",bankInsights(),true)}
+    ${sec("ahead","Coming up","What's left after each payday",forecastChart(forecast())||`<p class="note">Add your bank balances on the Bank page to see what's coming up.</p>`,false)}
+    ${sec("months","Spare month by month","What's left over each month",`<div class="mbars">${tots.map(x=>`<div class="mbar"><span class="mbar-v num ${x.t.spare<0?"neg":""}">${fmtShort(x.t.spare)}</span><span class="mbar-b"><i style="height:${Math.round(Math.abs(x.t.spare)/mx*100)}%;background:${x.t.spare<0?"var(--bad)":"var(--good)"}"></i></span><span class="mbar-l ${x.m===now?"on":""}">${new Date(x.m+"-01T12:00").toLocaleDateString("en-GB",{month:"short"})}</span></div>`).join("")}</div>`,false)}
+    ${sec("misc","Unbudgeted","Level and the last 30 days",`${miscMeter(sc)}<p class="note" style="margin-top:8px">${sc.count} Misc in the last 30 days, ${fmtMoney(sc.sum)}.</p>`,false)}`;
+  el.querySelectorAll("details.ins-fold").forEach(d=>d.addEventListener("toggle",()=>{try{localStorage.setItem("budget_ins_"+d.dataset.k,d.open?"1":"0");}catch(e){}}));
+  el.querySelectorAll("#insChips .chip").forEach(c=>c.onclick=()=>{insightDays=+c.dataset.d;buzz(4);renderInsights();});
+  el.querySelectorAll("[data-ai]").forEach(x=>x.onclick=()=>accountInsights(ACCOUNTS.find(a=>a.id===x.dataset.ai)));}
 const ICON_CARRY='<svg viewBox="0 0 24 24"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>';
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
 
@@ -2527,7 +2628,7 @@ function syncSpendNag(){try{if(native("setSpendNag"))window.BudgetNative.setSpen
 function turnSpendOn(){settings.spendAlerts=true;saveSettings();syncSpendNag();if(!(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();}
 /* ---------- "what's new" after an update ---------- */
 /* ---------- "what's new" — waits in the notification centre after an update; the pop-up only opens when tapped ---------- */
-const WN_VERSION="3.0";
+const WN_VERSION="3.5";
 function wnPending(){return lsGet("budget_wn_read")!==WN_VERSION;}
 let wnOpenedAt=0;
 function whatsNew(){
@@ -2536,29 +2637,30 @@ function whatsNew(){
   const item=(ic,t,d)=>`<div style="display:flex;gap:12px;align-items:flex-start;margin-top:12px"><span style="font-size:22px;line-height:1.2">${ic}</span><span><strong>${t}</strong><br><span class="faint" style="font-size:13px;line-height:1.45">${d}</span></span></div>`;
   const head=t=>`<div class="ins-h" style="margin-top:20px">${t}</div>`;
   const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Budget ${WN_VERSION}</h3><p class="sub">Everything that's changed in this update. Have a read — you can close this after 30 seconds.</p>
-    ${head("Your bank, read for you")}
-    ${item("💳","Spending alerts","When you spend with Monzo, Starling or Revolut, Budget reads the bank's notification. If it matches an outgoing, it's ticked for you. If not, you're asked once a day: link it to an outgoing, or type what it was and add a receipt. If you don't know, it goes in as unbudgeted. Only those three apps are read, and nothing leaves your phone.")}
-    <div class="panel" style="padding:10px 12px;margin-top:8px">${sw("wnSp",spendOn(),"Spending alerts",spendOn()&&!acc&&native("spendAccessOn")?'<span class="neg">Needs notification access — tap Allow below</span>':"On by default — switch off any time in Settings → Bank connections")}
-      ${spendOn()&&!acc&&native("spendAccessOn")?`<button class="btn sm gold" id="wnAcc" style="margin-top:6px">Allow notification access</button>`:""}
-      ${native("overlayOn")?sw("wnOv",ov,"Pop up over other apps",ov&&!ovOk?'<span class="neg">Needs “Display over other apps” — tap Allow below</span>':"A small card the moment you spend something that isn't in the budget"):""}
-      ${native("overlayOn")&&ov&&!ovOk?`<button class="btn sm gold" id="wnOvOk" style="margin-top:6px">Allow display over other apps</button>`:""}</div>
-    ${item("🏦","Paydays land in the right account","On payday the money is added to its account on the Bank page — UC to Joint Starling, Matt's ADP and Carer's Allowance to Matt's Starling, Sev's ADP, Child Benefit and Child Payment to Sev's Monzo. If the bank says a different amount, it's corrected.")}
-    ${item("🔁","Moves between your own accounts","Moving money between your own accounts (like Personal → Joint) moves it on the Bank page, and never needs adding to the budget. Money sent to anyone else does.")}
-    ${item("🧾","Receipts for impulse spends","Spent on something that isn't in the budget? Add the receipt. Forget once and you get a one-time warning, but it's still accepted. Forget again and that one goes in as unbudgeted. The receipt is read and checked, and anything you don't declare — like 20p of a £3.20 spend — is unbudgeted.")}
-    ${head("Unbudgeted spending")}
-    ${item("🚦","Levels for Misc","From 15 Dec, unbudgeted spending (Misc) has five levels, from a warning up to the other person approving it"+(LIZ_OFF?"":" and Liz reviewing everything")+". Each week with nothing unbudgeted takes you down a level. The card on Home shows where you are and how to get back down.")}
-    ${item("📉","Why did a balance go down?","When you lower a balance by hand, the app asks why — a move to another account, an outgoing, Misc, or a typo.")}
-    ${head("The budget")}
-    ${item("🏷️","Which account it came from","Each outgoing can say which account it's paid from. Ticking it takes the money off that account, and unticking puts it back.")}
-    ${item("🗂️","Smarter categories","Fewer things land in Other, and the app learns from the categories you pick.")}
-    ${item("💷","Clearpay rounding","Buying on Clearpay? You're reminded to round up to the nearest pound, and nudged to check the payments 3 working days after the first one's ticked off.")}
-    ${item("🎂","Savings pots","Baby Savings (Sev's Revolut) and Birthday Savings (Matt's Starling) are on the Bank page.")}
-    ${item("📊","Bank insights","Your biggest spending days, how each account is doing, and your savings.")}
-    ${head("Your phone")}
-    ${item("📱","Home-screen widget","Long-press your home screen → Widgets → Budget: your money, what's coming up and the next payday. It and the pop-up use the same colours as the app.")}
-    ${item("🔒","App lock that isn't annoying","Pop into your bank app and back without your fingerprint — choose how long in Settings → This phone.")}
-    ${item("🙈","Private by default","Screenshots and screen recording are blocked. To allow them, use Settings → This phone (it asks for your fingerprint or PIN). Data only leaves the app as a CSV, after a warning.")}
-    ${item("🔑","Stays signed in","No more being signed out of GitHub — the app keeps you signed in and backs off if GitHub is busy.")}
+    ${head("Food and Electric & Gas look after themselves")}
+    ${item("🛒","Running pots","Food and Electric & Gas work as pots: each payment comes off what's left instead of ticking it, and the row shows what's left. Only the Sainsbury's online shop comes off Food by itself — Tesco, cafés and takeaways are asked about. E.ON payments come off Electric & Gas.")}
+    ${item("⇢","Carry over","Anything left rolls on to the next Food (\u201cFood, week 4, 5 & 6\u201d), oldest week spent first and dropping off the name once it's used. Electric & Gas only rolls on within the month — what's left at the end goes back to spare. Tap the blue arrow to see where it went, or Undo.")}
+    ${head("Paydays and the bank")}
+    ${item("⏩","Brought forward by itself","When a payday lands early and the amount matches, it's moved to that day — no button.")}
+    ${item("🏦","Only real money goes in","Your regular paydays are added on their date; anything else (like Christmas money) only when the bank says it's arrived. Money from Sev comes off her Monzo.")}
+    ${item("📜","History that explains itself","Each account's history now says what every change was. If you correct a balance because the app had it wrong, you say why and Matt accepts or rejects it.")}
+    ${item("💰","Spare Space","Matt's Starling shows how much of it is in the Spare Space for days out.")}
+    ${head("Fewer questions")}
+    ${item("🚕","Taxis","Added by themselves — no receipt, never counted as an impulse buy.")}
+    ${item("🤫","Monzo chatter ignored","Pot moves, budget alerts and reminders aren't payments, so they're never asked about. The same payment sent twice is only asked once, and anything already paid is cleared from the list.")}
+    ${item("↩️","Not spending","Paying someone back or moving money? Tap Not spending and it just comes off the balance.")}
+    ${head("Misc and treats")}
+    ${item("🐞","App errors","Think a Misc is the app's fault? Report it — it doesn't count while Matt checks, and only stays off if he accepts it.")}
+    ${item("🎉","30 days clean","Thirty days with no Misc at level 0 gets confetti and a nudge to treat yourselves.")}
+    ${head("Buying")}
+    ${item("💳","Spread the payments","Clearpay, Zilch and Zilch Boost can spread payments over your paydays instead of all on one day. Nothing but food can go on the Best Start Food Card, and the pay-later limits never go above the real ones.")}
+    ${head("Looks and feel")}
+    ${item("📊","Insights tab","All the graphs now live on their own Insights tab, each in a section you can fold away — the other pages are roomier.")}
+    ${item("📱","Matches your phone","Matt's phone gets a One UI layout — big airy titles and rounded groups. Sev's gets a Nothing layout — flat outlined cards, a dot-matrix bar and the red dot. Same fonts and colours; change it in Settings → Display → Layout.")}
+    ${item("🌊","Smoother everywhere","Sheets, pages, taps, switches and toasts all move on the same smooth curves. The pop-up over other apps has been redesigned — the amount is big and clear with the shop underneath, and the bank has its own colour dot. It glides in, can be swiped away, and shows a thin bar counting down until it tucks itself away.")}
+    ${item("🎨","Colours that match","The pop-up, widget and notifications all use the app's own colours and follow light or dark straight away.")}
+    ${item("🔔","Sounds you can tell apart","Each kind of notification has its own sound, so you know what it is without looking: a coin dropping into a piggy bank for a spend, a ka-ching when a payday lands, a soft chime for reminders, a shop-door bell when you leave a shop, a pop for changes from the other phone and a low two-tone for app error reports. They stay quiet when the phone is on silent or vibrate.")}
+    ${item("✨","Polish","Every screen checked in light and dark for both of you — no squashed buttons, tidier notifications and wording throughout.")}
     <div class="sheet-foot"><button class="btn gold wide" id="wnOk" disabled>Got it</button></div>`,{tall:true,locked:true});
   const ok=b.querySelector("#wnOk");
   const tick=()=>{if(!document.body.contains(ok))return;const left=Math.ceil((30000-(Date.now()-wnOpenedAt))/1000);
@@ -2570,7 +2672,7 @@ function whatsNew(){
   on("#wnAcc",()=>window.BudgetNative.openSpendAccess());
   on("#wnOv",()=>{const w=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(w);if(w&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();re();});
   on("#wnOvOk",()=>window.BudgetNative.openOverlaySettings());
-  ok.onclick=()=>{if(ok.disabled)return;lsSet("budget_wn_read",WN_VERSION);wnOpenedAt=0;closeSheet(true);updateBell();toast("Enjoy 3.0 ✨");};
+  ok.onclick=()=>{if(ok.disabled)return;lsSet("budget_wn_read",WN_VERSION);wnOpenedAt=0;closeSheet(true);updateBell();toast("Enjoy 3.5 ✨");};
 }
 function spendQ(){try{return JSON.parse(localStorage.getItem("budget_spend_q")||"[]");}catch(e){return [];}}
 function setSpendQ(a){try{localStorage.setItem("budget_spend_q",JSON.stringify(a.slice(-200)));}catch(e){}}
@@ -2774,7 +2876,7 @@ function carryOver(){const t=getTodayISO();const lines=[];
     if(fixed&&fixed.length){adjQuiet=true;try{commit(()=>fixed.forEach(([m,l])=>{const x=state.paydays.flatMap(p=>p.expenses).find(y=>y.id===m.id);if(x&&!x.carriedNames){x.label=carryName(l,x.label);x.carriedNames=[l];x.carry=true;}}),null,false,"");}finally{adjQuiet=false;}}}
   const any=sortedPaydays().some(p=>p.expenses.some(e=>e.carry&&!isLocked(e)));if(!any)return;
   adjQuiet=true;try{commit(()=>{for(let k=0;k<12&&pass();k++);},null,false,"");}finally{adjQuiet=false;}
-  if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} things carried over to the next payday`);}}
+  if(lines.length){lines.forEach(l=>logAct(l));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} things carried over`);}}
 /* ---------- undo a carry over: puts both outgoings back exactly as they were, and turns carry over off so it doesn't happen again ---------- */
 function undoCarry(eid){let src,srcP;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid){src=e;srcP=p;}}));const u=src&&src.carryUndo;
   if(!u){toast("Can't undo this one — it was carried over before undo was added");return;}
@@ -2858,13 +2960,13 @@ function processSpends(){
   if(!got.length)return;
   const revs=got.filter(sp=>revKind(sp));got=got.filter(sp=>!revKind(sp));
   if(revs.length){const q=spendQ();const lines=[];commit(()=>revs.forEach(sp=>lines.push(handleReversal(sp,q))),null,false,"");setSpendQ(q);
-    if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} reversals sorted`);}}
+    if(lines.length){lines.forEach(l=>logAct(l));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} reversals sorted`);}}
   if(!got.length)return;
   // money in, and moves between your own accounts, only change the Bank page — they're never asked about
   const moves=got.filter(sp=>sp.kind==="in"||partyWho(sp.merchant)||partyAcc(sp,notifAcc(sp)));
   if(moves.length){const lines=[];
     commit(()=>moves.forEach(sp=>{const l=moneyMove(sp);if(l)lines.push(l);}),null,false,"");
-    if(lines.length){logAct(lines.join("; "));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}
+    if(lines.length){lines.forEach(l=>logAct(l));saveState();renderAll();toast(lines.length===1?lines[0]:`${lines.length} bank changes added`);}
     if(newIncomeQs.length){const q=spendQ();newIncomeQs.forEach(x=>{if(!q.some(y=>y.id===x.id))q.unshift(x);});setSpendQ(q);newIncomeQs=[];renderAll();
       setTimeout(()=>{if(!$("#sheet").classList.contains("on"))sortSpend(0);},1200);}}
   const q=spendQ();const linked=[];const taxis=[];
@@ -3058,10 +3160,7 @@ function accountInsights(a){
     b.querySelectorAll("#acChips .chip").forEach(c=>c.onclick=()=>{accDays=+c.dataset.d;buzz(4);draw();});};
   draw();
 }
-function renderBank(){
-  const el=$("#v-bank");const bt=bankTotal(),fc=forecast();
-  const row=a=>{const r=bankRec(a.id),ok=canEdit(a);return `<button class="brow ${ok?"":"locked"}" data-acc="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span class="bmain"><span class="bname">${a.savings?accName(a):a.who}${a.savings?` <span class="faint" style="font-weight:500;font-size:13px">· ${a.bank}</span>`:""}</span><span class="bmeta">${r?`${agoText(r.at)}${r.by?" · "+esc(r.by):""}`:"not set yet"}${a.id===SPACE_IN&&bankRec(SPACE_ID)?`<br>${fmtMoney(bankRec(SPACE_ID).amount)} of it in Spare Space`:""}${(()=>{const pp=potPlanned(a);return pp&&pp.items.length?`<br>+${fmtMoney(pp.sum)} planned · ${esc((()=>{const m=new Map();pp.items.forEach(i=>{const l=i.e.label.replace(/\s*\(.*\)$/,"");const k=l.toLowerCase().replace(/'s\b/g,"");if(!m.has(k))m.set(k,l);});return [...m.values()].slice(0,3).join(", ");})())}`:a.covers?`<br>${a.id==="acc_baby_revolut"?"Umay's birthday, Umay savings…":"Matt's and Sev's birthdays"}`:"";})()}</span></span><span class="bamt num ${r&&r.amount<0?"neg":""}">${r?fmtMoney(r.amount):"—"}</span>${ok?'<svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>':'<svg class="chev" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg>'}</button>`;};
-  const group=(title,list)=>`<div class="bgroup"><div class="bgroup-h"><span>${title}</span><span class="num">${fmtShort(r2(list.reduce((x,a)=>x+((bankRec(a.id)||{}).amount||0),0)))}</span></div><div class="rows">${list.map(row).join("")}</div></div>`;
+function forecastChart(fc){
   let chart="";
   if(fc){const pts=fc.pts;const W=320,H=90;const vals=pts.map(x=>x.bal);const mn=Math.min(0,...vals),mx=Math.max(1,...vals);
     const X=i=>pts.length<2?0:i/(pts.length-1)*W,Y=v=>H-6-(v-mn)/(mx-mn||1)*(H-12);
@@ -3069,12 +3168,18 @@ function renderBank(){
       <svg class="bal-line" style="height:90px" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${pts.map((x,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(x.bal).toFixed(1)).join(" ")}" fill="none" stroke="var(--gold)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
       <div class="kv"><span>After outgoings still to go out</span><span class="num ${pts[0].bal<0?"neg":""}">${fmtMoney(pts[0].bal)}</span></div>
       ${pts.slice(1,5).map(x=>`<div class="kv"><span>After ${esc(x.p.name)}, ${fmtDayMonth(x.date)}</span><span class="num ${x.bal<0?"neg":""}">${fmtMoney(x.bal)}</span></div>`).join("")}</div>`;}
+  return chart;}
+function renderBank(){
+  const el=$("#v-bank");const bt=bankTotal(),fc=forecast();
+  const row=a=>{const r=bankRec(a.id),ok=canEdit(a);return `<button class="brow ${ok?"":"locked"}" data-acc="${a.id}"><span class="bdot" style="background:${BANK_COLOR[a.bank]}"></span><span class="bmain"><span class="bname">${a.savings?accName(a):a.who}${a.savings?` <span class="faint" style="font-weight:500;font-size:13px">· ${a.bank}</span>`:""}</span><span class="bmeta">${r?`${agoText(r.at)}${r.by?" · "+esc(r.by):""}`:"not set yet"}${a.id===SPACE_IN&&bankRec(SPACE_ID)?`<br>${fmtMoney(bankRec(SPACE_ID).amount)} of it in Spare Space`:""}${(()=>{const pp=potPlanned(a);return pp&&pp.items.length?`<br>+${fmtMoney(pp.sum)} planned · ${esc((()=>{const m=new Map();pp.items.forEach(i=>{const l=i.e.label.replace(/\s*\(.*\)$/,"");const k=l.toLowerCase().replace(/'s\b/g,"");if(!m.has(k))m.set(k,l);});return [...m.values()].slice(0,3).join(", ");})())}`:a.covers?`<br>${a.id==="acc_baby_revolut"?"Umay's birthday, Umay savings…":"Matt's and Sev's birthdays"}`:"";})()}</span></span><span class="bamt num ${r&&r.amount<0?"neg":""}">${r?fmtMoney(r.amount):"—"}</span>${ok?'<svg class="chev" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>':'<svg class="chev" viewBox="0 0 24 24"><path d="M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9V6z"/></svg>'}</button>`;};
+  const group=(title,list)=>`<div class="bgroup"><div class="bgroup-h"><span>${title}</span><span class="num">${fmtShort(r2(list.reduce((x,a)=>x+((bankRec(a.id)||{}).amount||0),0)))}</span></div><div class="rows">${list.map(row).join("")}</div></div>`;
   el.innerHTML=`<div class="pagebar"><button class="ibtn" id="bkBack" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><span>Bank accounts</span></div>
     <div class="lead" style="padding-top:2px"><div class="lead-kicker">Spending money across ${bt?bt.count:0} account${bt&&bt.count===1?"":"s"}</div><h1><span class="amt num">${bt?fmtMoney(bt.amount):"—"}</span></h1>
     <p class="lead-sub">Tap an account to see how it's doing and update it.${settings.who?"":" Set whose phone this is in More → This phone first."}</p></div>
     ${group("Monzo",ACCOUNTS.filter(a=>a.bank==="Monzo"&&!a.savings))}${group("Starling",ACCOUNTS.filter(a=>a.bank==="Starling"&&!a.savings))}${group("Savings",ACCOUNTS.filter(a=>a.savings))}
-    <p class="note" style="margin-top:8px">Savings accounts aren't counted in the spending money or the outlook. Only Sev can update the Revolut pots; only Matt can update Birthday Savings.</p>${bankInsights()}${chart}`;
-  el.querySelectorAll("#insChips .chip").forEach(c=>c.onclick=()=>{insightDays=+c.dataset.d;buzz(4);renderBank();});
+    <p class="note" style="margin-top:8px">Savings accounts aren't counted in the spending money or the outlook. Only Sev can update the Revolut pots; only Matt can update Birthday Savings.</p>
+    <button class="menu-item" id="bkIns" style="margin-top:12px"><span style="font-size:20px">📊</span><span style="flex:1;text-align:left"><strong>Insights</strong><br><small class="faint">Where it went, how each account is doing and what's coming up</small></span></button>`;
+  {const bi=el.querySelector("#bkIns");if(bi)bi.onclick=()=>go("insights",{vt:true});}
   $("#bkBack").onclick=()=>go("home");
   el.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>{const a=ACCOUNTS.find(y=>y.id===x.dataset.acc);if(state.bankLog.filter(l=>l.acc===a.id).length>=2||!canEdit(a))accountInsights(a);else accountAmount(a);});
   el.querySelectorAll("[data-ai]").forEach(x=>x.onclick=()=>accountInsights(ACCOUNTS.find(a=>a.id===x.dataset.ai)));
@@ -3961,7 +4066,7 @@ function loanOptions(amt,mode){
   const plan=plans[mode]||null;const end=plan&&plan[plan.length-1].p.date;
   return {fast,plans,mode,plan,end,over:!!(end&&end>addMonthsISO(getTodayISO(),3)),moves:mode==="fast"&&fast?fast.moves:[]};
 }
-const LOAN_MODES=[["fast","Fastest"],[1,"1 month"],[2,"2 months"],[3,"3 months"],[6,"6 months"]];
+const LOAN_MODES=[["fast","Fastest"],[1,"1 mo"],[2,"2 mo"],[3,"3 mo"],[6,"6 mo"]];
 function getQuote(){try{const q=JSON.parse(localStorage.getItem("budget_loan_quote")||"null");return q&&Date.now()-q.at<6*36e5?q:(q&&setQuote(null),null);}catch(e){return null;}}
 function setQuote(q){try{if(q)localStorage.setItem("budget_loan_quote",JSON.stringify(q));else localStorage.removeItem("budget_loan_quote");}catch(e){}}
 function loanQuote(fresh){
@@ -4228,7 +4333,7 @@ const MORE={
       ${native("setScreenshotsAllowed")?sw("shotSw",window.BudgetNative.screenshotsAllowed(),"Allow screenshots",window.BudgetNative.screenshotsAllowed()?'<span class="neg">Screenshots and screen recording are allowed — switch off when you\'re done</span>':"Blocked to keep your money private. Turning this on asks for your fingerprint or PIN."):""}
       ${lockAvail()?sw("lockSw",lockOn(),"App lock",(()=>{const g=native("getLockGrace")?window.BudgetNative.getLockGrace():0;return g?`Fingerprint, face or PIN when you open it — or come back after ${g<60?g+" min":"an hour"} away`:"Fingerprint, face or PIN every time you leave and come back";})())
         +(lockOn()&&!native("setLockGrace")?`<p class="note" style="margin:6px 0 0">To choose how long before it asks again, install the latest app update — it'll be offered when you next open the app, or tap below.</p><button class="btn sm" id="lockUpd" style="margin-top:6px">Check for update</button>`:"")+(lockOn()&&native("setLockGrace")?`<div class="field" style="margin:6px 0 0"><label>Ask again after being in another app for</label><div class="seg" id="lockGrace">${[[0,"Straight away"],[1,"1 min"],[5,"5 min"],[15,"15 min"],[60,"1 hour"]].map(([m,l])=>`<button data-m="${m}" class="${window.BudgetNative.getLockGrace()===m?"on":""}">${l}</button>`).join("")}</div></div>`:""):""}`;},
-    wire(r,on){r.querySelectorAll("#whoSeg button").forEach(b=>b.onclick=()=>{settings.who=b.dataset.w;saveSettings();pushReminders();renderMore();});
+    wire(r,on){r.querySelectorAll("#whoSeg button").forEach(b=>b.onclick=()=>{settings.who=b.dataset.w;saveSettings();applyTheme();pushReminders();renderAll();renderMore();});
       on("#remSw",()=>{if(settings.reminders&&native("notificationsAllowed")&&!window.BudgetNative.notificationsAllowed()){window.BudgetNative.askNotifications();return;}
         settings.reminders=!settings.reminders;saveSettings();if(settings.reminders&&native("askNotifications"))window.BudgetNative.askNotifications();pushReminders();renderMore();});
       r.querySelectorAll("#remHour button").forEach(b=>b.onclick=()=>{settings.reminderHour=+b.dataset.h;saveSettings();pushReminders();renderMore();});
@@ -4272,12 +4377,14 @@ const MORE={
       <button class="btn gold wide" id="newRule" style="margin-top:14px">New repeating outgoing</button>`;},
     wire(r,on){on("#newRule",()=>ruleForm(null));r.querySelectorAll("[data-rule]").forEach(b=>b.onclick=()=>ruleForm(b.dataset.rule));}},
   display:{t:"Display",
-    st(){return `${phoneColours()?(settings.colours==="phone"?"Phone colours · ":"Budget gold · "):""}${settings.theme[0].toUpperCase()+settings.theme.slice(1)} theme · ${({100:"normal",115:"large",130:"larger"})[settings.textSize||100]} text`;},
+    st(){return `${phoneColours()?(settings.colours==="phone"?"Phone colours · ":"Budget gold · "):""}${settings.theme[0].toUpperCase()+settings.theme.slice(1)} theme · ${({oneui:"One UI",nothing:"Nothing",standard:"Standard"})[uiStyle()]} layout · ${({100:"normal",115:"large",130:"larger"})[settings.textSize||100]} text`;},
     html(){return `${phoneColours()?`<div class="field"><label>Colours</label><div class="seg" id="palSeg"><button data-c="phone" class="${settings.colours==="phone"?"on":""}">From my phone</button><button data-c="budget" class="${settings.colours!=="phone"?"on":""}">Budget gold</button></div></div>`:""}
       <div class="field"><label>Theme</label><div class="seg" id="themeSeg">${["system","dark","light"].map(t=>`<button data-t="${t}" class="${settings.theme===t?"on":""}">${t[0].toUpperCase()+t.slice(1)}</button>`).join("")}</div></div>
+      <div class="field"><label>Layout</label><div class="seg" id="uiSeg">${[["auto","Auto"],["oneui","One UI"],["nothing","Nothing"]].map(([v,l])=>`<button data-u="${v}" class="${(settings.uiStyle||"auto")===v?"on":""}">${l}</button>`).join("")}</div></div>
       <div class="field"><label>Text size</label><div class="seg" id="sizeSeg">${[[100,"Normal"],[115,"Large"],[130,"Larger"]].map(([v,l])=>`<button data-z="${v}" class="${(settings.textSize||100)===v?"on":""}">${l}</button>`).join("")}</div></div>
       <div style="margin-top:8px">${sw("hidePaid",settings.hidePaid,"Hide paid outgoings in paydays")}${sw("haptics",settings.haptics,"Vibrate on taps")}${native("setKeepScreenOn")?sw("awake",settings.keepAwake,"Keep screen on","For a tablet on the wall — stays lit and syncs every few minutes"):""}</div>`;},
     wire(r,on){r.querySelectorAll("#palSeg button").forEach(b=>b.onclick=()=>{settings.colours=b.dataset.c;saveSettings();applyTheme();renderAll();renderMore();});
+      r.querySelectorAll("#uiSeg button").forEach(b=>b.onclick=()=>{settings.uiStyle=b.dataset.u;saveSettings();applyTheme();renderAll();renderMore();r.querySelectorAll("#uiSeg button").forEach(x=>x.classList.toggle("on",x===b));});
       r.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{settings.theme=b.dataset.t;saveSettings();applyTheme();renderMore();});
       r.querySelectorAll("#sizeSeg button").forEach(b=>b.onclick=()=>{settings.textSize=+b.dataset.z;saveSettings();applyTextSize();renderMore();});
       on("#hidePaid",()=>{settings.hidePaid=!settings.hidePaid;saveSettings();renderMore();});
@@ -4576,7 +4683,9 @@ function applyPalette(t){
       "--gold":c.accent1_600,"--gold-ink":"#FFFFFF","--gold-soft":hexA(c.accent1_600,.13),"--gold-text":c.accent1_700};
   Object.entries(m).forEach(([k,v])=>root.style.setProperty(k,v));return m["--bg"];
 }
+function uiStyle(){const u=settings.uiStyle||"auto";return u==="auto"?(settings.who==="Sev"?"nothing":settings.who==="Matt"?"oneui":"standard"):u;}
 function applyTheme(){
+  document.body.classList.remove("ui-oneui","ui-nothing");const us=uiStyle();if(us!=="standard")document.body.classList.add("ui-"+us);
   const t=settings.theme==="system"?(mq&&mq.matches?"light":"dark"):settings.theme;
   document.documentElement.dataset.theme=t;
   const bg=applyPalette(t)||(t==="light"?"#F4F3FA":"#14172E");

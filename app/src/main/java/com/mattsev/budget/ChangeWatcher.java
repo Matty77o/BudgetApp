@@ -114,10 +114,10 @@ public class ChangeWatcher extends JobService {
                     seen.add(path); changed = true;
                     NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
                     if (nm == null) continue;
-                    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Budget changes from the other phone", NotificationManager.IMPORTANCE_DEFAULT));
+                    Sounds.ensure(c);
                     Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open_action", "lizinbox");
-                    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
-                    b.setSmallIcon(R.drawable.ic_notify).setContentTitle("Liz has sent her review").setContentText("Tap to read her conclusion and anything she's asked for.")
+                    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, Sounds.CH_CHANGE) : new Notification.Builder(c);
+                    b.setSmallIcon(R.drawable.ic_notify).setColor(Pal.load(c).gold).setContentTitle("Liz has sent her review").setContentText("Tap to read her conclusion and anything she's asked for.")
                      .setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 7714, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
                     nm.notify(path.hashCode(), b.build());
                 }
@@ -161,13 +161,14 @@ public class ChangeWatcher extends JobService {
             prefs(c).edit().putLong("adj_seen", newest).apply();
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
-            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Budget changes from the other phone", NotificationManager.IMPORTANCE_DEFAULT));
+            Sounds.ensure(c);
             Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open_action", "centre");
             PendingIntent pi = PendingIntent.getActivity(c, 7713, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             for (JSONObject a : fresh) {
                 String text = a.optString("text"), who = a.optString("who");
-                Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
-                b.setSmallIcon(R.drawable.ic_notify).setContentTitle("liz".equals(a.optString("kind")) ? "Liz has reviewed the budget" : "bug".equals(a.optString("kind")) ? who + " reported an app error" : "bugdone".equals(a.optString("kind")) ? "App error report" : who + " changed the budget").setContentText(text)
+                boolean isBug = "bug".equals(a.optString("kind")) || "bugdone".equals(a.optString("kind"));
+                Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, isBug ? Sounds.CH_BUG : Sounds.CH_CHANGE) : new Notification.Builder(c);
+                b.setSmallIcon(R.drawable.ic_notify).setColor(Pal.load(c).gold).setContentTitle("liz".equals(a.optString("kind")) ? "Liz has reviewed the budget" : "bug".equals(a.optString("kind")) ? who + " reported an app error" : "bugdone".equals(a.optString("kind")) ? "App error report" : who + " changed the budget").setContentText(text)
                  .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setWhen(a.optLong("at")).setShowWhen(true)
                  .setGroup("budget_changes").setContentIntent(pi);
                 nm.notify((int) (a.optLong("at") % 100000000L), b.build());

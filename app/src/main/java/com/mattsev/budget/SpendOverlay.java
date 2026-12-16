@@ -12,6 +12,10 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -62,8 +66,15 @@ public class SpendOverlay {
             hide(wm);
             View v = LayoutInflater.from(ctx).inflate(R.layout.overlay_spend, null);
             String money = NumberFormat.getCurrencyInstance(Locale.UK).format(amount);
-            ((TextView) v.findViewById(R.id.ov_sub)).setText("Budget · just spent on " + bank);
-            ((TextView) v.findViewById(R.id.ov_title)).setText(merchant == null || merchant.isEmpty() ? money : money + " at " + merchant);
+            Pal pal0 = Pal.load(ctx);
+            int bankCol = "Monzo".equalsIgnoreCase(bank) ? 0xFFFF6B5E : "Starling".equalsIgnoreCase(bank) ? 0xFF8B6CF0 : "Revolut".equalsIgnoreCase(bank) ? 0xFF4F8CFF : pal0.gold;
+            android.text.SpannableStringBuilder sub = new android.text.SpannableStringBuilder("Just spent  ");
+            int dotAt = sub.length(); sub.append("● ").append(bank == null || bank.isEmpty() ? "your bank" : bank);
+            sub.setSpan(new android.text.style.ForegroundColorSpan(bankCol), dotAt, dotAt + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ((TextView) v.findViewById(R.id.ov_sub)).setText(sub);
+            ((TextView) v.findViewById(R.id.ov_title)).setText(money);
+            TextView mer = v.findViewById(R.id.ov_merchant);
+            if (merchant == null || merchant.trim().isEmpty()) mer.setVisibility(View.GONE); else mer.setText("at " + merchant.trim());
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
@@ -74,16 +85,44 @@ public class SpendOverlay {
             Pal pal = Pal.load(ctx);
             float dp = ctx.getResources().getDisplayMetrics().density;
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{pal.s2, pal.surface, pal.light ? pal.surface : pal.bg});
-            bg.setCornerRadius(26 * dp); bg.setStroke(Math.max(1, Math.round(dp)), pal.line);
+            boolean nothing = "nothing".equals(pal.ui);
+            bg.setCornerRadius(28 * dp); bg.setStroke(Math.max(1, Math.round(dp)), pal.line);
+            if (nothing) { bg.setColors(new int[]{pal.bg, pal.bg}); bg.setCornerRadius(24 * dp); bg.setStroke(Math.max(1, Math.round(dp)), Pal.mix(pal.bg, pal.text, 0.22f)); }   // Nothing OS: flat and outlined
             card.setBackground(bg);
+            ((TextView) v.findViewById(R.id.ov_merchant)).setTextColor(pal.text);
             ((TextView) v.findViewById(R.id.ov_title)).setTextColor(pal.text);
             ((TextView) v.findViewById(R.id.ov_sub)).setTextColor(pal.muted);
             ((TextView) v.findViewById(R.id.ov_msg)).setTextColor(pal.muted);
-            ((TextView) v.findViewById(R.id.ov_x)).setTextColor(pal.faint);
+            TextView xb = v.findViewById(R.id.ov_x); xb.setTextColor(pal.muted);
+            android.graphics.drawable.GradientDrawable xbg = new android.graphics.drawable.GradientDrawable(); xbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            if (nothing) xbg.setStroke(Math.max(1, Math.round(dp)), Pal.mix(pal.bg, pal.text, 0.22f)); else xbg.setColor(pal.light ? pal.s2 : pal.s3);
+            xb.setBackground(xbg);
             TextView later = v.findViewById(R.id.ov_later), go = v.findViewById(R.id.ov_go);
-            android.graphics.drawable.GradientDrawable lb = new android.graphics.drawable.GradientDrawable(); lb.setCornerRadius(18 * dp); lb.setColor(pal.s3); later.setBackground(lb); later.setTextColor(pal.text);
-            android.graphics.drawable.GradientDrawable gb = new android.graphics.drawable.GradientDrawable(); gb.setCornerRadius(18 * dp); gb.setColor(pal.gold); go.setBackground(gb); go.setTextColor(pal.goldInk);
-            Runnable close = () -> { card.animate().translationY(-card.getHeight() - 200).alpha(0f).setDuration(220).withEndAction(() -> hide(wm)).start(); };
+            android.graphics.drawable.GradientDrawable lb = new android.graphics.drawable.GradientDrawable(); lb.setCornerRadius(23 * dp); if (nothing) lb.setStroke(Math.max(1, Math.round(dp)), Pal.mix(pal.bg, pal.text, 0.28f)); else lb.setColor(pal.light ? pal.s2 : pal.s3); later.setBackground(lb); later.setTextColor(pal.text);
+            android.graphics.drawable.GradientDrawable gb = new android.graphics.drawable.GradientDrawable(); gb.setCornerRadius(23 * dp); gb.setColor(pal.gold); go.setBackground(gb); go.setTextColor(pal.goldInk);
+            // motion: emphasized curves (same feel as the app's sheets)
+            PathInterpolator emph = new PathInterpolator(0.2f, 0f, 0f, 1f), accel = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+            final boolean[] closing = {false};
+            Runnable close = () -> { if (closing[0]) return; closing[0] = true;
+                card.animate().cancel(); card.animate().translationY(-card.getHeight() - 60 * dp).alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(220).setInterpolator(accel).withEndAction(() -> hide(wm)).start(); };
+            // a thin bar in the accent colour shows how long until it tucks itself away
+            View bar = new View(ctx);
+            android.graphics.drawable.GradientDrawable barBg = new android.graphics.drawable.GradientDrawable(); barBg.setCornerRadius(2 * dp); barBg.setColor(pal.gold); bar.setBackground(barBg);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(3 * dp)); blp.topMargin = Math.round(12 * dp);
+            ((LinearLayout) card).addView(bar, blp); bar.setPivotX(0f); bar.setAlpha(0.85f);
+            // swipe it up (or sideways) to dismiss
+            final float[] down = {0, 0};
+            card.setOnTouchListener((tv, e) -> {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: down[0] = e.getRawX(); down[1] = e.getRawY(); return false;
+                    case MotionEvent.ACTION_MOVE: { float dy = Math.min(0, e.getRawY() - down[1]), dx = e.getRawX() - down[0];
+                        if (Math.abs(dy) > 8 * dp || Math.abs(dx) > 8 * dp) { card.setTranslationY(dy); card.setTranslationX(dx * 0.6f); card.setAlpha(1f - Math.min(0.6f, (Math.abs(dy) + Math.abs(dx)) / (300 * dp))); return true; } return false; }
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: { float dy = e.getRawY() - down[1], dx = e.getRawX() - down[0];
+                        if (dy < -60 * dp || Math.abs(dx) > 110 * dp) { close.run(); return true; }
+                        if (Math.abs(dy) > 8 * dp || Math.abs(dx) > 8 * dp) { card.animate().translationY(0).translationX(0).alpha(1f).setDuration(260).setInterpolator(emph).start(); return true; }
+                        return false; }
+                }
+                return false; });
             v.findViewById(R.id.ov_x).setOnClickListener(x -> close.run());
             v.findViewById(R.id.ov_later).setOnClickListener(x -> close.run());
             View.OnClickListener open = x -> {
@@ -93,9 +132,11 @@ public class SpendOverlay {
             v.findViewById(R.id.ov_go).setOnClickListener(open);
             card.setOnClickListener(open);
             wm.addView(v, lp);
+            Sounds.coin(ctx);
             current = v;
-            card.setTranslationY(-400f); card.setAlpha(0f);
-            card.animate().translationY(0f).alpha(1f).setDuration(320).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            card.setTranslationY(-90 * dp); card.setAlpha(0f); card.setScaleX(0.94f); card.setScaleY(0.94f);
+            card.animate().translationY(0f).alpha(1f).scaleX(1f).scaleY(1f).setDuration(460).setInterpolator(emph).start();
+            bar.animate().scaleX(0f).setStartDelay(460).setDuration(15000 - 460).setInterpolator(new android.view.animation.LinearInterpolator()).start();
             new Handler(Looper.getMainLooper()).postDelayed(() -> { if (current == v) close.run(); }, 15000);
         } catch (Exception ignored) {}
     }
