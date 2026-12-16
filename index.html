@@ -1596,7 +1596,16 @@ function explainDrop(a,amount,logId){
         :`<div class="menu-item" style="opacity:.5;cursor:default"><span style="font-size:20px">✏️</span><span style="flex:1;text-align:left"><strong>I typed it wrong last time</strong><br><small class="faint">${esc(ta.why)}</small></span></div>`;})()}
     </div>`,{locked:true});
   const rest=(used)=>{const left=r2(amount-used);if(left>=0.5)setTimeout(()=>{toast(`${fmtMoney(left)} still to explain`);explainDrop(a,left,logId);},700);};
-  b.querySelector('[data-k="appwrong"]').onclick=()=>{closeSheet(true);commit(()=>noteDrop(logId,{type:"correction",amount}),null,false,`${settings.who||""} corrected ${accName(a)} by ${fmtMoney(amount)} — the app had it wrong`);toast("Corrected — nothing added to the budget");};
+  b.querySelector('[data-k="appwrong"]').onclick=()=>{closeSheet(true);setTimeout(()=>{
+    const b2=openSheet(`<h3>What did the app get wrong?</h3><p class="sub">${esc(accName(a))} went down ${fmtMoney(amount)}. Say why the app had it wrong — Matt checks it. While he's checking it doesn't count as Misc; if he rejects it, it does.</p>
+      <div class="field"><label for="afWhy">Why</label><textarea class="inp" id="afWhy" rows="4" placeholder="e.g. It took Sev's transfer from her Starling instead of her Monzo"></textarea></div>
+      <div class="sheet-foot"><button class="btn ghost" id="afX">Back</button><button class="btn gold" id="afOk">Send to Matt</button></div>`);
+    b2.querySelector("#afX").onclick=()=>{closeSheet(true);setTimeout(()=>explainDrop(a,amount,logId),200);};
+    b2.querySelector("#afOk").onclick=()=>{const why=b2.querySelector("#afWhy").value.trim();if(why.length<10){toast("Say a bit more about what went wrong");return;}
+      const me=settings.who||"";const id=uid("fix");
+      commit(()=>{noteDrop(logId,{type:"correction",amount,fix:id});state.reviews.push({id,kind:"bankfix",acc:a.id,amount:r2(amount),at:Date.now(),by:me,why,bug:{why,by:me,at:Date.now(),status:"pending",noFixNeeded:true}});},null,false,"");
+      bugAct(`${me} corrected ${accName(a)} by ${fmtMoney(amount)} — says the app had it wrong: ${why}`,"bug");saveState();notifyAdjustments();closeSheet(true);
+      toast(me==="Matt"?"Saved — accept or reject it on the Unbudgeted page":"Sent to Matt's phone — it doesn't count as Misc while he checks");};},220);};
   b.querySelector('[data-k="transfer"]').onclick=()=>{closeSheet(true);
     const b2=openSheet(`<h3>Moved ${fmtMoney(amount)} to…</h3><p class="sub">It'll be added to that account's balance too.</p><div style="margin-top:10px">${others.map(x=>{const r=bankRec(x.id);return `<button class="menu-item" data-to="${x.id}" style="display:flex;align-items:center;gap:12px"><span class="bdot" style="background:${BANK_COLOR[x.bank]}"></span><span style="flex:1;text-align:left">${esc(accName(x))}</span><span class="num faint">${r?fmtMoney(r.amount):"not set"}</span></button>`;}).join("")}</div>
       <div class="field" style="margin-top:10px"><label for="trAmt">How much was moved?</label><div class="money-inp"><span>£</span><input class="inp num" id="trAmt" type="number" inputmode="decimal" step="0.01" value="${amount.toFixed(2)}"></div></div>
@@ -1966,11 +1975,13 @@ const MISC_LEVELS=[
   {n:4,name:"Approval",color:"#E5484D",up:"£150 unbudgeted",asks:"As level 3, plus the other person has to approve it."},
   {n:5,name:LIZ_OFF?"Over £500":"Accountant review",color:"#B4232A",up:"£500 unbudgeted",asks:LIZ_OFF?"As level 4 — over £500 unbudgeted in 30 days.":"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."}];
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
-const MISC_SHORT=["","Say why","+ receipt","+ statement","+ OK","+ to Liz"];
+const MISC_SHORT=["","Say why","+ receipt","+ statement","+ OK","+ to Liz"];if(typeof LIZ_OFF!=="undefined"&&LIZ_OFF)MISC_SHORT[5]="+ OK";
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
   state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;if(bugExcused(e))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
+  bankFixes().forEach(r=>{if(r.bug&&r.bug.status==="rejected"&&r.at>=st)out.push(fixAsEvent(r));});
   return out.sort((a,b)=>a.at-b.at);}
-function miscExcused(){const out=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(isMiscLabel(e.label)&&bugExcused(e))out.push({p,e,at:(e.misc&&e.misc.at)||e.paidAt||0});}));return out;}
+function miscExcused(){const out=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(isMiscLabel(e.label)&&bugExcused(e))out.push({p,e,at:(e.misc&&e.misc.at)||e.paidAt||0});}));
+  bankFixes().forEach(r=>{if(!r.bug||r.bug.status!=="rejected")out.push(fixAsEvent(r));});return out;}
 function miscRecent(days){const t=Date.now()-days*864e5;return miscEvents().filter(x=>x.at>=t);}
 /* Shared by both of you. Unbudgeted spending in the last 30 days sets the level; every full week with no Misc drops it one level. */
 /* Warning lasts for up to 5 small Misc (under £25 in all); a big one jumps straight up by amount */
@@ -2411,7 +2422,9 @@ function celebrateStreak(force){const sc=miscScore();if(sc.level&&!force)return;
    Accepted: doesn't count — as long as a fixed version of the app comes out within a day; if not, it counts again. */
 const APP_BUILD=Number("__APP_BUILD__")||0;   // set to the publish time when the web app goes out
 const BUG_FIX_TIME=864e5;
-function bugExcused(e){const b=e.misc&&e.misc.bug;return !!b&&(b.status==="accepted"||b.status==="fixed");}
+function bugExcused(e){const b=e.misc&&e.misc.bug;return !!b&&(b.status==="pending"||b.status==="accepted"||b.status==="fixed");}
+function bankFixes(){return (state.reviews||[]).filter(r=>r.kind==="bankfix");}
+function fixAsEvent(r){const acc=ACCOUNTS.find(x=>x.id===r.acc);return {p:null,fix:r,at:r.at,e:{id:r.id,label:"Misc",amount:r.amount,done:true,misc:{at:r.at,by:r.by,reason:`Balance correction — ${acc?accName(acc):"account"} down ${fmtMoney(r.amount)}`,why:r.why,bug:r.bug}}};}
 function bugAct(text,kind){state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text,kind});}
 function checkBugFixes(){const now=Date.now();const ch=[];
   state.paydays.forEach(p=>p.expenses.forEach(e=>{const b=e.misc&&e.misc.bug;if(!b||b.status!=="accepted")return;
@@ -2430,13 +2443,18 @@ function reportBug(eid){let E;state.paydays.forEach(p=>p.expenses.forEach(e=>{if
     const me=settings.who||"";commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid&&e.misc)e.misc.bug={why,by:me,at:Date.now(),status:"pending"};}));},null,false,"");
     bugAct(`${me} reported an app error on ${fmtMoney(effAmt(E))} (${(E.misc&&E.misc.reason)||E.label}): ${why}`,"bug");saveState();notifyAdjustments();
     toast(me==="Matt"?"Bug report added — accept or reject it below":"Sent to Matt's phone");miscCentre();};}
-function decideBug(eid,ok){const me=settings.who||"";let E;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid)E=e;}));if(!E||!E.misc||!E.misc.bug)return;
+function decideBug(eid,ok){const me=settings.who||"";const fx=bankFixes().find(r=>r.id===eid);
+  if(fx){commit(()=>{const r=state.reviews.find(x=>x.id===eid);r.bug.status=ok?"fixed":"rejected";r.bug.decidedAt=Date.now();r.bug.decidedBy=me;},null,false,"");
+    bugAct(ok?`Matt accepted the balance correction (${fmtMoney(fx.amount)}) — it doesn't count as Misc`:`Matt rejected the balance correction (${fmtMoney(fx.amount)}) — it counts as Misc`,"bugdone");saveState();notifyAdjustments();
+    toast(ok?"Accepted — it doesn't count as Misc":"Rejected — it counts as Misc");miscCentre();return;}
+  let E;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid)E=e;}));if(!E||!E.misc||!E.misc.bug)return;
   commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid){e.misc.bug.status=ok?"accepted":"rejected";e.misc.bug.decidedAt=Date.now();e.misc.bug.decidedBy=me;}}));},null,false,"");
   bugAct(ok?`Matt accepted the app error report on ${fmtMoney(effAmt(E))} — it won't count as Misc if the app's fixed by ${new Date(Date.now()+BUG_FIX_TIME).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}`:`Matt rejected the app error report on ${fmtMoney(effAmt(E))} — it stays as Misc`,"bugdone");saveState();notifyAdjustments();
   toast(ok?"Accepted — get it fixed within a day":"Rejected — it stays as Misc");miscCentre();}
 function bugLine(e,me){const b=e.misc&&e.misc.bug;
   if(!b)return `<button class="btn sm ghost" data-bug="${e.id}">App error?</button>`;
-  const st={pending:"🐞 Bug report waiting for Matt",accepted:`🐞 Accepted — needs fixing by ${new Date(b.decidedAt+BUG_FIX_TIME).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}`,fixed:"✅ App fixed — doesn't count",rejected:"🐞 Rejected — counts as Misc",expired:"⏰ Not fixed in time — counts as Misc"}[b.status]||"";
+  if(b.noFixNeeded&&b.status==="fixed")return `<span class="faint" style="font-size:12.5px;align-self:center">✅ Accepted — doesn't count</span>`;
+  const st={pending:"🐞 Waiting for Matt — doesn't count yet",accepted:`🐞 Accepted — needs fixing by ${new Date(b.decidedAt+BUG_FIX_TIME).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}`,fixed:"✅ App fixed — doesn't count",rejected:"🐞 Rejected — counts as Misc",expired:"⏰ Not fixed in time — counts as Misc"}[b.status]||"";
   return `<span class="faint" style="font-size:12.5px;align-self:center">${st}</span>${b.status==="pending"&&me==="Matt"?`<button class="btn sm gold" data-bugok="${e.id}">Accept</button><button class="btn sm ghost" data-bugno="${e.id}">Reject</button>`:""}`;}
 /* ---------- the unbudgeted page ---------- */
 function miscCentre(){
@@ -2475,7 +2493,7 @@ function statementCheck(){const me=settings.who||"";const accs=ACCOUNTS.filter(a
 function miscOpenPopup(force){
   const sc=miscScore();if(!sc.started&&!force)return;const me=settings.who||"";
   const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me);const revs=me==="Matt"?pendingReviews():[];
-  const bugs=me==="Matt"?state.paydays.flatMap(p=>p.expenses).filter(e=>e.misc&&e.misc.bug&&e.misc.bug.status==="pending"):[];
+  const bugs=me==="Matt"?[...state.paydays.flatMap(p=>p.expenses).filter(e=>e.misc&&e.misc.bug&&e.misc.bug.status==="pending"),...bankFixes().filter(r=>r.bug&&r.bug.status==="pending")]:[];
   if(bugs.length&&!$("#sheet").classList.contains("on")){miscCentre();return;}
   if(!sc.level&&!toApprove.length&&!revs.length&&!force)return;if($("#sheet").classList.contains("on"))return;
   const L=MISC_LEVELS[sc.level];
