@@ -2630,6 +2630,7 @@ function carryName(from,to,raw){if(!raw){from=tidyCarryName(from);to=tidyCarryNa
   if(b&&!a&&w(from)===w(b[1]))return to;
   const parts=(to||"").split(" & ");return parts.some(x=>x.trim().toLowerCase()===(from||"").trim().toLowerCase())?to:`${from} & ${to}`;}
 /* ---------- "Carry over to the next payday": once the next payday arrives, anything unpaid moves along, and anything left unspent goes with it ---------- */
+const ELEC_RE=/^\s*electric(ity)?\s*(&|and)\s*gas\b/i;
 const AUTO_CARRY_RE=/^\s*(food\b|electric(ity)?\s*(&|and)\s*gas\b)/i;   // these always work as running pots
 function carryOver(){const t=getTodayISO();const lines=[];
   {const s=sortedPaydays();const heal=[];s.forEach((p,i)=>{const prev=s.slice(0,i).reverse().find(q=>q.date<p.date);
@@ -2641,12 +2642,19 @@ function carryOver(){const t=getTodayISO();const lines=[];
     if(need.length){adjQuiet=true;try{commit(()=>need.forEach(e=>e.carry=true),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
     s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=l=>Math.max(0,...((l||"").match(/\d+/g)||[]).map(Number));
-      p.expenses.slice().sort((a,b)=>wk(a.label)-wk(b.label)).forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined||!p.expenses.includes(e))return;
+      p.expenses.slice().sort((a,b)=>wk(a.label)-wk(b.label)).forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined||e.monthEnd||!p.expenses.includes(e))return;
         const base=sameNameKey;   // "Food, week 5" ↔ "Food, week 6", "Electric & Gas" ↔ "Electric and Gas"
         // a later week paid from this same payday takes it straight away (Food, week 5 → Food, week 6); otherwise it waits for the next payday
         const later=p.expenses.filter(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label)&&wk(x.label)>wk(e.label)).sort((a,b)=>wk(a.label)-wk(b.label))[0];
         const laterOk=later&&payOn(p)<=t?later:null;   // weeks in a payday that hasn't come yet stay as they are
         let n=laterOk?p:null;
+        // Electric & Gas only rolls on within the month; what's left at the end of the month goes back to spare
+        if(!n&&ELEC_RE.test(e.label||"")){const ahead=s.slice(i+1).filter(q=>q.date>p.date&&ymOf(q)===ymOf(p)&&!isRestrictedBuyPayday(q));const has=q=>q.expenses.some(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
+          n=ahead.find(q=>payOn(q)<=t&&has(q))||null;
+          if(!n){if(ahead.some(has)||t.slice(0,7)<=ymOf(p))return;
+            const spent=e.done?effAmt(e):(e.spent||0),left=r2((Number(e.amount)||0)-spent);e.monthEnd=true;
+            if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}
+            if(left>0.004){lines.push(`${fmtMoney(left)} left on ${e.label} for ${new Date(p.date+"T12:00").toLocaleDateString("en-GB",{month:"long"})} — back to spare`);}moved=true;return;}}
         if(!n){const ahead=s.slice(i+1).filter(q=>q.date>p.date&&q.date<=addDaysISO(p.date,62)&&(catOf(e)==="food"||!isRestrictedBuyPayday(q)));const has=q=>q.expenses.some(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
           n=ahead.find(q=>payOn(q)<=t&&has(q))||null;
           if(!n){if(ahead.some(has))return;const nx2=catOf(e)==="food"?nx:s.slice(i+1).find(q=>q.date>p.date&&!isRestrictedBuyPayday(q));if(!nx2||payOn(nx2)>t)return;n=nx2;}}
