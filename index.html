@@ -576,6 +576,20 @@ body.ui-nothing .chk{border-width:1.5px}
 .seg button{padding-inline:6px;font-size:clamp(12px,3.6vw,14px)}
 .sheet-foot .btn{font-size:clamp(13px,3.9vw,15px);padding-inline:12px}
 
+
+/* One UI: a floating, rounded nav bar that hovers above the page, frosted, like Samsung's own apps */
+@media (max-width:599px){
+  body.ui-oneui{--nav-h:82px}
+  body.ui-oneui nav.tabs{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));padding-bottom:0;border-radius:32px;max-width:536px;margin:0 auto;
+    background:color-mix(in srgb,var(--surface) 82%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
+    border:1px solid color-mix(in srgb,var(--text) 8%,transparent);box-shadow:0 8px 28px rgba(0,0,0,.22),0 1px 3px rgba(0,0,0,.12);
+    transition:transform .45s var(--emph),opacity .3s var(--emph)}
+  body.ui-oneui .tabs-in{height:64px;padding:0 4px}
+  body.ui-oneui .tab{gap:2px}
+  body.ui-oneui .tab .pill{height:30px}
+  body.ui-oneui.sheet-open nav.tabs{transform:translateY(130%);opacity:0}
+  body.ui-oneui .fab{bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom))}
+}
 /* 3.5 Insights page */
 .ins-fold{background:var(--surface);border-radius:24px;margin-top:10px;overflow:hidden}
 .ins-fold>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:16px;cursor:pointer}
@@ -1810,10 +1824,17 @@ function renderInsights(){const el=$("#v-insights");if(!el)return;
     ${sec("money","Where it went","Spending, each account, savings",bankInsights(),true)}
     ${sec("ahead","Coming up","What's left after each payday",forecastChart(forecast())||`<p class="note">Add your bank balances on the Bank page to see what's coming up.</p>`,false)}
     ${sec("months","Spare month by month","What's left over each month",`<div class="mbars">${tots.map(x=>`<div class="mbar"><span class="mbar-v num ${x.t.spare<0?"neg":""}">${fmtShort(x.t.spare)}</span><span class="mbar-b"><i style="height:${Math.round(Math.abs(x.t.spare)/mx*100)}%;background:${x.t.spare<0?"var(--bad)":"var(--good)"}"></i></span><span class="mbar-l ${x.m===now?"on":""}">${new Date(x.m+"-01T12:00").toLocaleDateString("en-GB",{month:"short"})}</span></div>`).join("")}</div>`,false)}
+    ${(()=>{const accs=ACCOUNTS.filter(a=>{const st=accStats(a,90);return st&&st.all.length>=2;});if(!accs.length)return sec("acc","Each account","A closer look at one account at a time",`<p class="note">Each account's insights appear after a few balance updates.</p>`,false);
+      const cur=accs.find(a=>a.id===insAcc)||accs.find(a=>!a.savings&&a.who===settings.who)||accs[0];insAcc=cur.id;
+      return sec("acc","Each account","A closer look at one account at a time",`<div class="chips hscroll" id="insAccPick" style="margin:0 0 6px;flex-wrap:nowrap;overflow-x:auto">${accs.map(a=>`<button class="chip ${a.id===cur.id?"on":""}" data-acc="${a.id}"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:6px"></i>${esc(accName(a))}</button>`).join("")}</div><div id="insAccBody">${accInsHTML(cur)}</div>`,false);})()}
     ${sec("misc","Unbudgeted","Level and the last 30 days",`${miscMeter(sc)}<p class="note" style="margin-top:8px">${sc.count} Misc in the last 30 days, ${fmtMoney(sc.sum)}.</p>`,false)}`;
   el.querySelectorAll("details.ins-fold").forEach(d=>d.addEventListener("toggle",()=>{try{localStorage.setItem("budget_ins_"+d.dataset.k,d.open?"1":"0");}catch(e){}}));
   el.querySelectorAll("#insChips .chip").forEach(c=>c.onclick=()=>{insightDays=+c.dataset.d;buzz(4);renderInsights();});
-  el.querySelectorAll("[data-ai]").forEach(x=>x.onclick=()=>accountInsights(ACCOUNTS.find(a=>a.id===x.dataset.ai)));}
+  el.querySelectorAll("#insAccPick .chip").forEach(c=>c.onclick=()=>{insAcc=c.dataset.acc;buzz(4);renderInsights();});
+  el.querySelectorAll("#acChips .chip").forEach(c=>c.onclick=()=>{accDays=+c.dataset.d;buzz(4);renderInsights();});
+  {const pk=el.querySelector("#insAccPick"),on=pk&&pk.querySelector(".chip.on");if(on)pk.scrollLeft=on.offsetLeft-(pk.clientWidth-on.offsetWidth)/2;}
+  // "By account" rows open that account's own insights further down
+  el.querySelectorAll("[data-ai]").forEach(x=>x.onclick=()=>{insAcc=x.dataset.ai;try{localStorage.setItem("budget_ins_acc","1");}catch(e){}buzz(4);renderInsights();const d=el.querySelector('details[data-k="acc"]');if(d){d.open=true;d.scrollIntoView({behavior:"smooth",block:"start"});}});}
 const ICON_CARRY='<svg viewBox="0 0 24 24"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>';
 const ICON_CHECK='<svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
 
@@ -2655,8 +2676,8 @@ function whatsNew(){
     ${head("Buying")}
     ${item("💳","Spread the payments","Clearpay, Zilch and Zilch Boost can spread payments over your paydays instead of all on one day. Nothing but food can go on the Best Start Food Card, and the pay-later limits never go above the real ones.")}
     ${head("Looks and feel")}
-    ${item("📊","Insights tab","All the graphs now live on their own Insights tab, each in a section you can fold away — the other pages are roomier.")}
-    ${item("📱","Matches your phone","Matt's phone gets a One UI layout — big airy titles and rounded groups. Sev's gets a Nothing layout — flat outlined cards, a dot-matrix bar and the red dot. Same fonts and colours; change it in Settings → Display → Layout.")}
+    ${item("📊","Insights tab","All the graphs now live on their own Insights tab, each in a section you can fold away — including each account's own graph and ins and outs (pick the account at the top). Tapping an account on the Bank page shows its balance and history, with a button to its insights.")}
+    ${item("📱","Matches your phone","Matt's phone gets a One UI layout — big airy titles, rounded groups and a floating, frosted nav bar. Sev's gets a Nothing layout — flat outlined cards, a dot-matrix bar and the red dot. Same fonts and colours; change it in Settings → Display → Layout.")}
     ${item("🌊","Smoother everywhere","Sheets, pages, taps, switches and toasts all move on the same smooth curves. The pop-up over other apps has been redesigned — the amount is big and clear with the shop underneath, and the bank has its own colour dot. It glides in, can be swiped away, and shows a thin bar counting down until it tucks itself away.")}
     ${item("🎨","Colours that match","The pop-up, widget and notifications all use the app's own colours and follow light or dark straight away.")}
     ${item("🔔","Sounds you can tell apart","Each kind of notification has its own sound, so you know what it is without looking: a coin dropping into a piggy bank for a spend, a ka-ching when a payday lands, a soft chime for reminders, a shop-door bell when you leave a shop, a pop for changes from the other phone and a low two-tone for app error reports. They stay quiet when the phone is on silent or vibrate.")}
@@ -3127,18 +3148,9 @@ function accStats(a,days){
 function sparkSVG(pts,W,H,cls){if(pts.length<2)return "";const t0=pts[0].t,t1=pts[pts.length-1].t;const vals=pts.map(p=>p.v);const mn=Math.min(0,...vals),mx=Math.max(1,...vals);
   const X=t=>(t-t0)/((t1-t0)||1)*W,Y=v=>H-3-(v-mn)/((mx-mn)||1)*(H-6);let d="";pts.forEach((p,i)=>{d+=i?`H${X(p.t).toFixed(1)}V${Y(p.v).toFixed(1)}`:`M0,${Y(p.v).toFixed(1)}`;});
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;display:block" aria-hidden="true">${mn<0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bad)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`:""}<path d="${d}" fill="none" stroke="${cls||"var(--gold)"}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;}
-function accountInsights(a){
-  const draw=()=>{const r=bankRec(a.id),st=accStats(a,accDays);const ok=canEdit(a);const dd=t=>new Date(t).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
-    const bt=bankTotal();const share=!a.savings&&r&&bt&&bt.amount>0?Math.round(r.amount/bt.amount*100):null;
-    let next=null;if(a.savings){if(a.covers){const pp=potPlanned(a);next=pp&&pp.items.filter(i=>i.p.date>=getTodayISO()).sort((x,y)=>x.p.date.localeCompare(y.p.date))[0];}else if(a.id==="acc_umay_revolut"){const nx=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!e.done&&isFundBill(e)&&p.date>=getTodayISO())nx.push({p,e});}));next=nx[0];}}
-    const hist=st?[...st.all].reverse().slice(0,8):[];
-    const body=`<h3><i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:8px;vertical-align:2px"></i>${esc(accName(a))}</h3>
-      <p class="sub">${r?`Updated ${agoText(r.at)}${r.by?" by "+esc(r.by):""}`:"Not set yet"}${ok?"":` · only ${a.editors.join(" or ")} can update it`}</p>
-      <div class="num" style="font-size:34px;font-weight:800;margin:8px 0 2px">${r?fmtMoney(r.amount):"—"}</div>
-      ${share!==null?`<div class="faint" style="font-size:13px">${share}% of your spending money right now</div>`:""}
-      ${next?`<div class="faint" style="font-size:13px">Next in: ${fmtMoney(effAmt(next.e))} on ${fmtDayMonth(next.p.date)} (${esc(next.e.label)})</div>`:""}
-      ${a.id===SPACE_IN?`<div class="panel" style="padding:12px 14px;margin:12px 0 4px;display:flex;align-items:center;gap:10px"><span style="flex:1"><strong>Spare Space</strong> <span class="num">${bankRec(SPACE_ID)?fmtMoney(bankRec(SPACE_ID).amount):"—"}</span><br><small class="faint">Part of this balance — spare money for days out, not savings${bankRec(SPACE_ID)?` · ${agoText(bankRec(SPACE_ID).at)}`:""}</small></span>${ok?`<button class="btn sm ghost" id="spaceUpd" type="button">Update</button>`:""}</div>`:""}
-      ${!st||st.all.length<2?`<p class="note" style="margin-top:14px">Insights for this account appear after a few balance updates.</p>`:`
+let insAcc=null;
+function accInsHTML(a){const r=bankRec(a.id),st=accStats(a,accDays);const dd=t=>new Date(t).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+  return `${!st||st.all.length<2?`<p class="note" style="margin-top:14px">Insights for this account appear after a few balance updates.</p>`:`
       <div class="chips" id="acChips" style="margin:14px 0 8px">${[[7,"7 days"],[30,"30 days"],[90,"3 months"]].map(([d,l])=>`<button class="chip ${accDays===d?"on":""}" data-d="${d}">${l}</button>`).join("")}</div>
       <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="num ${st.chg<0?"neg":st.chg>0?"pos":""}" style="font-size:20px;font-weight:800">${st.chg>=0?"+":"−"}${fmtMoney(Math.abs(st.chg))}</span><span class="faint" style="font-size:12.5px">${st.start>Date.now()-accDays*864e5+864e5?"since "+new Date(st.start).toLocaleDateString("en-GB",{day:"numeric",month:"short"}):"last "+(accDays===90?"3 months":accDays+" days")}</span></div>
       <div style="margin:8px 0 12px">${sparkSVG(st.pts,320,80,BANK_COLOR[a.bank])}</div>
@@ -3150,14 +3162,26 @@ function accountInsights(a){
         ${st.bigDown?`<div class="kv"><span>Biggest drop</span><span class="num">−${fmtMoney(st.bigDown.d)} <small class="faint">${dd(st.bigDown.t)}</small></span></div>`:""}
         ${st.bigUp?`<div class="kv"><span>Biggest top-up</span><span class="num">+${fmtMoney(st.bigUp.d)} <small class="faint">${dd(st.bigUp.t)}</small></span></div>`:""}
         <div class="kv"><span>Updates</span><span class="num">${st.updates}${st.updates?` · every ${Math.max(1,Math.round(st.span/st.updates))} day${Math.round(st.span/st.updates)>1?"s":""} or so`:""}</span></div>
-      </div>
-      <div class="ins-sec"><div class="ins-h">History</div>${hist.map((x,i)=>{const prev=hist[i+1];const d=prev?r2(x.amount-prev.amount):null;
-        return `<div class="kv"><span>${dd(x.at)}<br><small class="faint">${new Date(x.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}${x.by?" · "+esc(x.by):""}${x.why?`<br>${esc(String(x.why).replace(/ \((Starling|Monzo|Revolut) notification\)/,""))}`:x.auto?"":"<br>Balance typed in"}</small></span><span class="num">${fmtMoney(x.amount)}${d?` <small class="${d>0?"pos":"neg"}">${d>0?"+":"−"}${fmtShort(Math.abs(d))}</small>`:""}</span></div>`;}).join("")}</div>`}
+      </div>`}`;}
+function accountInsights(a){
+  const draw=()=>{const r=bankRec(a.id),st=accStats(a,accDays);const ok=canEdit(a);const dd=t=>new Date(t).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+    const bt=bankTotal();const share=!a.savings&&r&&bt&&bt.amount>0?Math.round(r.amount/bt.amount*100):null;
+    let next=null;if(a.savings){if(a.covers){const pp=potPlanned(a);next=pp&&pp.items.filter(i=>i.p.date>=getTodayISO()).sort((x,y)=>x.p.date.localeCompare(y.p.date))[0];}else if(a.id==="acc_umay_revolut"){const nx=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!e.done&&isFundBill(e)&&p.date>=getTodayISO())nx.push({p,e});}));next=nx[0];}}
+    const hist=st?[...st.all].reverse().slice(0,8):[];
+    const body=`<h3><i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${BANK_COLOR[a.bank]};margin-right:8px;vertical-align:2px"></i>${esc(accName(a))}</h3>
+      <p class="sub">${r?`Updated ${agoText(r.at)}${r.by?" by "+esc(r.by):""}`:"Not set yet"}${ok?"":` · only ${a.editors.join(" or ")} can update it`}</p>
+      <div class="num" style="font-size:34px;font-weight:800;margin:8px 0 2px">${r?fmtMoney(r.amount):"—"}</div>
+      ${share!==null?`<div class="faint" style="font-size:13px">${share}% of your spending money right now</div>`:""}
+      ${next?`<div class="faint" style="font-size:13px">Next in: ${fmtMoney(effAmt(next.e))} on ${fmtDayMonth(next.p.date)} (${esc(next.e.label)})</div>`:""}
+      ${a.id===SPACE_IN?`<div class="panel" style="padding:12px 14px;margin:12px 0 4px;display:flex;align-items:center;gap:10px"><span style="flex:1"><strong>Spare Space</strong> <span class="num">${bankRec(SPACE_ID)?fmtMoney(bankRec(SPACE_ID).amount):"—"}</span><br><small class="faint">Part of this balance — spare money for days out, not savings${bankRec(SPACE_ID)?` · ${agoText(bankRec(SPACE_ID).at)}`:""}</small></span>${ok?`<button class="btn sm ghost" id="spaceUpd" type="button">Update</button>`:""}</div>`:""}
+      ${hist.length>1?`<div class="ins-sec"><div class="ins-h">History</div>${hist.map((x,i)=>{const prev=hist[i+1];const d=prev?r2(x.amount-prev.amount):null;
+        return `<div class="kv"><span>${dd(x.at)}<br><small class="faint">${new Date(x.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}${x.by?" · "+esc(x.by):""}${x.why?`<br>${esc(String(x.why).replace(/ \((Starling|Monzo|Revolut) notification\)/,""))}`:x.auto?"":"<br>Balance typed in"}</small></span><span class="num">${fmtMoney(x.amount)}${d?` <small class="${d>0?"pos":"neg"}">${d>0?"+":"−"}${fmtShort(Math.abs(d))}</small>`:""}</span></div>`;}).join("")}</div>`:""}
+      ${st&&st.all.length>=2?`<button class="menu-item" id="aiIns" style="margin-top:12px"><span style="font-size:20px">📊</span><span style="flex:1;text-align:left"><strong>See its insights</strong><br><small class="faint">Graph, ins and outs, biggest drops</small></span></button>`:""}
       <div class="sheet-foot"><button class="btn ghost" id="aiClose">Close</button>${ok?`<button class="btn gold" id="aiUpd">Update balance</button>`:""}</div>`;
     const b=openSheet(body,{tall:true});
     b.querySelector("#aiClose").onclick=closeSheet;const u=b.querySelector("#aiUpd");if(u)u.onclick=()=>{closeSheet();setTimeout(()=>accountAmount(a),220);};
     {const sp=b.querySelector("#spaceUpd");if(sp)sp.onclick=()=>{closeSheet();setTimeout(()=>updateSpace(()=>renderBank()),220);};}
-    b.querySelectorAll("#acChips .chip").forEach(c=>c.onclick=()=>{accDays=+c.dataset.d;buzz(4);draw();});};
+    {const gi=b.querySelector("#aiIns");if(gi)gi.onclick=()=>{insAcc=a.id;closeSheet();setTimeout(()=>{go("insights",{vt:true});setTimeout(()=>{const d=document.querySelector('#v-insights details[data-k="acc"]');if(d){d.open=true;d.scrollIntoView({behavior:"smooth",block:"start"});}},350);},220);};}};
   draw();
 }
 function forecastChart(fc){
