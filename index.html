@@ -1246,7 +1246,9 @@ function migrateLimits(){
     let oldOwed=0;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!e.done&&pr.re.test(e.label||""))oldOwed+=Number(e.amount)||0;}));
     L.available=r2(L.limit-oldOwed);L.limit=r2(L.available+bnplOwed(L.id));L.v=2;});
 }
-function bnplLimit(pid){return state.bnplLimits.find(x=>x.id===pid)||null;}
+function bnplLimit(pid){const L=state.bnplLimits.find(x=>x.id===pid)||null;
+  if(L){const pr=PROVIDERS.find(x=>x.id===pid);if(pr&&L.limit>pr.cap)L.limit=pr.cap;}   // never above the real limit (pennies of rounding crept in)
+  return L;}
 function bnplAvailable(pid,onDate){const L=bnplLimit(pid);if(!L)return null;return r2(L.limit-bnplOwed(pid,onDate||null));}
 
 /* ---------- bank balance forecast ---------- */
