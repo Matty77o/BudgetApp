@@ -1485,7 +1485,7 @@ function pushReminders(){
       for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(19,30,0,0);
         list.push({at:d.getTime(),title:"A gentle reminder 💜",text:"If you feel the urge to gamble, tell Matt and move the money somewhere safe as soon as you can. If you feel okay, still let Matt know so you can keep working on it together. You can also call GamCare free, 24/7: 0808 8020 133."});}}}
   lsSet("budget_rem_list",JSON.stringify(list.filter(x=>x.at>Date.now()).map(x=>({at:x.at,title:x.title,text:x.text}))));
-  cpChecks().filter(x=>!x.done).forEach(x=>list.push({at:x.at,title:"Check Clearpay",text:`Check Clearpay and adjust the payments if needed for ${x.item}.`}));
+  cpChecks().filter(x=>!x.done&&cpAt(x)).forEach(x=>list.push({at:cpAt(x),title:"Check Clearpay",text:`Check Clearpay and adjust the payments if needed for ${x.item}.`}));
   try{window.BudgetNative.setReminders(JSON.stringify(list.filter(x=>x.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,60)));}catch(e){}
 }
 
@@ -1501,7 +1501,7 @@ function toast(msg,undoable){
 }
 $("#snackBtn").onclick=()=>{if(!undoSnapshot)return;state=undoSnapshot;undoSnapshot=null;saveState();renderAll();$("#snack").classList.remove("on");buzz(8);};
 /** Run a change. If msg is given, show a snackbar with Undo. */
-function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();noteAdjustments(snap);const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
+function commit(fn,msg,undoable=true,log){const snap=clone(state);fn();noteAdjustments(snap);const paidAsk=syncPaidToBank(snap);normaliseState();applyRecurring();logAct(log===undefined?msg:log);saveState();scheduleReminders();pushShops();if(cpChecks().some(x=>!x.done))pushReminders();renderAll();if(msg){undoSnapshot=undoable?snap:null;toast(msg,undoable);}
   if(paidAsk.length)setTimeout(()=>askPaidFrom(paidAsk),msg?900:300);}
 
 /* ---------- outgoings ↔ bank accounts ----------
@@ -2464,7 +2464,7 @@ function whatsNew(){
     ${head("The budget")}
     ${item("🏷️","Which account it came from","Each outgoing can say which account it's paid from. Ticking it takes the money off that account, and unticking puts it back.")}
     ${item("🗂️","Smarter categories","Fewer things land in Other, and the app learns from the categories you pick.")}
-    ${item("💷","Clearpay rounding","Buying on Clearpay? You're reminded to round up to the nearest pound, and nudged to check the payments 3 working days later.")}
+    ${item("💷","Clearpay rounding","Buying on Clearpay? You're reminded to round up to the nearest pound, and nudged to check the payments 3 working days after the first one's ticked off.")}
     ${item("🎂","Savings pots","Baby Savings (Sev's Revolut) and Birthday Savings (Matt's Starling) are on the Bank page.")}
     ${item("📊","Bank insights","Your biggest spending days, how each account is doing, and your savings.")}
     ${head("Your phone")}
@@ -3752,7 +3752,7 @@ function renderPlanner(){
         if(saving)state.goals.push({id:uid("g"),name:plan.name,target:r2(plan.allocations.reduce((x,a)=>x+a.amount,0)),keywords:[],expenseIds:ids,exact:true,custom:true,deadline:plan.readyBy});},
         saving?`Saving for ${plan.name} — ready by ${fmtDayMonth(plan.readyBy)}`:`Added ${plan.allocations.length} payment${plan.allocations.length===1?"":"s"}`,true,
         saving?`Started saving for ${plan.name} (${fmtMoney(plan.allocations.reduce((x,a)=>x+a.amount,0))}, ready ${fmtDayMonth(plan.readyBy)})`:undefined);
-      if(cpCheck){const d=addCpCheck(cpCheck);setTimeout(()=>toast(`Reminder set for ${d.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})} to check Clearpay`),2600);}
+      if(cpCheck){addCpCheck(cpCheck,ids[0]);setTimeout(()=>toast("You'll be reminded to check Clearpay 3 working days after the first payment is ticked off"),2600);}
       cpRounded=null;cpAnswered=null;
       $("#planItemName").value="";$("#planItemPrice").value="";delete $("#planOpts").dataset.manual;
       if(saving)go("goals");else{selectedMonth=ymOf(first);go("paydays");scrollToPayday(first.id);}};
@@ -3792,19 +3792,25 @@ function cpRoundPrompt(then){
   b.querySelector("#cpNo").onclick=()=>{cpAnswered=String(price);cpRounded=null;closeSheet();drawPlanner();if(then)setTimeout(then,200);};
   b.querySelector("#cpAdj").onclick=()=>{buzz(10);inp.value=up.toFixed(2);cpAnswered=String(up);cpRounded={orig:price,rounded:up};drawPlanner();
     const b2=openSheet(`<h3>Rounded up to ${fmtMoney(up)}</h3><p class="sub">We've rounded it up to the nearest pound. Clearpay will refund the difference (${fmtMoney(r2(up-price))}), so please amend the payments if needed.</p>
-      <p class="note">When you add it, you'll get a reminder 3 working days later to check Clearpay and adjust the payments.</p>
+      <p class="note">You'll get a reminder to check Clearpay and adjust the payments 3 working days after the first payment is ticked off.</p>
       <div class="sheet-foot"><button class="btn gold" id="cpOk">OK</button></div>`);
     b2.querySelector("#cpOk").onclick=()=>{closeSheet();if(then)setTimeout(then,200);};};
 }
 function cpChecks(){try{return JSON.parse(localStorage.getItem("budget_cp_checks")||"[]");}catch(e){return [];}}
 function setCpChecks(a){try{localStorage.setItem("budget_cp_checks",JSON.stringify(a));}catch(e){}}
-function addCpCheck(item){const d=addWorkingDays(new Date(),3);d.setHours(10,0,0,0);
-  setCpChecks([...cpChecks().filter(x=>!x.done),{id:uid("cp"),item,at:d.getTime()}]);pushReminders();return d;}
-function dueCpCheck(){const now=Date.now();const list=cpChecks();const due=list.filter(x=>!x.done&&x.at<=now);if(!due.length||$("#sheet").classList.contains("on"))return;
+/* the Clearpay check is 3 working days after the FIRST payment is ticked off (that's when the refund lands), not after adding it */
+function addCpCheck(item,exId){setCpChecks([...cpChecks().filter(x=>!x.done),{id:uid("cp"),item,ex:exId}]);pushReminders();}
+function cpExp(id){for(const p of state.paydays)for(const e of p.expenses)if(e.id===id)return e;return null;}
+function cpAt(x){let id=x.ex;
+  if(!id){const m=sortedPaydays().flatMap(p=>p.expenses).find(e=>/clearpay/i.test(e.label||"")&&/\b1\/4\b/.test(e.label||"")&&(e.label||"").toLowerCase().includes(String(x.item||"").toLowerCase()));if(m)id=m.id;}
+  if(x.snooze)return x.snooze;
+  const e=id&&cpExp(id);if(!e){return x.at||null;}
+  if(!e.done||!e.paidAt)return null;const d=addWorkingDays(new Date(e.paidAt),3);d.setHours(10,0,0,0);return d.getTime();}
+function dueCpCheck(){const now=Date.now();const list=cpChecks();const due=list.filter(x=>{if(x.done)return false;const a=cpAt(x);return a&&a<=now;});if(!due.length||$("#sheet").classList.contains("on"))return;
   const latest=due[due.length-1];
   const b=openSheet(`<h3>Check Clearpay</h3><p class="sub">Check the Clearpay app and adjust the payments if needed for <strong>${esc(latest.item)}</strong> — the rounding difference should have been refunded by now.</p>
     <div class="sheet-foot"><button class="btn ghost" id="cpcLater">Later</button><button class="btn gold" id="cpcDone">Done</button></div>`);
-  b.querySelector("#cpcLater").onclick=()=>{setCpChecks(list.map(x=>due.includes(x)?{...x,at:now+3*36e5}:x));pushReminders();closeSheet();};
+  b.querySelector("#cpcLater").onclick=()=>{setCpChecks(list.map(x=>due.includes(x)?{...x,snooze:now+3*36e5}:x));pushReminders();closeSheet();};
   b.querySelector("#cpcDone").onclick=()=>{const ids=due.map(x=>x.id);setCpChecks(list.filter(x=>!ids.includes(x.id)));pushReminders();closeSheet();go("paydays");};}
 
 function drawLoans(){const l=$("#loanList");if(!l)return;l.innerHTML=loansSection();l.querySelectorAll("[data-loan]").forEach(x=>x.onclick=()=>loanLetter(x.dataset.loan));}
