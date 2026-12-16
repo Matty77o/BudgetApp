@@ -8,6 +8,8 @@ import base64, hashlib, re, sys
 
 path = sys.argv[1] if len(sys.argv) > 1 else "index.html"
 html = open(path, encoding="utf-8").read()
+import time
+html = html.replace("__APP_BUILD__", str(int(time.time() * 1000)))   # publish time: lets the app tell a bug was fixed
 scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
 if len(scripts) != 1:
     sys.exit(f"expected exactly one inline script, found {len(scripts)}")

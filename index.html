@@ -1327,7 +1327,7 @@ function flushAdjustments(force){try{
 }catch(e){}}
 /* the other person's adjustments become phone notifications (the app in the background checks too) */
 function notifyAdjustments(){try{if(!native("notifyChanges"))return;const me=settings.who||"";
-  const list=state.activity.filter(a=>a.kind==="adjust"&&a.who&&a.who!==me).slice(-20).map(a=>({at:a.at,who:a.who,text:a.text,kind:a.kind}));
+  const list=state.activity.filter(a=>(a.kind==="adjust"||a.kind==="bug"||a.kind==="bugdone")&&a.who&&a.who!==me).slice(-20).map(a=>({at:a.at,who:a.who,text:a.text,kind:a.kind}));
   if(list.length)window.BudgetNative.notifyChanges(JSON.stringify(list));}catch(e){}}
 function logAct(text){
   if(!text)return;state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text});
@@ -1968,8 +1968,9 @@ const MISC_LEVELS=[
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
 const MISC_SHORT=["","Say why","+ receipt","+ statement","+ OK","+ to Liz"];
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
-  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;if(bugExcused(e))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
   return out.sort((a,b)=>a.at-b.at);}
+function miscExcused(){const out=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(isMiscLabel(e.label)&&bugExcused(e))out.push({p,e,at:(e.misc&&e.misc.at)||e.paidAt||0});}));return out;}
 function miscRecent(days){const t=Date.now()-days*864e5;return miscEvents().filter(x=>x.at>=t);}
 /* Shared by both of you. Unbudgeted spending in the last 30 days sets the level; every full week with no Misc drops it one level. */
 /* Warning lasts for up to 5 small Misc (under £25 in all); a big one jumps straight up by amount */
@@ -2383,10 +2384,64 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     resolve(rec);};
 });}
 
+/* ---------- 30 days in a row with no Misc and level 0: celebrate ---------- */
+function streakInfo(){const counted=miscEvents();const last=counted.length?counted[counted.length-1].at:0;
+  const start=Math.max(last,new Date(MISC_START+"T00:00").getTime());const days=Math.floor((Date.now()-start)/864e5);return {start,days,k:Math.floor(days/30)};}
+function confetti(){if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  const c=document.createElement("canvas");c.style.cssText="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999";document.body.appendChild(c);
+  const x=c.getContext("2d");const W=c.width=innerWidth*devicePixelRatio,H=c.height=innerHeight*devicePixelRatio;
+  const cols=["#F2C14E","#59C2FF","#7CD992","#FF8FA3","#B79CFF","#FFFFFF"];
+  const P=Array.from({length:170},()=>({x:W/2+(Math.random()-.5)*W*.3,y:H*.35,vx:(Math.random()-.5)*W*.022,vy:-Math.random()*H*.028-H*.006,r:(4+Math.random()*6)*devicePixelRatio,a:Math.random()*6,va:(Math.random()-.5)*.3,c:cols[Math.random()*cols.length|0]}));
+  const t0=performance.now();(function f(t){x.clearRect(0,0,W,H);const k=(t-t0)/1000;P.forEach(p=>{p.vy+=H*.0009;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.a+=p.va;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.globalAlpha=Math.max(0,1-k/4.5);x.fillRect(-p.r/2,-p.r/3,p.r,p.r*.66);x.restore();});
+    if(k<4.5)requestAnimationFrame(f);else c.remove();})(t0);}
+function celebrateStreak(force){const sc=miscScore();if(sc.level&&!force)return;const st=streakInfo();if(st.k<1&&!force)return;
+  const key=`${st.start}_${st.k}`;let seen="";try{seen=localStorage.getItem("budget_streak_seen")||"";}catch(e){}if(seen===key&&!force)return;if($("#sheet").classList.contains("on")&&!force){if((celebrateStreak.tries=(celebrateStreak.tries||0)+1)<20)setTimeout(()=>celebrateStreak(),15000);return;}
+  try{localStorage.setItem("budget_streak_seen",key);}catch(e){}
+  if(!state.activity.some(a=>a.streak===key)){state.activity.push({id:uid("a"),at:Date.now(),who:"",text:`${st.k*30} days in a row with no Misc — everything tracked properly`,streak:key});saveState();}
+  const space=typeof bankRec==="function"&&bankRec("space_spare_starling");
+  confetti();buzz(30);
+  const b=openSheet(`<div style="text-align:center;padding-top:6px"><div style="font-size:54px;line-height:1">🎉</div>
+    <h3 style="margin-top:10px">${st.k*30} days, no Misc!</h3>
+    <p class="sub">Every payment tracked, nothing unbudgeted, level 0 — since ${new Date(st.start).toLocaleDateString("en-GB",{day:"numeric",month:"long"})}. That's properly earned.</p>
+    <div class="panel" style="padding:14px;margin:14px 0;text-align:left"><strong>Treat yourselves</strong><br><span class="faint" style="font-size:13.5px">A day out, a takeaway night or something small for each of you${space&&space.amount>0?` — there's ${fmtMoney(space.amount)} in the Spare Space for it`:" — from the spare money"}. Add it to the budget first so it doesn't count as Misc.</span></div></div>
+    <div class="sheet-foot"><button class="btn gold wide" id="skOk">Nice one</button></div>`);
+  b.querySelector("#skOk").onclick=()=>{closeSheet();confetti();};}
+/* ---------- "the app got this wrong": a bug report on a Misc ----------
+   Anyone can report one (with why). It goes to Matt to accept or reject. Rejected: stays Misc.
+   Accepted: doesn't count — as long as a fixed version of the app comes out within a day; if not, it counts again. */
+const APP_BUILD=Number("__APP_BUILD__")||0;   // set to the publish time when the web app goes out
+const BUG_FIX_TIME=864e5;
+function bugExcused(e){const b=e.misc&&e.misc.bug;return !!b&&(b.status==="accepted"||b.status==="fixed");}
+function bugAct(text,kind){state.activity.push({id:uid("a"),at:Date.now(),who:settings.who||"",text,kind});}
+function checkBugFixes(){const now=Date.now();const ch=[];
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{const b=e.misc&&e.misc.bug;if(!b||b.status!=="accepted")return;
+    if(APP_BUILD&&APP_BUILD>b.decidedAt&&APP_BUILD<=b.decidedAt+BUG_FIX_TIME)ch.push({id:e.id,st:"fixed",label:e.misc.reason||e.label,amt:effAmt(e)});
+    else if(now>b.decidedAt+BUG_FIX_TIME)ch.push({id:e.id,st:"expired",label:e.misc.reason||e.label,amt:effAmt(e)});}));
+  if(!ch.length)return;
+  commit(()=>ch.forEach(c=>state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===c.id&&e.misc&&e.misc.bug){e.misc.bug.status=c.st;e.misc.bug.checkedAt=now;if(c.st==="fixed")e.misc.bug.fixedBuild=APP_BUILD;}}))),null,false,"");
+  ch.forEach(c=>bugAct(c.st==="fixed"?`The app was fixed — ${fmtMoney(c.amt)} (${c.label}) doesn't count as Misc`:`The app wasn't fixed within a day — ${fmtMoney(c.amt)} (${c.label}) counts as Misc again`,"bugdone"));saveState();renderAll();
+  toast(ch.some(c=>c.st==="expired")?"A bug report wasn't fixed in time — it counts as Misc again":"App fixed — the bug report's Misc doesn't count");}
+function reportBug(eid){let E;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid)E=e;}));if(!E)return;
+  const b=openSheet(`<h3>Report an app error</h3><p class="sub">${fmtMoney(effAmt(E))} — ${esc((E.misc&&E.misc.reason)||E.label)}. Say what the app got wrong. Matt checks it: if he accepts it, it won't count as Misc as long as the app is fixed within a day.</p>
+    <div class="field"><label for="bgWhy">What went wrong?</label><textarea class="inp" id="bgWhy" rows="4" placeholder="e.g. It was already in the budget as Food, week 6 but the app didn't link it"></textarea></div>
+    <div class="sheet-foot"><button class="btn ghost" id="bgX">Cancel</button><button class="btn gold" id="bgSend">Send to Matt</button></div>`);
+  b.querySelector("#bgX").onclick=()=>miscCentre();
+  b.querySelector("#bgSend").onclick=()=>{const why=b.querySelector("#bgWhy").value.trim();if(why.length<10){toast("Say a bit more about what went wrong");return;}
+    const me=settings.who||"";commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid&&e.misc)e.misc.bug={why,by:me,at:Date.now(),status:"pending"};}));},null,false,"");
+    bugAct(`${me} reported an app error on ${fmtMoney(effAmt(E))} (${(E.misc&&E.misc.reason)||E.label}): ${why}`,"bug");saveState();notifyAdjustments();
+    toast(me==="Matt"?"Bug report added — accept or reject it below":"Sent to Matt's phone");miscCentre();};}
+function decideBug(eid,ok){const me=settings.who||"";let E;state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid)E=e;}));if(!E||!E.misc||!E.misc.bug)return;
+  commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===eid){e.misc.bug.status=ok?"accepted":"rejected";e.misc.bug.decidedAt=Date.now();e.misc.bug.decidedBy=me;}}));},null,false,"");
+  bugAct(ok?`Matt accepted the app error report on ${fmtMoney(effAmt(E))} — it won't count as Misc if the app's fixed by ${new Date(Date.now()+BUG_FIX_TIME).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}`:`Matt rejected the app error report on ${fmtMoney(effAmt(E))} — it stays as Misc`,"bugdone");saveState();notifyAdjustments();
+  toast(ok?"Accepted — get it fixed within a day":"Rejected — it stays as Misc");miscCentre();}
+function bugLine(e,me){const b=e.misc&&e.misc.bug;
+  if(!b)return `<button class="btn sm ghost" data-bug="${e.id}">App error?</button>`;
+  const st={pending:"🐞 Bug report waiting for Matt",accepted:`🐞 Accepted — needs fixing by ${new Date(b.decidedAt+BUG_FIX_TIME).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}`,fixed:"✅ App fixed — doesn't count",rejected:"🐞 Rejected — counts as Misc",expired:"⏰ Not fixed in time — counts as Misc"}[b.status]||"";
+  return `<span class="faint" style="font-size:12.5px;align-self:center">${st}</span>${b.status==="pending"&&me==="Matt"?`<button class="btn sm gold" data-bugok="${e.id}">Accept</button><button class="btn sm ghost" data-bugno="${e.id}">Reject</button>`:""}`;}
 /* ---------- the unbudgeted page ---------- */
 function miscCentre(){
   const sc=miscScore(),L=MISC_LEVELS[sc.level];const me=settings.who||"";
-  const ev=[...sc.events].reverse();const revs=pendingReviews();
+  const ev=[...sc.events,...miscExcused()].sort((a,b)=>b.at-a.at);const revs=pendingReviews();
   const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Misc from ${fmtDayMonth(MISC_START)} counts for both of you. The last 30 days set the level; each week with no Misc drops one.</p>
     <div class="panel" style="margin-top:10px;padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800;white-space:nowrap">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name.replace("Accountant review","Accountant")}</span><span class="num faint" style="font-size:13px;white-space:nowrap">${sc.count} Misc · ${fmtShort(sc.sum)} / 30 days</span></div>${miscMeter(sc)}</div>
     <p class="note" style="margin:10px 2px 0">${sc.level?`<strong>To get back down:</strong> ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc drops you to level ${sc.level-1}.${sc.level<3?` On ${fmtDayMonth(new Date(sc.resetAt).toISOString().slice(0,10))} it resets to 0 if you're still below level 3.`:` Misc older than 30 days stops counting.`}`:`<strong>Stay at 0:</strong> put everything in the budget before you spend it. One Misc puts you on level 1 — up to 5 small ones (under £25) stay there.`}</p>
@@ -2397,10 +2452,13 @@ function miscCentre(){
         ${m.why?`<div class="faint" style="font-size:12.5px">Why: ${esc(m.why)}</div>`:""}${m.noReceipt?`<div class="faint" style="font-size:12.5px">No receipt: ${esc(m.noReceipt)}</div>`:""}
         ${m.statements?`<div class="faint" style="font-size:12.5px">${m.statements.map(s=>`${esc(accName(ACCOUNTS.find(a=>a.id===s.acc)||{title:s.acc}))}: ${s.count} checked, ${s.missing} missing`).join(" · ")}</div>`:""}
         ${m.review?`<div class="faint" style="font-size:12.5px">${m.review.status==="sent"?`Sent to Liz ${new Date(m.review.sentAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}`:"Waiting for Matt to send to Liz"}</div>`:""}
-        <div style="display:flex;gap:8px;margin-top:6px">${m.receipt?`<button class="btn sm" data-rc="${esc(m.receipt)}">View receipt</button>`:""}${need?(me&&me!==m.by?`<button class="btn sm gold" data-ok="${x.e.id}">Approve</button>`:`<span class="tag" style="background:var(--bad-soft)">Waiting for ${m.by==="Matt"?"Sev":"Matt"} to approve</span>`):m.okBy?`<span class="tag">Approved by ${esc(m.okBy)}</span>`:""}</div></div>`;}).join(""):`<p class="note">Nothing yet. 🎉</p>`}</div>
+        <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">${bugLine(x.e,me)}${m.receipt?`<button class="btn sm" data-rc="${esc(m.receipt)}">View receipt</button>`:""}${need?(me&&me!==m.by?`<button class="btn sm gold" data-ok="${x.e.id}">Approve</button>`:`<span class="tag" style="background:var(--bad-soft)">Waiting for ${m.by==="Matt"?"Sev":"Matt"} to approve</span>`):m.okBy?`<span class="tag">Approved by ${esc(m.okBy)}</span>`:""}</div></div>`;}).join(""):`<p class="note">Nothing yet. 🎉</p>`}</div>
     <div class="sheet-foot"><button class="btn ghost" id="mcClose">Close</button><button class="btn" id="mcSt">Check statement</button></div>`,{tall:true});
   b.querySelector("#mcClose").onclick=closeSheet;const ms=b.querySelector("#mcSend");if(ms)ms.onclick=sendReviewPack;
   b.querySelectorAll("[data-rc]").forEach(x=>x.onclick=()=>viewReceipt(x.dataset.rc));
+  b.querySelectorAll("[data-bug]").forEach(x=>x.onclick=()=>reportBug(x.dataset.bug));
+  b.querySelectorAll("[data-bugok]").forEach(x=>x.onclick=()=>decideBug(x.dataset.bugok,true));
+  b.querySelectorAll("[data-bugno]").forEach(x=>x.onclick=()=>decideBug(x.dataset.bugno,false));
   b.querySelectorAll("[data-ok]").forEach(x=>x.onclick=()=>{commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===x.dataset.ok&&e.misc){e.misc.okBy=me;e.misc.okAt=Date.now();}}));},"Approved",true,`${me} approved an unbudgeted spend`);miscCentre();});
   b.querySelector("#mcSt").onclick=()=>statementCheck();
 }
@@ -2417,6 +2475,8 @@ function statementCheck(){const me=settings.who||"";const accs=ACCOUNTS.filter(a
 function miscOpenPopup(force){
   const sc=miscScore();if(!sc.started&&!force)return;const me=settings.who||"";
   const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me);const revs=me==="Matt"?pendingReviews():[];
+  const bugs=me==="Matt"?state.paydays.flatMap(p=>p.expenses).filter(e=>e.misc&&e.misc.bug&&e.misc.bug.status==="pending"):[];
+  if(bugs.length&&!$("#sheet").classList.contains("on")){miscCentre();return;}
   if(!sc.level&&!toApprove.length&&!revs.length&&!force)return;if($("#sheet").classList.contains("on"))return;
   const L=MISC_LEVELS[sc.level];
   const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${MISC_ICONS[sc.level]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${sc.level} · ${L.name}</span></div>
@@ -4677,7 +4737,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));(checkBugFixes(),miscOpenPopup(),setTimeout(()=>celebrateStreak(),1500));}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
@@ -4700,7 +4760,7 @@ window.onQuickSpend();
 setTimeout(()=>flushAdjustments(),2500);
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));miscOpenPopup();},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));(checkBugFixes(),miscOpenPopup(),setTimeout(()=>celebrateStreak(),1500));},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing
