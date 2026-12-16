@@ -1220,18 +1220,12 @@ function potPlanned(a){if(!a.covers)return null;const t=getTodayISO();const item
   sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(!e.done&&a.covers.test(e.label||"")&&p.date>=addDaysISO(t,-31))items.push({p,e});}));
   return {items,sum:r2(items.reduce((x,i)=>x+effAmt(i.e),0))};}
 const SPACE_IN="acc_matt_starling",SPACE_ID="space_spare_starling";   // the Spare Space lives inside Matt's Starling — Starling's total already includes it
-function updateSpace(after){const r=bankRec(SPACE_ID);const b=openSheet(`<h3>Spare Space</h3><p class="sub">How much is in the Spare Space now? It's part of Matt's Starling, so Matt's Starling goes up or down by the same amount.</p>
+function updateSpace(after){const r=bankRec(SPACE_ID);const b=openSheet(`<h3>Spare Space</h3><p class="sub">How much is in the Spare Space now? It's part of Matt's Starling, so this doesn't change that balance.</p>
   <div class="field"><label for="spAmt">In the Space</label><div class="money-in"><span>£</span><input class="inp num" id="spAmt" type="number" inputmode="decimal" step="0.01" value="${r?r.amount:""}"></div></div>
-  <button class="switch" id="spWithin" type="button" style="margin-top:4px"><span class="sw"></span><span>Just moved from Matt's Starling<br><span class="faint" style="font-size:12.5px">Money moved between the main balance and the Space — Matt's Starling total stays the same</span></span></button>
   <div class="sheet-foot"><button class="btn ghost" id="spCancel">Cancel</button><button class="btn gold" id="spSave">Save</button></div>`);
-  b.querySelector("#spWithin").onclick=ev=>{ev.currentTarget.classList.toggle("on");buzz(6);};
   b.querySelector("#spCancel").onclick=()=>closeSheet();
   b.querySelector("#spSave").onclick=()=>{const v=parseFloat(b.querySelector("#spAmt").value);if(isNaN(v)){toast("Type an amount");return;}
-    const within=b.querySelector("#spWithin").classList.contains("on");const delta=r2(v-(r?Number(r.amount)||0:0));
-    commit(()=>{const x=state.bank.find(y=>y.id===SPACE_ID);const rec={id:SPACE_ID,amount:r2(v),at:Date.now(),by:settings.who||""};if(x)Object.assign(x,rec);else state.bank.push(rec);
-      if(!within&&Math.abs(delta)>=0.005&&bankRec(SPACE_IN))adjustBank(SPACE_IN,delta,delta>0?"Into the Spare Space":"Spent from the Spare Space");},
-      null,false,`${settings.who||""} updated the Spare Space to ${fmtMoney(v)}${!within&&Math.abs(delta)>=0.005?` — Matt's Starling ${delta>0?"up":"down"} ${fmtMoney(Math.abs(delta))} too`:""}`);
-    closeSheet(true);toast(within||Math.abs(delta)<0.005?"Spare Space updated":`Spare Space updated — Matt's Starling ${delta>0?"up":"down"} ${fmtMoney(Math.abs(delta))} too`);after&&after();};}
+    commit(()=>{const x=state.bank.find(y=>y.id===SPACE_ID);const rec={id:SPACE_ID,amount:r2(v),at:Date.now(),by:settings.who||""};if(x)Object.assign(x,rec);else state.bank.push(rec);},null,false,`${settings.who||""} updated the Spare Space to ${fmtMoney(v)}`);closeSheet(true);toast("Spare Space updated");after&&after();};}
 const BANK_COLOR={Monzo:"#FF6B5E",Starling:"#8B6CF0",Revolut:"#4F8CFF"};
 function accName(a){return a.title||(a.who==="Joint"?`Joint ${a.bank}`:`${a.who}'s ${a.bank}`);}
 function canEdit(a){return !!settings.who&&a.editors.includes(settings.who);}
