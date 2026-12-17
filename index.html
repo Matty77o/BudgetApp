@@ -2754,6 +2754,24 @@ function spendParts(e,amt){const ps=partsOf(e);if(!ps.length)return;for(const x 
   const rest=ps.filter(x=>x.amt>0.004);e.parts=rest.length?rest:ps.slice(-1).map(x=>({...x,amt:0}));relabelParts(e);}
 function relabelParts(e){const m=WK_RE.exec(e.label||"");const ps=(e.parts||[]).filter(x=>x.amt>0.004);if(!m)return;
   const ns=ps.length?ps.map(x=>x.wk):(e.parts||[]).slice(-1).map(x=>x.wk);if(ns.length)e.label=`${m[1].trim()} ${joinWks(ns)}`;}
+/* Move one under-budget week out of a combined outgoing and into the payday spare. */
+function moveWeekToSpare(pdId,exId,wk){
+  const p=state.paydays.find(x=>x.id===pdId),e=p&&p.expenses.find(x=>x.id===exId);
+  if(!e||e.done||!e.carry)return;
+  const part=partsOf(e,p.date).find(x=>x.wk===Number(wk));
+  if(!part||part.amt<=0.004||part.amt>=119.995)return;
+  const amount=r2(part.amt);
+  commit(()=>{
+    const P=state.paydays.find(x=>x.id===pdId),E=P&&P.expenses.find(x=>x.id===exId);
+    if(!E||E.done||!E.carry)return;
+    const current=partsOf(E,P.date),chosen=current.find(x=>x.wk===Number(wk));
+    if(!chosen||chosen.amt<=0.004||chosen.amt>=119.995)return;
+    const moved=r2(chosen.amt);
+    E.parts=current.filter(x=>x.wk!==Number(wk)).map(x=>({...x}));
+    E.amount=r2(Math.max(Number(E.spent)||0,(Number(E.amount)||0)-moved));
+    relabelParts(E);
+  },"Moved "+fmtMoney(amount)+" from Week "+wk+" to spare money");
+}
 function linkSpend(sp,p,e,acc,extra){
   const x=state.paydays.find(q=>q.id===p.id).expenses.find(y=>y.id===e.id);
   if(x.carry&&!x.done){
@@ -3321,8 +3339,8 @@ function billForm(pdId,exId,preset){
     <div class="field"><label for="fLabel">What is it?</label><input class="inp" id="fLabel" list="dlLabels" autocomplete="off" placeholder="e.g. Electric and Gas" value="${esc(e.label)}">${datalist("dlLabels",labels)}</div>
     <div class="two"><div class="field"><label for="fAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${e.amount===""?"":e.amount}"></div></div>
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
-    ${(()=>{if(isNew||!(e.carryIn||e.parts))return "";const ps=partsOf(e,p.date);if(!ps.length||(ps.length<2&&ps[0].wk===undefined))return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
-      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What's in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span><span class="num">${fmtMoney(x.amt)}</span></div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
+    ${(()=>{if(isNew||!(e.carryIn||e.parts||wkNums(e.label).length>1))return "";const ps=partsOf(e,p.date);if(!ps.length||(ps.length<2&&ps[0].wk===undefined))return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
+      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What&#39;s in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span><span class="num">${fmtMoney(x.amt)}</span>${!e.done&&e.carry&&x.wk!==undefined&&x.amt<119.995?`<button type="button" class="btn sm ghost" data-move-week="${x.wk}" style="margin-left:8px;white-space:nowrap">Move to Spare</button>`:""}</div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
     ${!isNew&&e.carriedLeft!==undefined?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
       return `<div style="display:flex;align-items:center;gap:10px;margin:8px 0 14px;font-size:13.5px;line-height:1.4"><span class="faint" style="flex:1;min-width:0">⇢ ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off`}${tgt?` ${e.carriedLeft>=0?"to":""} <b>${esc(tgt.label)}</b>`:""}</span>${e.carryUndo?`<button class="btn sm ghost" id="fUndoCarry" type="button" style="flex:none">Undo</button>`:""}</div>`;})():""}
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id,!isNew&&catOf(e)!=="food")}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
@@ -3336,6 +3354,7 @@ function billForm(pdId,exId,preset){
     <div class="field hidden" id="fRepWrap" style="margin-top:4px"><div class="seg" id="fFreq"><button type="button" data-f="every" class="on">Every one</button><button type="button" data-f="monthly">First each month</button></div></div>`}
     <div class="sheet-foot">${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}<button class="btn gold" id="fSave">${preset?"Save what I spent":isNew?"Add outgoing":"Save"}</button></div>`);
   const lab=b.querySelector("#fLabel"),amt=b.querySelector("#fAmt"),cat=b.querySelector("#fCat");
+  b.querySelectorAll("[data-move-week]").forEach(btn=>btn.onclick=()=>{const wk=Number(btn.dataset.moveWeek);closeSheet();buzz(10);moveWeekToSpare(p.id,e.id,wk);});
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
   {const u=b.querySelector("#fUndoCarry");if(u)u.onclick=()=>undoCarry(e.id);}
