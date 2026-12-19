@@ -2867,6 +2867,44 @@ function carryName(from,to,raw){if(!raw){from=tidyCarryName(from);to=tidyCarryNa
 /* ---------- "Carry over to the next payday": once the next payday arrives, anything unpaid moves along, and anything left unspent goes with it ---------- */
 const ELEC_RE=/^\s*electric(ity)?\s*(&|and)\s*gas\b/i;
 const AUTO_CARRY_RE=/^\s*(food\b|electric(ity)?\s*(&|and)\s*gas\b)/i;   // these always work as running pots
+/* ---------- carried-over money by hand: find where it is now, bring it to today's payday, or put it back to spare ---------- */
+function findPE(id){for(const p of state.paydays){const e=p.expenses.find(x=>x.id===id);if(e)return {p,e};}return null;}
+function carryUnspent(e){return e.done||!(e.carryIn>0.004)?0:r2(Math.max(0,Math.min((Number(e.carryIn)||0)-(Number(e.carrySpared)||0),(Number(e.amount)||0)-(e.spent||0))));}
+/* follows an arrowed line along to the outgoing holding its money now */
+function carryHolder(p,e){let P=p,E=e;for(let k=0;k<30&&E;k++){if(carryUnspent(E)>0.004&&E.carriedLeft===undefined)return {p:P,e:E};if(E.carriedLeft===undefined)return null;
+    let nx=null;const u=E.carryUndo;if(u&&u.kind!=="move"){const T=state.paydays.find(q=>q.id===u.to);const x=T&&(u.mid?T.expenses.find(y=>y.id===u.mid):T.expenses.find(y=>y.id===u.cid));if(x)nx={p:T,e:x};}
+    if(!nx){const label=E.label,cid="co_"+E.id;for(const q of sortedPaydays().filter(q=>q.date>=P.date)){const x=q.expenses.find(y=>y.id!==E.id&&(y.id===cid||(y.carriedNames||[]).includes(label)));if(x){nx={p:q,e:x};break;}}}
+    if(!nx)return null;P=nx.p;E=nx.e;}return null;}
+function carryHome(e){const t=getTodayISO();const ok=q=>payOn(q)<=t&&(catOf(e)==="food"||!isRestrictedBuyPayday(q));const s=sortedPaydays().filter(ok);return s[s.length-1]||null;}
+/* takes m off E's carried money, oldest first; returns the parts taken */
+function takeCarry(E,date,m){const ps=partsOf(E,date);const took=[];let o=m;
+  for(const x of ps){if(o<=0.004)break;const t=r2(Math.min(x.amt,o));if(t>0.004){took.push({...x,amt:t});x.amt=r2(x.amt-t);o=r2(o-t);}}
+  E.amount=r2((Number(E.amount)||0)-m);E.carryIn=r2((Number(E.carryIn)||0)-m);if(E.carryIn<=0.004)delete E.carryIn;
+  if(E.parts||ps.some(x=>x.wk!==undefined)){E.parts=ps.filter(x=>x.amt>0.004);if(!E.parts.length)delete E.parts;relabelParts(E);}
+  return took.length?took:[{d:date,amt:m}];}
+function dropCarryUndo(id){state.paydays.forEach(q=>q.expenses.forEach(x=>{const u=x.carryUndo;if(u&&(u.mid===id||u.cid===id))delete x.carryUndo;}));}
+function carryBringHere(pid,eid){const h0=findPE(eid);if(!h0)return;const home=carryHome(h0.e);
+  if(!home){toast("No payday has started yet to bring it to");return;}if(home.id===h0.p.id){toast("It's already in today's payday");return;}
+  const m=carryUnspent(h0.e);if(m<=0.004){toast("There's no carried-over money left on it");return;}
+  let msg="";
+  commit(()=>{const P=state.paydays.find(q=>q.id===h0.p.id),E=P.expenses.find(x=>x.id===eid),H=state.paydays.find(q=>q.id===home.id);
+    const took=takeCarry(E,P.date,m);dropCarryUndo(E.id);
+    if(E.id.startsWith("co_")&&(Number(E.amount)||0)<=0.004&&!(E.spent>0))P.expenses=P.expenses.filter(x=>x.id!==E.id);
+    const w=weekOf(E.label);const c=H.expenses.filter(x=>!x.done&&x.carriedLeft===undefined&&sameNameKey(x.label)===sameNameKey(E.label));
+    const T=w?(c.filter(x=>weekOf(x.label)>=w).sort((a,b)=>weekOf(a.label)-weekOf(b.label))[0]||c.find(x=>!weekOf(x.label))):c[0];
+    if(T){const was=Number(T.amount)||0,mine=partsOf({...T},H.date);T.amount=r2(was+m);T.carryIn=r2((Number(T.carryIn)||0)+m);T.carry=true;
+      const byK=new Map();[...took.map(x=>x.wk===undefined?{...x,d:x.d||P.date}:x),...mine].forEach(x=>{const k=x.wk!==undefined?"w"+x.wk:"d"+x.d;const y=byK.get(k);if(y)y.amt=r2(y.amt+x.amt);else byK.set(k,{...x});});
+      T.parts=[...byK.values()].sort((a,b)=>a.wk!==undefined&&b.wk!==undefined?a.wk-b.wk:String(a.d||"").localeCompare(String(b.d||"")));relabelParts(T);
+      (T.carriedNames=T.carriedNames||[]).push(E.label);msg=`${fmtMoney(m)} carried over brought to ${H.name} — now in ${T.label}`;}
+    else{const x={id:uid("co"),label:tidyCarryName(E.label),amount:m,done:false,carry:true,carryIn:m,carriedFrom:P.id,parts:took.map(x=>x.wk===undefined?{...x,d:x.d||P.date}:x)};
+      if(E.cat)x.cat=E.cat;if(E.who)x.who=E.who;if(E.acc)x.acc=E.acc;H.expenses.push(x);relabelParts(x);msg=`${fmtMoney(m)} carried over brought to ${H.name}, ${fmtDayMonth(H.date)}`;}
+  },null,true,"");logAct(msg);saveState();closeSheet(true);toast(msg);renderAll();}
+function carryToSpare(pid,eid){const h0=findPE(eid);if(!h0)return;const m=carryUnspent(h0.e);if(m<=0.004){toast("There's no carried-over money left on it");return;}
+  const msg=`${fmtMoney(m)} carried over on ${h0.e.label} moved to spare (${h0.p.name})`;
+  commit(()=>{const P=state.paydays.find(q=>q.id===h0.p.id),E=P.expenses.find(x=>x.id===eid);const was=Number(E.carryIn)||0;
+    takeCarry(E,P.date,m);E.carryIn=r2(was);E.carrySpared=r2((Number(E.carrySpared)||0)+m);dropCarryUndo(E.id);   // it keeps "carried in" but holds less, so the difference shows as spare in this payday
+    if((Number(E.amount)||0)<=(E.spent||0)+0.004){E.amount=r2(E.spent||0);E.done=true;E.paidAt=Date.now();E.actual=r2(E.spent||0);bankSyncSkip.add(E.id);}
+  },msg,true,msg);closeSheet(true);}
 function carryOver(){const t=getTodayISO();const lines=[];
   {const s=sortedPaydays();const heal=[];s.forEach((p,i)=>{const prev=s.slice(0,i).reverse().find(q=>q.date<p.date);
       p.expenses.forEach(e=>{if(!e.carryIn)return;const t=tidyCarryName(e.label);if(t!==e.label)heal.push(()=>{e.label=t;});
@@ -3371,6 +3409,9 @@ function billForm(pdId,exId,preset){
       return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What&#39;s in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span><span class="num">${fmtMoney(x.amt)}</span>${!e.done&&e.carry&&x.wk!==undefined&&x.amt<119.995?`<button type="button" class="btn sm ghost" data-move-week="${x.wk}" style="margin-left:8px;white-space:nowrap">Move to Spare</button>`:""}</div>`).join("")}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
     ${!isNew&&e.carriedLeft!==undefined?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
       return `<div style="display:flex;align-items:center;gap:10px;margin:8px 0 14px;font-size:13.5px;line-height:1.4"><span class="faint" style="flex:1;min-width:0">⇢ ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off`}${tgt?` ${e.carriedLeft>=0?"to":""} <b>${esc(tgt.label)}</b>`:""}</span>${e.carryUndo?`<button class="btn sm ghost" id="fUndoCarry" type="button" style="flex:none">Undo</button>`:""}</div>`;})():""}
+    ${!isNew?(()=>{const h=e.carriedLeft!==undefined?carryHolder(p,e):(carryUnspent(e)>0.004?{p,e}:null);if(!h)return "";const m=carryUnspent(h.e);const home=carryHome(h.e);const here=home&&home.id===h.p.id;
+      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div style="font-size:13.5px;line-height:1.45;margin-bottom:10px"><b>${fmtMoney(m)}</b> carried over${h.e.id!==e.id?` is now in <b>${esc(h.e.label)}</b>`:""}, ${esc(h.p.name)} ${esc(fmtDayMonth(h.p.date))}.${here?"":" That's not today's payday, so a spend can't find it."}</div>
+        <div style="display:flex;gap:8px">${!here&&home?`<button type="button" class="btn sm gold" id="fCoHere" style="flex:1.4">Bring to today's payday</button>`:""}<button type="button" class="btn sm ghost" id="fCoSpare" style="flex:1">Move to spare</button></div></div>`;})():""}
     <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id,!isNew&&catOf(e)!=="food")}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
@@ -3386,6 +3427,9 @@ function billForm(pdId,exId,preset){
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
   {const u=b.querySelector("#fUndoCarry");if(u)u.onclick=()=>undoCarry(e.id);}
+  {const h=!isNew&&(e.carriedLeft!==undefined?carryHolder(p,e):{p,e});const a=b.querySelector("#fCoHere"),c=b.querySelector("#fCoSpare");
+    if(h&&a)a.onclick=()=>{buzz(10);carryBringHere(h.p.id,h.e.id);};
+    if(h&&c)c.onclick=()=>{buzz(10);carryToSpare(h.p.id,h.e.id);};}
   b.querySelector("#fCarry").onclick=ev=>{ev.currentTarget.classList.toggle("on");buzz(6);};
   b.querySelector("#fDone").onclick=ev=>{ev.currentTarget.classList.toggle("on");b.querySelector("#fActWrap").classList.toggle("hidden",isNew||!ev.currentTarget.classList.contains("on"));};
   let who=e.who||"";const accSel=b.querySelector("#fAcc");
