@@ -2722,6 +2722,11 @@ function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(
       &&(/^\s*food\b/i.test(c.e.label||"")?SHOP_RE.test(sp.merchant):(catOf(c.e)===mc0&&mc0!=="other"||wordsOf(c.e.label).some(w=>mw0.includes(w)))))   // Food, week X is only for the weekly shop at a supermarket
       .sort((a,b)=>(b.e.carryIn?1:0)-(a.e.carryIn?1:0)||a.p.date.localeCompare(b.p.date));   // carried-over money gets used first, then the oldest
     if(run.length&&!open.some(c=>runBase(c.e.label)!==runBase(run[0].e.label)))return {link:run[0],acc};}   // another week of the same Food doesn't beat the running one
+  if(sp.merchant&&!TAKEAWAY_RE.test(sp.merchant)){const mw1=wordsOf(sp.merchant),d=new Date(sp.at).toISOString().slice(0,10);const groups=new Map();
+    sortedPaydays().filter(q=>q.date>=addDaysISO(d,-21)).forEach(q=>q.expenses.forEach(e=>{if(e.done||isLocked(e)||e.loanId||e.recurId||/^\s*food\b/i.test(e.label||"")||!wordsOf(e.label).some(w=>mw1.includes(w)))return;
+      const k=runBase(e.label);if(!groups.has(k))groups.set(k,[]);groups.get(k).push({p:q,e});}));
+    for(const g of groups.values()){if(g.length<2)continue;const left=r2(g.reduce((a,c)=>a+Math.max(0,effAmt(c.e)-(c.e.spent||0)),0));
+      if(Math.abs(left-sp.amount)<0.01&&g[0].p.date<=addDaysISO(d,1))return {link:g[0],acc};}}
   if(!sp.merchant||!open.length)return null;
   const mc=detectCat(sp.merchant),mw=wordsOf(sp.merchant);
   const fit=open.find(c=>catOf(c.e)===mc&&mc!=="other"||wordsOf(c.e.label).some(w=>mw.includes(w)));
@@ -2736,9 +2741,10 @@ function runNext(p,e){const b=runBase(e.label);for(const q of sortedPaydays().fi
 /* ---------- weeks inside a carried-over outgoing: "Food, week 4, 5 & 6" knows how much is left of each week ---------- */
 const WK_RE=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;
 function wkNums(l){const m=WK_RE.exec(l||"");return m?m[2].match(/\d+/g).map(Number):[];}
+function weekOf(l){return /\b(week|wk)s?\b/i.test(l||"")?Math.max(0,...wkNums(l)):0;}
 /* what's left of each week, oldest first */
 function partsOf(e,date){if(Array.isArray(e.parts))return e.parts.filter(x=>x.amt>0.004).map(x=>({...x}));
-  const ns=wkNums(e.label);let left=r2((Number(e.amount)||0)-(e.done?effAmt(e):(e.spent||0)));if(left<=0.004)return [];
+  const ns=weekOf(e.label)?wkNums(e.label):[];let left=r2((Number(e.amount)||0)-(e.done?effAmt(e):(e.spent||0)));if(left<=0.004)return [];
   if(!ns.length)return date?[{d:date,amt:left}]:[];   // no week number (e.g. Electric and Gas): kept by the payday it came from
   if(ns.length===1)return [{wk:ns[0],amt:left}];
   // older ones without a breakdown: this week's own money is the amount without what was carried in; the carried money is the earlier weeks
@@ -2752,7 +2758,7 @@ function joinWks(ns){ns=[...new Set(ns)].sort((a,b)=>a-b);return ns.length>1?ns.
 /* spending takes from the oldest week first; a week that's used up drops off the name */
 function spendParts(e,amt){const ps=partsOf(e);if(!ps.length)return;for(const x of ps){const t=Math.min(x.amt,amt);x.amt=r2(x.amt-t);amt=r2(amt-t);}
   const rest=ps.filter(x=>x.amt>0.004);e.parts=rest.length?rest:ps.slice(-1).map(x=>({...x,amt:0}));relabelParts(e);}
-function relabelParts(e){const m=WK_RE.exec(e.label||"");const ps=(e.parts||[]).filter(x=>x.amt>0.004);if(!m)return;
+function relabelParts(e){const m=weekOf(e.label)?WK_RE.exec(e.label||""):null;const ps=(e.parts||[]).filter(x=>x.amt>0.004);if(!m)return;
   const ns=ps.length?ps.map(x=>x.wk):(e.parts||[]).slice(-1).map(x=>x.wk);if(ns.length)e.label=`${m[1].trim()} ${joinWks(ns)}`;}
 /* Move one under-budget week out of a combined outgoing and into the payday spare. */
 function moveWeekToSpare(pdId,exId,wk){
@@ -2774,6 +2780,9 @@ function moveWeekToSpare(pdId,exId,wk){
 }
 function linkSpend(sp,p,e,acc,extra){
   const x=state.paydays.find(q=>q.id===p.id).expenses.find(y=>y.id===e.id);
+  // split across paydays (Tesco £20, then £15, then £15): it works as one pot — spends use the parts up in order and what's left carries on to the next one
+  const split=!x.done&&!x.carry&&!x.loanId&&!x.carryOff&&!x.recurId&&!RENT_RE.test(x.label||"")&&(n=>n&&!n.e.recurId&&n.p.date<=addDaysISO(p.date,62))(runNext(state.paydays.find(q=>q.id===p.id),x));   // not monthly bills that just share a name
+  if(split)x.carry=true;
   if(x.carry&&!x.done){
     if(acc)adjustBank(acc.id,-sp.amount,`${x.label}${sp.merchant?" — "+sp.merchant:""}`);
     // spend it off this one first; anything over spills into the next one like it (e.g. Food, week 4 & 5 → Food, week 6)
@@ -2867,7 +2876,7 @@ function carryOver(){const t=getTodayISO();const lines=[];
   {const need=state.paydays.flatMap(p=>p.expenses).filter(e=>(e.carryIn||AUTO_CARRY_RE.test(e.label||""))&&!e.carry&&!e.carryOff&&!e.done&&!isLocked(e));   // carried-into ones are running balances too
     if(need.length){adjQuiet=true;try{commit(()=>need.forEach(e=>e.carry=true),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
-    s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=l=>Math.max(0,...((l||"").match(/\d+/g)||[]).map(Number));
+    s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=weekOf;
       p.expenses.slice().sort((a,b)=>wk(a.label)-wk(b.label)).forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined||e.monthEnd||!p.expenses.includes(e))return;
         const base=sameNameKey;   // "Food, week 5" ↔ "Food, week 6", "Electric & Gas" ↔ "Electric and Gas"
         // a later week paid from this same payday takes it straight away (Food, week 5 → Food, week 6); otherwise it waits for the next payday
@@ -2904,8 +2913,8 @@ function carryOver(){const t=getTodayISO();const lines=[];
         e.carriedLeft=left;if(!e.done){e.done=true;e.paidAt=Date.now();e.actual=spent;bankSyncSkip.add(e.id);}   // stays here with an arrow; what's spent is already off the bank
         if(Math.abs(left)<0.01)return;
         if(match){const was=Number(match.amount)||0,old=match.label;match.amount=r2(Math.max(0,was+left));match.carryIn=r2((Number(match.carryIn)||0)+(match.amount-was));
-          const plain=!wkNums(e.label).length&&!wkNums(match.label).length&&base(e.label)===base(match.label);
-          if(plain||wkNums(e.label).length&&wkNums(match.label).length){const mine=partsOf({...match,amount:was},n.date);
+          const plain=!weekOf(e.label)&&!weekOf(match.label)&&base(e.label)===base(match.label);
+          if(plain||weekOf(e.label)&&weekOf(match.label)){const mine=partsOf({...match,amount:was},n.date);
             let ps=left>0?[...srcParts,...mine]:mine;if(left<0){let o=-left;for(const x of ps){const t=Math.min(x.amt,o);x.amt=r2(x.amt-t);o=r2(o-t);}}
             const key=x=>x.wk!==undefined?"w"+x.wk:"d"+x.d;const byK=new Map();ps.forEach(x=>{const k=key(x);const y=byK.get(k);if(y)y.amt=r2(y.amt+x.amt);else byK.set(k,{...x});});
             match.parts=[...byK.values()].sort((a,b)=>a.wk!==undefined&&b.wk!==undefined?a.wk-b.wk:String(a.d||"").localeCompare(String(b.d||"")));
