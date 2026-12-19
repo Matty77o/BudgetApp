@@ -3541,6 +3541,11 @@ function billForm(pdId,exId,preset){
       else{if(target.id!==p.id){p.expenses=p.expenses.filter(x=>x.id!==e.id);target.expenses.push(e);if(e.recurId){const r=state.recurring.find(z=>z.id===e.recurId);if(r)r.skip=[...new Set([...(r.skip||[]),p.id])];}}}
       if(ex.done!==done){if(done){ex.paidAt=Date.now();ex.done=true;loanPaidText(ex);}else delete ex.paidAt;}
       if(lockNow&&!ex.lockBase&&!isNew)ex.lockBase=Number(e.amount)||amount;if(lockNow&&isNew)ex.lockBase=amount;
+      if(ex.label!==label&&Array.isArray(ex.parts)&&ex.parts.some(x=>x.wk!==undefined)){   // renamed to another week: the week breakdown follows the new name
+        const nn=weekOf(label)?wkNums(label):[];const ps=ex.parts.filter(x=>x.wk!==undefined);
+        if(nn.length===1){const tot=r2(ex.parts.reduce((a,x)=>a+x.amt,0));ex.parts=[{wk:nn[0],amt:tot}];}
+        else if(nn.length&&nn.length===ps.length){ps.forEach((x,i)=>x.wk=nn[i]);}
+        else delete ex.parts;}
       ex.label=label;ex.amount=amount;ex.done=done;if(lockSw.classList.contains("on")&&!isWedding({label}))ex.locked=true;else{delete ex.locked;if(!isWedding({label}))delete ex.lockBase;}
       if(c){if(ex.cat!==c)ex.catAt=Date.now();ex.cat=c;}else delete ex.cat; if(who)ex.who=who;else delete ex.who;
       if(accSel.value){ex.acc=accSel.value;delete ex.noAcc;}else delete ex.acc;
