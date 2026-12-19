@@ -590,6 +590,8 @@ body.ui-nothing .chk{border-width:1.5px}
   body.ui-oneui.sheet-open nav.tabs{transform:translateY(130%);opacity:0}
   body.ui-oneui .fab{bottom:calc(var(--nav-h) + 14px + env(safe-area-inset-bottom))}
 }
+.part-amt{margin-left:auto;background:none;border:0;padding:0 0 0 12px;line-height:inherit;color:var(--text);font:inherit;font-weight:600;cursor:pointer;border-bottom:1px dashed transparent}
+.part-amt:active,.part-amt:focus-visible{border-bottom-color:var(--muted)}
 /* 3.5 Insights page */
 .ins-fold{background:var(--surface);border-radius:24px;margin-top:10px;overflow:hidden}
 .ins-fold>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:16px;cursor:pointer}
@@ -2769,7 +2771,7 @@ function setCarryParts(pdId,exId,vals){const h=findPE(exId);if(!h)return;const p
     ps.forEach((x,i)=>x.amt=vals[i]);E.parts=ps.filter(x=>x.amt>0.004);if(!E.parts.length)E.parts=ps.slice(-1).map(x=>({...x,amt:0}));
     E.amount=r2((Number(E.amount)||0)+d);if(E.carryIn!==undefined)E.carryIn=r2(Math.max(0,(Number(E.carryIn)||0)+d));
     relabelParts(E);
-  },msg,true,msg);closeSheet(true);}
+  },msg,true,msg);closeSheet(true);setTimeout(()=>billForm(pdId,exId),260);}   // back to the outgoing, showing the new amounts as text
 function moveWeekToSpare(pdId,exId,wk){
   const p=state.paydays.find(x=>x.id===pdId),e=p&&p.expenses.find(x=>x.id===exId);
   if(!e||e.done||!e.carry)return;
@@ -3428,7 +3430,7 @@ function billForm(pdId,exId,preset){
     <div class="two"><div class="field"><label for="fAmt">Amount</label><div class="money-inp"><span>£</span><input class="inp num" id="fAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${e.amount===""?"":e.amount}"></div></div>
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
     ${(()=>{if(isNew||!(e.carryIn||e.parts||wkNums(e.label).length>1))return "";const ps=partsOf(e,p.date);if(!ps.length||(ps.length<2&&ps[0].wk===undefined))return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
-      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What&#39;s in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span>${!e.done?`<span class="money-inp" style="width:118px;margin-left:auto"><span>£</span><input class="inp num" type="number" inputmode="decimal" step="0.01" min="0" data-part-i="${ps.indexOf(x)}" value="${x.amt.toFixed(2)}" aria-label="${x.wk!==undefined?esc(wl)+" "+x.wk:"From "+esc(fmtDayMonth(x.d))}" style="padding-top:8px;padding-bottom:8px;font-size:15px"></span>`:`<span class="num">${fmtMoney(x.amt)}</span>`}</div>`).join("")}${!e.done?`<div id="fPartsSave" class="hidden" style="display:flex;gap:8px;align-items:center;margin-top:8px"><span class="faint" style="flex:1;font-size:12.5px;line-height:1.35">Fixes what&#39;s left of each week. Spare money doesn&#39;t change.</span><button type="button" class="btn sm gold" id="fPartsOk">Save weeks</button></div>`:""}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
+      return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What&#39;s in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span>${!e.done?`<button type="button" class="part-amt num" data-part-show="${ps.indexOf(x)}" aria-label="Change ${x.wk!==undefined?esc(wl)+" "+x.wk:"from "+esc(fmtDayMonth(x.d))}">${fmtMoney(x.amt)}</button><span class="money-inp part-edit hidden" style="width:118px;margin-left:auto"><span>£</span><input class="inp num" type="number" inputmode="decimal" step="0.01" min="0" data-part-i="${ps.indexOf(x)}" value="${x.amt.toFixed(2)}" style="padding-top:8px;padding-bottom:8px;font-size:15px"></span>`:`<span class="num">${fmtMoney(x.amt)}</span>`}</div>`).join("")}${!e.done?`<div id="fPartsSave" class="hidden" style="display:flex;gap:8px;align-items:center;margin-top:8px"><span class="faint" style="flex:1;font-size:12.5px;line-height:1.35">Fixes what&#39;s left of each week. Spare money doesn&#39;t change.</span><button type="button" class="btn sm gold" id="fPartsOk">Save weeks</button></div>`:""}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
     ${!isNew&&e.carriedLeft!==undefined?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
       return `<div style="display:flex;align-items:center;gap:10px;margin:8px 0 14px;font-size:13.5px;line-height:1.4"><span class="faint" style="flex:1;min-width:0">⇢ ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off`}${tgt?` ${e.carriedLeft>=0?"to":""} <b>${esc(tgt.label)}</b>`:""}</span>${e.carryUndo?`<button class="btn sm ghost" id="fUndoCarry" type="button" style="flex:none">Undo</button>`:""}</div>`;})():""}
     ${!isNew?(()=>{const h=e.carriedLeft!==undefined?carryHolder(p,e):(carryUnspent(e)>0.004?{p,e}:null);
@@ -3453,6 +3455,9 @@ function billForm(pdId,exId,preset){
   const lab=b.querySelector("#fLabel"),amt=b.querySelector("#fAmt"),cat=b.querySelector("#fCat");
   {const ins=[...b.querySelectorAll("[data-part-i]")],box=b.querySelector("#fPartsSave");
     ins.forEach(i=>i.oninput=()=>{box.classList.remove("hidden");box.style.display="flex";});
+    // amounts read as plain text; tap one to type a new amount
+    b.querySelectorAll("[data-part-show]").forEach(btn=>btn.onclick=()=>{const k=btn.dataset.partShow;btn.classList.add("hidden");const w=btn.nextElementSibling;w.classList.remove("hidden");
+      const i=w.querySelector("input");i.focus();i.select();box.classList.remove("hidden");box.style.display="flex";buzz(4);});
     const ok=b.querySelector("#fPartsOk");if(ok)ok.onclick=()=>{const vals=ins.map(i=>Math.max(0,r2(parseFloat(i.value)||0)));buzz(10);setCarryParts(p.id,e.id,vals);};}
   b.querySelectorAll("[data-move-week]").forEach(btn=>btn.onclick=()=>{const wk=Number(btn.dataset.moveWeek);closeSheet();buzz(10);moveWeekToSpare(p.id,e.id,wk);});
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
