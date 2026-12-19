@@ -2737,13 +2737,19 @@ function autoMatch(sp){const acc=notifAcc(sp);const exact=spendCands(sp).filter(
   const pence=Math.abs(sp.amount-Math.round(sp.amount))>0.004;const uniq=open.filter(c=>!c.e.spend&&!isLocked(c.e));
   return pence&&uniq.length===1?{link:uniq[0],acc}:null;}
 /* the next open outgoing like this one (same name apart from the week number), in this payday or a later one */
-function sameNameKey(l){return (l||"").toLowerCase().replace(/&/g," and ").replace(/\d+/g,"").replace(/[^a-z]+/g," ").replace(/\band\b/g," ").replace(/\s+/g," ").trim();}
+/* "Food, week 6 (Top Up)" is the same pot as Food, week 6 — just a top-up of it */
+const TOPUP_RE=/\s*[(\[\-\u2013\u2014,]?\s*top[\s-]?up\s*[)\]]?\s*$/i;
+function isTopUp(l){return TOPUP_RE.test(l||"");}
+function stripTopUp(l){return (l||"").replace(TOPUP_RE,"");}
+function sameNameKey(l){return stripTopUp(l).toLowerCase().replace(/&/g," and ").replace(/\d+/g,"").replace(/[^a-z]+/g," ").replace(/\band\b/g," ").replace(/\s+/g," ").trim();}
 const runBase=sameNameKey;
 function runNext(p,e){const b=runBase(e.label);for(const q of sortedPaydays().filter(q=>q.date>=p.date)){const n=q.expenses.find(y=>y.id!==e.id&&!y.done&&runBase(y.label)===b);if(n)return {p:q,e:n};}return null;}
 /* ---------- weeks inside a carried-over outgoing: "Food, week 4, 5 & 6" knows how much is left of each week ---------- */
 const WK_RE=/^(.*?)\s*(\d+(?:\s*(?:,|&)\s*\d+)*)\s*$/;
-function wkNums(l){const m=WK_RE.exec(l||"");return m?m[2].match(/\d+/g).map(Number):[];}
+function wkNums(l){const m=WK_RE.exec(stripTopUp(l));return m?m[2].match(/\d+/g).map(Number):[];}
 function weekOf(l){return /\b(week|wk)s?\b/i.test(l||"")?Math.max(0,...wkNums(l)):0;}
+/* order of weeks for carrying on: week 6 → week 6 (Top Up) → week 7 */
+function ordW(l){const w=weekOf(l);return w?w+(isTopUp(l)?0.5:0):0;}
 /* what's left of each week, oldest first */
 function partsOf(e,date){if(Array.isArray(e.parts))return e.parts.filter(x=>x.amt>0.004).map(x=>({...x}));
   const ns=weekOf(e.label)?wkNums(e.label):[];let left=r2((Number(e.amount)||0)-(e.done?effAmt(e):(e.spent||0)));if(left<=0.004)return [];
@@ -2760,7 +2766,7 @@ function joinWks(ns){ns=[...new Set(ns)].sort((a,b)=>a-b);return ns.length>1?ns.
 /* spending takes from the oldest week first; a week that's used up drops off the name */
 function spendParts(e,amt){const ps=partsOf(e);if(!ps.length)return;for(const x of ps){const t=Math.min(x.amt,amt);x.amt=r2(x.amt-t);amt=r2(amt-t);}
   const rest=ps.filter(x=>x.amt>0.004);e.parts=rest.length?rest:ps.slice(-1).map(x=>({...x,amt:0}));relabelParts(e);}
-function relabelParts(e){const m=weekOf(e.label)?WK_RE.exec(e.label||""):null;const ps=(e.parts||[]).filter(x=>x.amt>0.004);if(!m)return;
+function relabelParts(e){if(isTopUp(e.label))return;const m=weekOf(e.label)?WK_RE.exec(e.label||""):null;const ps=(e.parts||[]).filter(x=>x.amt>0.004);if(!m)return;
   const ns=ps.length?ps.map(x=>x.wk):(e.parts||[]).slice(-1).map(x=>x.wk);if(ns.length)e.label=`${m[1].trim()} ${joinWks(ns)}`;}
 /* Move one under-budget week out of a combined outgoing and into the payday spare. */
 /* typed-in fix of what's left of each week; the total follows, and the carried-in amount moves with it so spare money stays the same */
@@ -2901,8 +2907,8 @@ function carryBringHere(pid,eid,destId){const h0=findPE(eid);if(!h0)return;const
   commit(()=>{const P=state.paydays.find(q=>q.id===h0.p.id),E=P.expenses.find(x=>x.id===eid),H=state.paydays.find(q=>q.id===home.id);
     const took=takeCarry(E,P.date,m);dropCarryUndo(E.id);
     if(E.id.startsWith("co_")&&(Number(E.amount)||0)<=0.004&&!(E.spent>0))P.expenses=P.expenses.filter(x=>x.id!==E.id);
-    const w=weekOf(E.label);const c=H.expenses.filter(x=>!x.done&&x.carriedLeft===undefined&&sameNameKey(x.label)===sameNameKey(E.label));
-    const T=w?(c.filter(x=>weekOf(x.label)>=w).sort((a,b)=>weekOf(a.label)-weekOf(b.label))[0]||c.find(x=>!weekOf(x.label))):c[0];
+    const w=ordW(E.label);const c=H.expenses.filter(x=>!x.done&&x.carriedLeft===undefined&&sameNameKey(x.label)===sameNameKey(E.label));
+    const T=w?(c.filter(x=>ordW(x.label)>=w).sort((a,b)=>ordW(a.label)-ordW(b.label))[0]||c.find(x=>!weekOf(x.label))):c[0];
     if(T){const was=Number(T.amount)||0,mine=partsOf({...T},H.date);T.amount=r2(was+m);T.carryIn=r2((Number(T.carryIn)||0)+m);T.carry=true;
       const byK=new Map();[...took.map(x=>x.wk===undefined?{...x,d:x.d||P.date}:x),...mine].forEach(x=>{const k=x.wk!==undefined?"w"+x.wk:"d"+x.d;const y=byK.get(k);if(y)y.amt=r2(y.amt+x.amt);else byK.set(k,{...x});});
       T.parts=[...byK.values()].sort((a,b)=>a.wk!==undefined&&b.wk!==undefined?a.wk-b.wk:String(a.d||"").localeCompare(String(b.d||"")));relabelParts(T);
@@ -2915,8 +2921,8 @@ function carryPlaceLost(pid,eid,destId){const s0=findPE(eid);if(!s0)return;const
   commit(()=>{const P=state.paydays.find(q=>q.id===s0.p.id),E=P.expenses.find(x=>x.id===eid),H=state.paydays.find(q=>q.id===destId);
     const ps=Array.isArray(E.parts)&&E.parts.some(x=>x.amt>0.004)?E.parts.filter(x=>x.amt>0.004).map(x=>({...x})):[{d:P.date,amt:m}];
     {let tot=r2(ps.reduce((a,x)=>a+x.amt,0));if(Math.abs(tot-m)>0.01){let o=r2(tot-m);for(const x of ps){if(o<=0.004)break;const t=Math.min(x.amt,o);x.amt=r2(x.amt-t);o=r2(o-t);}}}
-    const w=weekOf(E.label);const c=H.expenses.filter(x=>!x.done&&x.carriedLeft===undefined&&sameNameKey(x.label)===sameNameKey(E.label));
-    const T=w?(c.filter(x=>weekOf(x.label)>w).sort((a,b)=>weekOf(a.label)-weekOf(b.label))[0]||c.find(x=>!weekOf(x.label))):c[0];
+    const w=ordW(E.label);const c=H.expenses.filter(x=>!x.done&&x.carriedLeft===undefined&&sameNameKey(x.label)===sameNameKey(E.label));
+    const T=w?(c.filter(x=>ordW(x.label)>w).sort((a,b)=>ordW(a.label)-ordW(b.label))[0]||c.find(x=>!weekOf(x.label))):c[0];
     if(T){const mine=partsOf({...T},H.date);T.amount=r2((Number(T.amount)||0)+m);T.carryIn=r2((Number(T.carryIn)||0)+m);T.carry=true;
       T.parts=[...ps.filter(x=>x.amt>0.004),...mine];relabelParts(T);(T.carriedNames=T.carriedNames||[]).push(E.label);}
     else{const x={id:"co_"+E.id,label:tidyCarryName(E.label),amount:m,done:false,carry:true,carryIn:m,carriedFrom:P.id,parts:ps.filter(x=>x.amt>0.004)};
@@ -2950,12 +2956,12 @@ function carryOver(){const t=getTodayISO();const lines=[];
         lines.push(`${e.label} had skipped ahead to ${T.name} — moved back so it goes payday by payday`);});}));
     if(back.length){adjQuiet=true;try{commit(()=>back.forEach(f=>f()),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
-    s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=weekOf;
+    s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=ordW;
       p.expenses.slice().sort((a,b)=>wk(a.label)-wk(b.label)).forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined||e.monthEnd||!p.expenses.includes(e))return;
         const base=sameNameKey;   // "Food, week 5" ↔ "Food, week 6", "Electric & Gas" ↔ "Electric and Gas"
         // a later week paid from this same payday takes it straight away (Food, week 5 → Food, week 6); otherwise it waits for the next payday
         const later=p.expenses.filter(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label)&&wk(x.label)>wk(e.label)).sort((a,b)=>wk(a.label)-wk(b.label))[0];
-        const laterOk=later&&payOn(p)<=t?later:null;   // weeks in a payday that hasn't come yet stay as they are
+        const laterOk=later&&payOn(p)<=t&&!isTopUp(e.label)?later:null;   // a top-up keeps its money for its own week; it moves on at the next payday   // weeks in a payday that hasn't come yet stay as they are
         let n=laterOk?p:null;
         // Electric & Gas only rolls on within the month; what's left at the end of the month goes back to spare
         if(!n&&ELEC_RE.test(e.label||"")){const ahead=s.slice(i+1).filter(q=>q.date>p.date&&ymOf(q)===ymOf(p)&&!isRestrictedBuyPayday(q));const has=q=>q.expenses.some(x=>x.id!==e.id&&!x.done&&base(x.label)===base(e.label));
