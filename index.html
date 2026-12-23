@@ -3862,10 +3862,12 @@ function limitedPlan(parts, pid, need) {
 function clearText(plan) {
   return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}`;
 }
+/* Zilch "Pay over 6 weeks" (Dec 2026): £3.75 up to £75, £4.75 over £75 — taken with the first payment */
+function zilchFeeFor(price){return price > 75 ? 4.75 : 3.75;}
 function fourParts(method, price) {
   const isZilch = method === "zilch";
   const baseParts = splitFourWays(price);
-  const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
+  const zilchFee = isZilch ? zilchFeeFor(price) : 0;
   return baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
 }
 
@@ -4020,7 +4022,7 @@ function evaluatePlanMethod(method, itemName, price) {
   const labelTitle = isZilch ? "Zilch (1/4)" : "Clearpay (1/4)";
   const providerName = isZilch ? "Zilch" : "Clearpay";
   const baseParts = splitFourWays(price);
-  const zilchFee = isZilch ? (price > 75 ? 3.75 : 2.75) : 0;
+  const zilchFee = isZilch ? zilchFeeFor(price) : 0;
   const parts = baseParts.map((v, idx) => idx === 0 ? Math.round((v + zilchFee) * 100) / 100 : v);
   const totalWithFee = Math.round((price + zilchFee) * 100) / 100;
   const partStr = isZilch
@@ -4104,7 +4106,7 @@ function renderPlanner(){
       <div id="planOpts" style="margin-top:14px"></div><div id="planResult"></div>
       <button class="btn gold wide" id="planAdd" style="margin-top:16px" disabled>Add to paydays</button></div>
     <button class="link" id="planHow" style="margin-top:8px">How the split options work</button>`;
-    $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments within a month.</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£2.75, or £3.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
+    $("#planHow").onclick=()=>openSheet(`<h3>How splits work</h3><p class="note" style="font-size:14.5px">Clearpay and Zilch split a purchase into 4 payments: 25% when you buy, then 3 more every 2 weeks (6 weeks in all).</p><div class="kv"><span>Clearpay limit</span><span>£550</span></div><div class="kv"><span>Zilch limit</span><span>£240</span></div><div class="kv"><span>Zilch fee (first payment)</span><span>£3.75, or £4.75 over £75</span></div><div class="kv"><span>Zilch Boost</span><span style="text-align:right">anything over £240 goes in the first payment</span></div><div class="kv"><span>Schedule</span><span style="text-align:right">1st upfront, then every 2 weeks — each covered by a payday before it's due, paid off within a month if possible</span></div><div class="kv"><span>Save for it</span><span style="text-align:right">shown over £550, or when you can't pay outright</span></div><p class="note">Save for it sets aside the spare from each upcoming payday (whole pounds, skipping any with under £5 spare) until the price is covered, and creates a goal to track it. The split options pick the earliest paydays with enough spare for each payment.</p>`);
     $("#emBtn").onclick=emergencyStart;el.querySelector(".lead").insertAdjacentHTML("afterend",`<div id="quoteChip"></div>`);drawQuoteChip();
     $("#planItemName").oninput=drawPlanner;$("#planItemPrice").oninput=()=>{if(cpRounded&&parseFloat($("#planItemPrice").value)!==cpRounded.rounded)cpRounded=null;drawPlanner();};
     $("#planItemPrice").onchange=()=>{if(selectedPlanMethod==="clearpay")cpRoundPrompt();};
