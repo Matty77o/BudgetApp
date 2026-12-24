@@ -1734,9 +1734,8 @@ function explainDrop(a,amount,logId){
 function addUnbudgetedDrop(a,amount,logId,what){
   miscGate({amount,what}).then(rec=>{
     if(!rec){setTimeout(()=>explainDrop(a,amount,logId),300);return;}   // it still has to be explained
-    const t=getTodayISO();const p=[...sortedPaydays()].reverse().find(q=>q.date<=t)||sortedPaydays()[0];if(!p)return;
-    const id=uid("ex");bankSyncSkip.add(id);
-    commit(()=>{p.expenses.push({id,label:"Misc",amount,done:true,paidAt:Date.now(),acc:a.id,misc:rec});noteDrop(logId,{type:"misc",ex:id,amount});},
+    if(!sortedPaydays().length)return;let placed=[];
+    commit(()=>{placed=pushSpendParts({id:"drop_"+logId,at:Date.now()},amount,v=>({label:"Misc",amount:v,done:true,paidAt:Date.now(),acc:a.id,misc:rec}));placed.forEach(x=>bankSyncSkip.add(x.id));noteDrop(logId,{type:"misc",ex:placed[0].id,amount});},
       `${fmtMoney(amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(amount)} of unbudgeted spending (Misc) from ${accName(a)} — level ${rec.level}: ${rec.reason}`);});
 }
 function askPaidFrom(ids){
@@ -2101,7 +2100,7 @@ const MISC_LEVELS=[
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","📤"];
 const MISC_SHORT=["","Say why","+ receipt","+ statement","+ OK","+ to Liz"];if(typeof LIZ_OFF!=="undefined"&&LIZ_OFF)MISC_SHORT[5]="+ OK";
 function miscEvents(){const out=[];const st=new Date(MISC_START+"T00:00").getTime();
-  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label))return;if(bugExcused(e))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(!isMiscLabel(e.label)||e.miscPart)return;if(bugExcused(e))return;const at=(e.misc&&e.misc.at)||e.paidAt||new Date(p.date+"T12:00").getTime();if(at>=st)out.push({p,e,at});}));
   bankFixes().forEach(r=>{if(r.bug&&r.bug.status==="rejected"&&r.at>=st)out.push(fixAsEvent(r));});
   return out.sort((a,b)=>a.at-b.at);}
 function miscExcused(){const out=[];state.paydays.forEach(p=>p.expenses.forEach(e=>{if(isMiscLabel(e.label)&&bugExcused(e))out.push({p,e,at:(e.misc&&e.misc.at)||e.paidAt||0});}));
@@ -3153,14 +3152,33 @@ function sortSpend(i){
       if(hit){commit(()=>linkSpend(sp,hit.p,hit.e,acc),`Linked to ${hit.e.label}`,true,`${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} linked to ${hit.e.label}`);toast(`That's ${hit.e.label} in the budget — linked it`);done();return;}}knownSpend(sp,acc,what,()=>done(),()=>sortSpend(i));};
 }
 function spendPayday(sp){const d=new Date(sp.at).toISOString().slice(0,10);return [...sortedPaydays()].reverse().find(q=>q.date<=d)||sortedPaydays()[0];}
+/* where a spend that wasn't in the budget should go so no payday goes into minus: the payday it was spent in if there's room,
+   then other paydays that have come in and have spare (latest first), then the next paydays — split across several if it has to be.
+   Only if every payday together can't cover it does the rest stay on the payday it was spent in. */
+function placeSpend(sp,amount){const home=spendPayday(sp);const t=getTodayISO();const d=new Date(sp.at).toISOString().slice(0,10);
+  const all=sortedPaydays().filter(q=>!isRestrictedBuyPayday(q));
+  const past=all.filter(q=>q.id!==home.id&&payOn(q)<=t&&q.date>=addDaysISO(d,-45)).reverse();
+  const next=all.filter(q=>q.id!==home.id&&payOn(q)>t).slice(0,6);
+  const order=[...(isRestrictedBuyPayday(home)?[]:[home]),...past,...next];
+  {const one=order.find(q=>getPaydaySpare(q)>=amount-0.005);if(one)return [{p:one,amt:r2(amount)}];}   // one payday that can cover it all beats splitting
+  let left=r2(amount);const out=[];
+  for(const q of order){if(left<0.005)break;const room=r2(getPaydaySpare(q));if(room<0.005)continue;const a=r2(Math.min(room,left));out.push({p:q,amt:a});left=r2(left-a);}
+  if(left>=0.005){const o=out.find(x=>x.p.id===home.id);if(o)o.amt=r2(o.amt+left);else out.unshift({p:home,amt:left});}
+  return out.sort((a,b)=>a.p.date.localeCompare(b.p.date));}
+/* adds it as one outgoing, or as parts across paydays: "What (1 of 2)" */
+function pushSpendParts(sp,amount,mk){const parts=placeSpend(sp,amount);const n=parts.length;const ids=[];
+  parts.forEach((x,i)=>{const ex=mk(x.amt,i);ex.id=uid("ex");if(n>1){ex.label=`${ex.label} (${i+1} of ${n})`;ex.splitOf=sp.id;if(i>0){ex.miscPart=!!ex.misc;delete ex.misc;}}
+    if(ex.spend&&n>1)ex.spend={...ex.spend,part:i+1};x.p.expenses.push(ex);ids.push(ex.id);x.id=ex.id;});
+  return parts;}
+function placedNote(parts){return parts.length>1?` — split over ${parts.map(x=>`${x.p.name} ${fmtMoney(x.amt)}`).join(", ")}`:` — on ${parts[0].p.name}, ${fmtDayMonth(parts[0].p.date)}`;}
 function addSpendAsMisc(sp,acc,what,ok,back){
   miscGate({amount:sp.amount,what}).then(rec=>{if(!rec){back&&back();return;}
-    const p=spendPayday(sp);const id=uid("ex");
-    commit(()=>{p.expenses.push({id,label:"Misc",amount:sp.amount,done:true,paidAt:sp.at,acc:acc?acc.id:undefined,misc:rec,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}});},
+    let placed=[];
+    commit(()=>{placed=pushSpendParts(sp,sp.amount,a=>({label:"Misc",amount:a,done:true,paidAt:sp.at,acc:acc?acc.id:undefined,misc:rec,spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}}));},
       `${fmtMoney(sp.amount)} added as unbudgeted (Misc)`,true,`${rec.by||"Someone"} added ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} as unbudgeted (Misc) — level ${rec.level}: ${rec.reason}`);
-    ok&&ok();});}
+    {const home=spendPayday(sp);if(placed.length>1||(placed[0]&&placed[0].p.id!==home.id))setTimeout(()=>toast(`${home.name} hadn't room${placedNote(placed)}`),900);}ok&&ok();});}
 function knownSpend(sp,acc,what,ok,back){
-  if(isTaxi(what)||isTaxi(sp.merchant)){commit(()=>{const p=spendPayday(sp);const ex={id:uid("ex"),label:what,amount:sp.amount,done:true,paidAt:sp.at,cat:"transport",taxi:true,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};if(acc)ex.acc=acc.id;p.expenses.push(ex);},
+  if(isTaxi(what)||isTaxi(sp.merchant)){commit(()=>{pushSpendParts(sp,sp.amount,a=>{const ex={label:what,amount:a,done:true,paidAt:sp.at,cat:"transport",taxi:true,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};if(acc)ex.acc=acc.id;return ex;});},
     `Added ${what} (${fmtMoney(sp.amount)})`,true,`${settings.who||""} added ${what} ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} — taxis don't need a receipt`);toast("Taxi added — no receipt needed");ok&&ok();return;}
   const strike=noRecStrike();
   const b=openSheet(`<h3>Receipt for ${esc(what)}</h3><p class="sub">${fmtMoney(sp.amount)}${sp.merchant?` at ${esc(sp.merchant)}`:""} wasn't in the budget, so it needs a receipt. Add a photo of it.</p>
@@ -3184,9 +3202,10 @@ function knownSpend(sp,acc,what,ok,back){
   const save=async(receiptPath)=>{const p=spendPayday(sp);const id=uid("ex");
     const dec=declared(),rest=r2(sp.amount-dec);const ok0=ok;if(rest>=0.01)ok=()=>{toast(`The other ${fmtMoney(rest)} is unbudgeted`);setTimeout(()=>addSpendAsMisc({...sp,amount:rest,id:sp.id+"_rest"},acc,`Rest of ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""} — not declared`,ok0,ok0),800);};
     if(dec<0.01){ok&&ok();return;}
-    commit(()=>{const ex={id,label:what,amount:dec,done:true,paidAt:sp.at,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;p.expenses.push(ex);},
+    let placed=[];
+    commit(()=>{placed=pushSpendParts(sp,dec,a=>{const ex={label:what,amount:a,done:true,paidAt:sp.at,by:settings.who||"",spend:{id:sp.id,merchant:sp.merchant,bank:sp.bank,at:sp.at,added:true}};if(acc)ex.acc=acc.id;if(receiptPath)ex.receipt=receiptPath;else ex.noReceipt=true;return ex;});},
       `Added ${what} (${fmtMoney(dec)})`,true,`${settings.who||""} added ${what} ${fmtMoney(sp.amount)}${sp.merchant?" at "+sp.merchant:""}${receiptPath?" with a receipt":" — no receipt"}`);
-    ok&&ok();};
+    {const home=spendPayday(sp);if(placed.length>1||(placed[0]&&placed[0].p.id!==home.id))setTimeout(()=>toast(`${home.name} hadn't room${placedNote(placed)}`),900);}ok&&ok();};
   b.querySelector("#kGo").onclick=async()=>{if(!data)return;closeSheet(true);toast("Saving the receipt…");const path=await saveReceipt(data);save(path);};
   b.querySelector("#kNo").onclick=()=>{closeSheet(true);
     if(strike){toast("No receipt again — it's going in as Misc");addSpendAsMisc(sp,acc,`${what} (no receipt)`,ok,back);return;}
