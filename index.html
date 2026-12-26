@@ -2893,7 +2893,7 @@ function carryHolder(p,e){let P=p,E=e;for(let k=0;k<30&&E;k++){if(carryUnspent(E
     let nx=null;const u=E.carryUndo;if(u&&u.kind!=="move"){const T=state.paydays.find(q=>q.id===u.to);const x=T&&(u.mid?T.expenses.find(y=>y.id===u.mid):T.expenses.find(y=>y.id===u.cid));if(x)nx={p:T,e:x};}
     if(!nx){const label=E.label,cid="co_"+E.id;for(const q of sortedPaydays().filter(q=>q.date>=P.date)){const x=q.expenses.find(y=>y.id!==E.id&&(y.id===cid||(y.carriedNames||[]).includes(label)));if(x){nx={p:q,e:x};break;}}}
     if(!nx)return null;P=nx.p;E=nx.e;}return null;}
-function carryHome(e){const t=getTodayISO();const ok=q=>payOn(q)<=t&&(catOf(e)==="food"||!isRestrictedBuyPayday(q));const s=sortedPaydays().filter(ok);return s[s.length-1]||null;}
+function carryHome(e){const t=getTodayISO();const ok=q=>payOn(q)<=t&&!isRestrictedBuyPayday(q);const s=sortedPaydays().filter(ok);return s[s.length-1]||null;}
 /* takes m off E's carried money, oldest first; returns the parts taken */
 function takeCarry(E,date,m){const ps=partsOf(E,date);const took=[];let o=m;
   for(const x of ps){if(o<=0.004)break;const t=r2(Math.min(x.amt,o));if(t>0.004){took.push({...x,amt:t});x.amt=r2(x.amt-t);o=r2(o-t);}}
@@ -2979,17 +2979,19 @@ function carryOver(){const t=getTodayISO();const lines=[];
   {const s=sortedPaydays();const back=[];
     s.forEach(F=>F.expenses.forEach(e=>{const u=e.carryUndo;if(!u||u.kind==="move"||u.from!==F.id)return;
       const T=state.paydays.find(q=>q.id===u.to);if(!T)return;
-      const nxt=s.find(q=>q.date>F.date&&(catOf(e)==="food"||!isRestrictedBuyPayday(q)));
-      if(!nxt||nxt.id===T.id||nxt.date>=T.date||payOn(nxt)>t)return;
+      const nxt=s.find(q=>q.date>F.date&&!isRestrictedBuyPayday(q));
+      const toCard=isRestrictedBuyPayday(T)&&!isRestrictedBuyPayday(F);   // landed on the Best Start Food Card: always comes back
+      if(!toCard&&(!nxt||nxt.id===T.id||nxt.date>=T.date||payOn(nxt)>t))return;
       const tgt=u.mid?T.expenses.find(x=>x.id===u.mid):T.expenses.find(x=>x.id===u.cid);
       if(tgt&&(tgt.carriedLeft!==undefined||(tgt.spent||0)>(u.m?(u.m.spent||0):0)+0.004))return;   // already spent from — leave it
       back.push(()=>{if(u.mid){const k=T.expenses.findIndex(x=>x.id===u.mid);if(k>=0)T.expenses[k]=u.m;}
         if(u.cid)T.expenses=T.expenses.filter(x=>x.id!==u.cid);
         const j=F.expenses.findIndex(x=>x.id===e.id);if(j>=0){const b={...u.e};b.carry=true;F.expenses[j]=b;}
-        lines.push(`${e.label} had skipped ahead to ${T.name} — moved back so it goes payday by payday`);});}));
+        lines.push(toCard?`${e.label} had gone onto the ${T.name} — moved back, carried money can't go on that card`:`${e.label} had skipped ahead to ${T.name} — moved back so it goes payday by payday`);});}));
     if(back.length){adjQuiet=true;try{commit(()=>back.forEach(f=>f()),null,false,"");}finally{adjQuiet=false;}}}
   const pass=()=>{let moved=false;const s=sortedPaydays();
-    s.forEach((p,i)=>{const nx=s.slice(i+1).find(q=>q.date>p.date);const wk=ordW;
+    s.forEach((p,i)=>{if(isRestrictedBuyPayday(p))return;   // money on the Best Start Food Card stays on the card
+      const nx=s.slice(i+1).find(q=>q.date>p.date&&!isRestrictedBuyPayday(q));const wk=ordW;
       p.expenses.slice().sort((a,b)=>wk(a.label)-wk(b.label)).forEach(e=>{if(!e.carry||isLocked(e)||e.carriedLeft!==undefined||e.monthEnd||!p.expenses.includes(e))return;
         const base=sameNameKey;   // "Food, week 5" ↔ "Food, week 6", "Electric & Gas" ↔ "Electric and Gas"
         // a later week paid from this same payday takes it straight away (Food, week 5 → Food, week 6); otherwise it waits for the next payday
@@ -3008,7 +3010,7 @@ function carryOver(){const t=getTodayISO();const lines=[];
         // its own carried-over line that takes no money from that payday. It keeps moving each payday until it's spent,
         // so a spend can always find it.
         let target=null,hop=false;
-        if(!n){const nxt=s.slice(i+1).find(q=>q.date>p.date&&(catOf(e)==="food"||!isRestrictedBuyPayday(q)));
+        if(!n){const nxt=s.slice(i+1).find(q=>q.date>p.date&&!isRestrictedBuyPayday(q));
           if(!nxt||payOn(nxt)>t)return;n=nxt;hop=true;const w=wk(e.label);
           const c=n.expenses.filter(x=>x.id!==e.id&&!x.done&&x.carriedLeft===undefined&&base(x.label)===base(e.label));
           const m=w?(c.filter(x=>wk(x.label)>w).sort((a,b)=>wk(a.label)-wk(b.label))[0]||c.find(x=>!wk(x.label))):c[0];
@@ -3496,7 +3498,7 @@ function billForm(pdId,exId,preset){
     ${!isNew?(()=>{const h=e.carriedLeft!==undefined?carryHolder(p,e):(carryUnspent(e)>0.004?{p,e}:null);
       const lost=!h&&e.carriedLeft>0.004;if(!h&&!lost)return "";
       const m=h?carryUnspent(h.e):r2(e.carriedLeft);const home=carryHome(h?h.e:e);const here=h&&home&&home.id===h.p.id;
-      const from=h?h.p:p;const opts=sortedPaydays().filter(q=>q.date>=p.date&&q.date<=addDaysISO(getTodayISO(),75)&&(!h||q.id!==h.p.id)&&(catOf(e)==="food"||!isRestrictedBuyPayday(q)));
+      const from=h?h.p:p;const opts=sortedPaydays().filter(q=>q.date>=p.date&&q.date<=addDaysISO(getTodayISO(),75)&&(!h||q.id!==h.p.id)&&!isRestrictedBuyPayday(q));
       const def=home&&opts.some(q=>q.id===home.id)?home.id:(opts.find(q=>q.date>=p.date&&q.id!==p.id)||opts[0]||{}).id;
       return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div style="font-size:13.5px;line-height:1.45;margin-bottom:10px">${lost?`<b>${fmtMoney(m)}</b> was carried over, but it isn't on any payday now, so a spend can't find it. Pick a payday to put it on — it won't take any money from that payday.`:`<b>${fmtMoney(m)}</b> carried over${h.e.id!==e.id?` is now in <b>${esc(h.e.label)}</b>`:""}, ${esc(h.p.name)} ${esc(fmtDayMonth(h.p.date))}.${here?"":" That's not today's payday, so a spend can't find it."}`}</div>
         ${!h||here?"":`<div style="display:flex;gap:8px;margin-bottom:8px">${home?`<button type="button" class="btn sm gold" id="fCoHere" style="flex:1.4">Bring to today's payday</button>`:""}<button type="button" class="btn sm ghost" id="fCoSpare" style="flex:1">Move to spare</button></div>`}
