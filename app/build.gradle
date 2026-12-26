@@ -7,7 +7,7 @@ android {
         minSdk 24
         targetSdk 35
         versionCode(System.getenv('GITHUB_RUN_NUMBER') ? System.getenv('GITHUB_RUN_NUMBER').toInteger() + 100 : 20)
-        versionName '3.5.14'
+        versionName '3.5.15'
     }
     signingConfigs {
         release {

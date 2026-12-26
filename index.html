@@ -1903,7 +1903,7 @@ function toggleBill(pdId,exId,btn){
   buzz(e.done?6:14);if(btn){btn.classList.toggle("on");}
   const wasDone=e.done;const inBills=$("#sheet").classList.contains("on")&&$("#dueRows");
   setTimeout(()=>{commit(()=>{const P=state.paydays.find(x=>x.id===pdId);const e=P&&P.expenses.find(x=>x.id===exId);if(!e)return;   // look it up again: a sync may have swapped the budget in the meantime
-    e.done=!wasDone;if(e.done){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;}},wasDone?null:`${e.label} marked paid`,true,`${wasDone?"Unticked":"Ticked"} ${e.label}`);if(inBills&&btn){const sw=btn.closest(".swp");if(sw&&!wasDone){sw.style.transition="opacity .25s";sw.style.opacity=".35";}}},btn?140:0);
+    e.done=!wasDone;if(e.done){e.paidAt=Date.now();loanPaidText(e);}else{delete e.paidAt;delete e.actual;if(e.carriedLeft!==undefined&&Math.abs(e.carriedLeft)<0.005)delete e.carriedLeft;}},wasDone?null:`${e.label} marked paid`,true,`${wasDone?"Unticked":"Ticked"} ${e.label}`);if(inBills&&btn){const sw=btn.closest(".swp");if(sw&&!wasDone){sw.style.transition="opacity .25s";sw.style.opacity=".35";}}},btn?140:0);
 }
 
 /* ---------- HOME ---------- */
@@ -2936,6 +2936,20 @@ function carryToSpare(pid,eid){const h0=findPE(eid);if(!h0)return;const m=carryU
     takeCarry(E,P.date,m);E.carryIn=r2(was);E.carrySpared=r2((Number(E.carrySpared)||0)+m);dropCarryUndo(E.id);   // it keeps "carried in" but holds less, so the difference shows as spare in this payday
     if((Number(E.amount)||0)<=(E.spent||0)+0.004){E.amount=r2(E.spent||0);E.done=true;E.paidAt=Date.now();E.actual=r2(E.spent||0);bankSyncSkip.add(E.id);}
   },msg,true,msg);closeSheet(true);}
+/* "Not this": takes a spend back off every pot it was taken from, unticks them, and puts it back on the list to sort */
+function unlinkPotSpend(spId,pdId,exId){let found=null,total=0;const names=[];
+  commit(()=>{state.paydays.forEach(P=>P.expenses.forEach(E=>{const hit=(E.spends||[]).filter(t=>t.id===spId);if(!hit.length)return;
+      const amt=r2(hit.reduce((a,t)=>a+t.amount,0));total=r2(total+amt);found=found||hit[0];names.push(E.label);
+      E.spends=E.spends.filter(t=>t.id!==spId);if(!E.spends.length)delete E.spends;
+      E.spent=r2(Math.max(0,(E.spent||0)-amt));if(!(E.spent>0.004))delete E.spent;
+      // give the money back to the weeks it came off (oldest first is how it was taken)
+      if(Array.isArray(E.parts)&&E.parts.length){const tot=r2(E.parts.reduce((a,x)=>a+x.amt,0)),room=r2((Number(E.amount)||0)-(E.spent||0)-tot);if(room>0.004)E.parts[0].amt=r2(E.parts[0].amt+room);}
+      if(E.done&&!E.spend){E.done=false;delete E.paidAt;delete E.actual;if(E.carriedLeft!==undefined&&Math.abs(E.carriedLeft)<0.005)delete E.carriedLeft;}}));
+  },null,true,"");
+  if(!found){toast("Couldn't find that spend");return;}
+  const q=spendQ();const id=spId+"_back";if(!q.some(x=>x.id===id))q.push({id,amount:total,merchant:found.merchant,bank:found.bank,at:found.at});setSpendQ(q);
+  const msg=`${fmtMoney(total)}${found.merchant?" at "+found.merchant:""} taken back off ${names.join(" and ")} — it's in Spends to sort again`;
+  logAct(msg);saveState();closeSheet(true);toast(msg);renderAll();}
 function repairInstalmentSpills(){
   const all=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(isInstalment(e))all.push({p,e});}));
   if(!all.some(o=>o.e.carry))return;
@@ -3476,7 +3490,8 @@ function billForm(pdId,exId,preset){
     <div class="field"><label for="fCat">Category</label><select class="inp" id="fCat"><option value="">Auto (${CAT_BY_ID[auto].short})</option>${CATS.map(c=>`<option value="${c.id}" ${e.cat===c.id?"selected":""}>${c.label}</option>`).join("")}</select></div></div>
     ${(()=>{if(isNew||!(e.carryIn||e.parts||wkNums(e.label).length>1))return "";const ps=partsOf(e,p.date);if(!ps.length||(ps.length<2&&ps[0].wk===undefined))return "";const m=WK_RE.exec(e.label||"");const nm=m?m[1].trim():"";const wl=/week\s*$/i.test(nm)?"Week":nm||"Week";
       return `<div class="panel" style="padding:12px 14px;margin:-2px 0 14px"><div class="faint" style="font-size:12.5px;margin-bottom:6px">What&#39;s in it — ${ps[0].wk!==undefined?"left of each week":"left from each payday"}, oldest is spent first</div>${ps.map(x=>`<div class="kv"><span>${x.wk!==undefined?`${esc(wl)} ${x.wk}`:`From ${esc(fmtDayMonth(x.d))}`}</span>${!e.done?`<button type="button" class="part-amt num" data-part-show="${ps.indexOf(x)}" aria-label="Change ${x.wk!==undefined?esc(wl)+" "+x.wk:"from "+esc(fmtDayMonth(x.d))}">${fmtMoney(x.amt)}</button><span class="money-inp part-edit hidden" style="width:118px;margin-left:auto"><span>£</span><input class="inp num" type="number" inputmode="decimal" step="0.01" min="0" data-part-i="${ps.indexOf(x)}" value="${x.amt.toFixed(2)}" style="padding-top:8px;padding-bottom:8px;font-size:15px"></span>`:`<span class="num">${fmtMoney(x.amt)}</span>`}</div>`).join("")}${!e.done?`<div id="fPartsSave" class="hidden" style="display:flex;gap:8px;align-items:center;margin-top:8px"><span class="faint" style="flex:1;font-size:12.5px;line-height:1.35">Fixes what&#39;s left of each week. Spare money doesn&#39;t change.</span><button type="button" class="btn sm gold" id="fPartsOk">Save weeks</button></div>`:""}${e.spent?`<div class="kv faint"><span>Spent so far</span><span class="num">${fmtMoney(e.spent)}</span></div>`:""}</div>`;})()}
-    ${!isNew&&e.carriedLeft!==undefined?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
+    ${!isNew&&(e.spends||[]).length?`<div class="faint" style="font-size:12.5px;margin:6px 0 4px">Spends taken off it</div>${e.spends.map((x,i)=>`<div class="kv" style="align-items:center"><span style="flex:1;min-width:0">${esc(x.merchant||"Spend")}<br><small class="faint">${x.at>1e6?esc(new Date(x.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})):""}${x.part?` · ${fmtMoney(x.amount)} of ${fmtMoney(x.part)}`:""}</small></span><span class="num" style="margin:0 10px">${fmtMoney(x.amount)}</span><button type="button" class="btn sm ghost" data-unspend="${esc(x.id)}" style="flex:none">Not this</button></div>`).join("")}<div style="height:10px"></div>`:""}
+    ${!isNew&&e.carriedLeft!==undefined&&Math.abs(e.carriedLeft)>=0.005?(()=>{const to=e.carryUndo&&state.paydays.find(q=>q.id===e.carryUndo.to);const tgt=to&&(e.carryUndo.mid?to.expenses.find(x=>x.id===e.carryUndo.mid):to.expenses.find(x=>x.id===e.carryUndo.cid));
       return `<div style="display:flex;align-items:center;gap:10px;margin:8px 0 14px;font-size:13.5px;line-height:1.4"><span class="faint" style="flex:1;min-width:0">⇢ ${e.carriedLeft>=0?`${fmtMoney(e.carriedLeft)} moved on`:`${fmtMoney(-e.carriedLeft)} over, taken off`}${tgt?` ${e.carriedLeft>=0?"to":""} <b>${esc(tgt.label)}</b>`:""}</span>${e.carryUndo?`<button class="btn sm ghost" id="fUndoCarry" type="button" style="flex:none">Undo</button>`:""}</div>`;})():""}
     ${!isNew?(()=>{const h=e.carriedLeft!==undefined?carryHolder(p,e):(carryUnspent(e)>0.004?{p,e}:null);
       const lost=!h&&e.carriedLeft>0.004;if(!h&&!lost)return "";
@@ -3508,6 +3523,7 @@ function billForm(pdId,exId,preset){
   lab.oninput=()=>{cat.options[0].textContent=`Auto (${CAT_BY_ID[detectCat(lab.value)].short})`;
     if(isNew&&!amt.value){const m=[...state.paydays].sort((a,b)=>b.date.localeCompare(a.date)).flatMap(x=>x.expenses).find(y=>y.label.toLowerCase()===lab.value.trim().toLowerCase());if(m)amt.value=m.amount;}};
   {const u=b.querySelector("#fUndoCarry");if(u)u.onclick=()=>undoCarry(e.id);}
+  b.querySelectorAll("[data-unspend]").forEach(x=>x.onclick=()=>{buzz(10);unlinkPotSpend(x.dataset.unspend,p.id,e.id);});
   {const h=!isNew&&(e.carriedLeft!==undefined?carryHolder(p,e):{p,e});const a=b.querySelector("#fCoHere"),c=b.querySelector("#fCoSpare");
     if(h&&a)a.onclick=()=>{buzz(10);carryBringHere(h.p.id,h.e.id);};
     if(h&&c)c.onclick=()=>{buzz(10);carryToSpare(h.p.id,h.e.id);};
