@@ -1267,16 +1267,25 @@ function netTexts(real,ops){const where=st=>{const m=new Map();st.paydays.forEac
   real.paydays.forEach(p=>p.expenses.forEach(e=>{const to=b.get(e.id);if(!to||to.id===p.id)return;const m=(e.label||"").match(BNPL_RE);const k=keyOf(e.label);
     if(m&&+m[3]===1){doneKeys.add(k);out.push(`${m[1].trim()} (${/clear/i.test(m[2])?"Clearpay":"Zilch"}) now bought ${fmtDayMonth(to.date)} instead of ${fmtDayMonth(p.date)} — its payments move with it`);}}));
   real.paydays.forEach(p=>p.expenses.forEach(e=>{const to=b.get(e.id);if(!to||to.id===p.id||doneKeys.has(keyOf(e.label)))return;
-    out.push(`${e.label}: ${fmtDayMonth(p.date)} → ${fmtDayMonth(to.date)} ${to.name}${to.date<p.date?" (paid sooner)":""}`);}));
-  const hold=new Map();(ops||[]).filter(o=>o.op==="hold").forEach(o=>{const k=o.id+"|"+o.from;hold.set(k,r2((hold.get(k)||0)+o.amount));});
-  hold.forEach((v,k)=>{const [id,from]=k.split("|");const P=state.paydays.find(q=>q.id===from);const E=findEx(id);if(P&&E)out.push(`${fmtMoney(v)} held from ${P.name} ${fmtDayMonth(P.date)} towards ${E.e.label}`);});
+    const sv=catOf(e)==="save"||/\bsavings?\b|save for/i.test(e.label||"");
+    out.push(`${e.label}: ${fmtDayMonth(p.date)} → ${fmtDayMonth(to.date)} ${to.name}${sv?" (saved later)":to.date<p.date?" (paid sooner)":""}`);}));
+  // holds: the net change per payday and payment
+  const hv=st=>{const m=new Map();st.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.hold&&e.holdFor){const k=e.holdFor+"|"+p.id;m.set(k,r2((m.get(k)||0)+(Number(e.amount)||0)));}}));return m;};
+  const h0=hv(real),h1=hv(state);new Set([...h0.keys(),...h1.keys()]).forEach(k=>{const d=r2((h1.get(k)||0)-(h0.get(k)||0));if(Math.abs(d)<0.005)return;
+    const [fid,pid]=k.split("|");const P=state.paydays.find(q=>q.id===pid)||real.paydays.find(q=>q.id===pid);const E=findEx(fid);if(!P||!E)return;
+    out.push(d>0?`${fmtMoney(d)} held from ${P.name} ${fmtDayMonth(P.date)} towards ${E.e.label}`:`${fmtMoney(-d)} less held from ${P.name} ${fmtDayMonth(P.date)} for ${E.e.label} — its own payday covers it`);});
   return out;}
 function findEx(id){for(const p of state.paydays){const e=p.expenses.find(x=>x.id===id);if(e)return {p,e};}return null;}
 function replayOps(ops){(ops||[]).forEach(o=>{
   if(o.op==="move"){const h=findEx(o.id),T=state.paydays.find(q=>q.id===o.to);if(!h||!T||h.p===T)return;h.p.expenses=h.p.expenses.filter(x=>x.id!==o.id);T.expenses.push(h.e);}
   else if(o.op==="hold"){const h=findEx(o.id);if(h)addHolds(h.e,[{payday:{id:o.from},amount:o.amount}]);}
+  else if(o.op==="unhold"){const h=findEx(o.id);if(!h)return;const T=findEx(h.e.holdFor);h.e.amount=r2((Number(h.e.amount)||0)-o.amount);
+    if(T)T.e.heldIn=r2(Math.max(0,(Number(T.e.heldIn)||0)-o.amount));if(T&&!(T.e.heldIn>0.004))delete T.e.heldIn;if(h.e.amount<0.005)h.p.expenses=h.p.expenses.filter(x=>x.id!==h.e.id);}
   else if(o.op==="tmp"){const T=state.paydays.find(q=>q.id===o.to);if(T)T.expenses.push({id:o.id,label:"(room)",amount:o.amount,tmp:true});}
   else if(o.op==="untmp"){state.paydays.forEach(q=>q.expenses=q.expenses.filter(x=>x.id!==o.id));}});}
+/* a Clearpay / Zilch purchase is bought once its 1st payment is ticked or its payday has come */
+function boughtAlready(e){const m=(e&&e.label||"").match(BNPL_RE);if(!m)return false;const k=(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase();const t=getTodayISO();
+  let bought=false;state.paydays.forEach(p=>p.expenses.forEach(x=>{const y=(x.label||"").match(BNPL_RE);if(y&&+y[3]===1&&!x.hold&&(/clear/i.test(y[2])?"cp":"z")+"|"+y[1].trim().toLowerCase()===k&&(x.done||p.date<=t))bought=true;}));return bought;}
 function bnplLimitsOk(){const t=getTodayISO();return ["clearpay","zilch"].every(pid=>{if(!bnplLimit(pid))return true;if(bnplAvailable(pid)<-0.005)return false;
   return [...new Set(bnplItems(pid).map(x=>x.start).filter(d=>d&&d>t))].every(S=>bnplAvailable(pid,S)>=-0.005);});}
 function freeOn(T,need,ops,texts){const t=getTodayISO();
@@ -1285,8 +1294,8 @@ function freeOn(T,need,ops,texts){const t=getTodayISO();
   for(let guard=0;guard<40&&getPaydaySpare(T)<need-0.005;guard++){
     const all=sortedPaydays().filter(q=>!isRestrictedBuyPayday(q));
     const items=T.expenses.filter(e=>!e.done&&!e.hold&&!e.tmp&&!isLocked(e)&&BNPL_RE.test(e.label||""));let acted=false;
-    // a) payments 2-4 go to another payday, on or before they're taken
-    for(const e of items){const b=bnplInfo(e);if(!b||b.n<2||e.heldIn||!b.buy)continue;const amt=budAmt(e);
+    // a) payments 2-4 of a purchase not made yet go to another payday, on or before they're taken (anything already bought never moves)
+    for(const e of items){const b=bnplInfo(e);if(!b||b.n<2||e.heldIn||!b.buy||boughtAlready(e))continue;const amt=budAmt(e);
       const q=all.filter(q=>q.id!==T.id&&q.date>=t&&q.date>=b.buy&&q.date<=b.deadline&&getPaydaySpare(q)-amt>=-0.005).sort((a,b2)=>getPaydaySpare(b2)-getPaydaySpare(a))[0];
       if(!q)continue;const o={op:"move",id:e.id,to:q.id};doOp(o);
       if(!bnplLimitsOk()){replayOps([{op:"move",id:e.id,to:T.id}]);ops.pop();continue;}
@@ -1309,6 +1318,22 @@ function freeOn(T,need,ops,texts){const t=getTodayISO();
       ps.forEach((z,i)=>{placed[i].expenses=placed[i].expenses.filter(y=>y.id!==z.x.id);z.q.expenses.push(z.x);});
       ps.forEach((z,i)=>{if(placed[i].id!==z.q.id)doOp({op:"move",id:z.x.id,to:placed[i].id});});
       texts.push(`${first.x.label.replace(BNPL_RE,"$1").trim()} (${/clear/i.test(first.x.label)?"Clearpay":"Zilch"}) now starts ${fmtDayMonth(placed[0].date)} instead of ${fmtDayMonth(first.q.date)}`);acted=true;break;}
+    if(acted)continue;
+    // d) savings (not locked, not paid) wait for a later payday with room — they're still saved, just later
+    const isSave=e=>!e.hold&&(catOf(e)==="save"||/\bsavings?\b|save for/i.test(e.label||""));
+    for(const e of T.expenses.filter(e=>!e.done&&!e.tmp&&!isLocked(e)&&!e.heldIn&&isSave(e))){const amt=budAmt(e);if(amt<0.005)continue;
+      const q=all.find(q=>q.id!==T.id&&q.date>T.date&&q.date>=t&&getPaydaySpare(q)-amt>=-0.005);if(!q)continue;
+      doOp({op:"move",id:e.id,to:q.id});acted=true;break;}
+    if(acted)continue;
+    // e) a hold sitting on this payday for a payment elsewhere: that payment's own payday (or another payday before it) covers it instead
+    for(const h of T.expenses.filter(e=>e.hold&&e.holdFor)){const X=findEx(h.holdFor);if(!X||X.e.done||isLocked(X.e)||boughtAlready(X.e))continue;
+      const alt=[X.p,...all.filter(q=>q.id!==T.id&&q.id!==X.p.id&&q.date>=t&&q.date<X.p.date).reverse()];
+      const cap=r2(alt.reduce((a,q)=>a+Math.max(0,getPaydaySpare(q)),0));
+      let amt=r2(Math.min(Number(h.amount)||0,need-getPaydaySpare(T),cap));if(amt<0.005)continue;
+      doOp({op:"unhold",id:h.id,amount:amt});   // its own payday takes back that much of the payment…
+      const own=r2(Math.min(Math.max(0,getPaydaySpare(X.p)),amt));amt=r2(amt-own);
+      for(const q of alt.slice(1)){if(amt<0.005)break;const a=r2(Math.min(Math.max(0,getPaydaySpare(q)),amt));if(a<0.005)continue;doOp({op:"hold",id:X.e.id,from:q.id,amount:a});amt=r2(amt-a);}   // …and earlier paydays hold the rest
+      acted=true;break;}
     if(acted)continue;
     // c) hold spare from earlier paydays (from today) towards a payment on this payday
     const holdable=T.expenses.filter(e=>!e.done&&!e.hold&&!e.tmp&&!isLocked(e)&&budAmt(e)>0.004).sort((a,b2)=>(BNPL_RE.test(b2.label||"")?1:0)-(BNPL_RE.test(a.label||"")?1:0));
