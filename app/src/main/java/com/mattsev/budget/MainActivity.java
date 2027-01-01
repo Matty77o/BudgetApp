@@ -918,6 +918,24 @@ public class MainActivity extends Activity {
             main.post(() -> { try { expectReturn = true; startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception e) { openAppSettings(); } });
         }
         @JavascriptInterface public String takeBankSpends() { return BankNotifyListener.take(MainActivity.this); }
+        @JavascriptInterface public void setPremium(boolean on) { getSharedPreferences(BankNotifyListener.PREFS, Context.MODE_PRIVATE).edit().putBoolean("premium", on).apply(); }
+        @JavascriptInterface public String getWatchApps() { return getSharedPreferences(BankNotifyListener.PREFS, Context.MODE_PRIVATE).getString("watch", ""); }
+        @JavascriptInterface public void setWatchApps(String json) { getSharedPreferences(BankNotifyListener.PREFS, Context.MODE_PRIVATE).edit().putString("watch", json == null ? "" : json).apply(); }
+        /** Apps on this phone that have a launcher icon: [{pkg,label}] — for ticking which ones to read */
+        @JavascriptInterface public String listApps() {
+            org.json.JSONArray out = new org.json.JSONArray();
+            try {
+                android.content.pm.PackageManager pm = getPackageManager();
+                Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+                    String pkg = r.activityInfo.packageName;
+                    if (pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
+                    JSONObject o = new JSONObject(); o.put("pkg", pkg); o.put("label", String.valueOf(r.loadLabel(pm))); out.put(o);
+                }
+            } catch (Exception ignored) {}
+            return out.toString();
+        }
         @JavascriptInterface public void setSpendNag(boolean show) { SpendNag.set(MainActivity.this, show); }
         @JavascriptInterface public boolean overlayAllowed() { return SpendOverlay.allowed(MainActivity.this); }
         @JavascriptInterface public boolean overlayOn() { return SpendOverlay.enabled(MainActivity.this); }

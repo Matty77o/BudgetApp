@@ -1181,9 +1181,9 @@ function emergencyFund(){
 
 /* ---------- shops (Android: ask after leaving one) ---------- */
 let shopTimer=null;
-function pushShops(){clearTimeout(shopTimer);shopTimer=setTimeout(()=>{if(!native("setShops"))return;try{window.BudgetNative.setShops(JSON.stringify(state.shops.map(x=>({id:x.id,name:x.name,lat:x.lat,lng:x.lng,radius:x.radius||100}))),!!settings.shopAlerts);}catch(e){}},600);}
+function pushShops(){clearTimeout(shopTimer);shopTimer=setTimeout(()=>{if(!native("setShops"))return;try{window.BudgetNative.setShops(JSON.stringify(state.shops.map(x=>({id:x.id,name:x.name,lat:x.lat,lng:x.lng,radius:x.radius||100}))),shopsOn());}catch(e){}},600);}
 function locStatus(){try{return native("locationStatus")?window.BudgetNative.locationStatus():"none";}catch(e){return "none";}}
-window.onLocationStatus=function(st){pushShops();if(currentView==="more")renderMore();if(st!=="background"&&settings.shopAlerts)toast(st==="none"?"Location is off, so shop alerts can't work":"Choose “Allow all the time” so alerts work with the app closed");};
+window.onLocationStatus=function(st){pushShops();if(currentView==="more")renderMore();if(st!=="background"&&shopsOn())toast(st==="none"?"Location is off, so shop alerts can't work":"Choose “Allow all the time” so alerts work with the app closed");};
 let placeWait=null;
 function addShopHere(){
   if(locStatus()==="none"){window.BudgetNative.askLocation();toast("Allow location, then tap Add again");return;}
@@ -1619,12 +1619,12 @@ window.onUpdateError=msg=>{const m=$("#updMsg");if(m)m.innerHTML=`<span class="n
 function permStatus(){try{return native("permissionsStatus")?JSON.parse(window.BudgetNative.permissionsStatus()):null;}catch(e){return null;}}
 function permChecks(){
   const st=permStatus();if(!st)return [];const BN=window.BudgetNative;
-  const notifUse=settings.reminders||settings.bankCheck||settings.shopAlerts||(settings.who===PARTNER()&&!household());
+  const notifUse=settings.reminders||settings.bankCheck||shopsOn()||(settings.who===PARTNER()&&!household());
   const loansLive=state.loans.some(l=>loanBills(l).some(x=>!x.e.done));
   return [
-    {id:"notif",icon:"🔔",name:"Notifications",why:"Payday reminders, the daily bank check"+(settings.shopAlerts?" and shop alerts":""),need:notifUse,ok:!!st.notif,
+    {id:"notif",icon:"🔔",name:"Notifications",why:"Payday reminders, the daily bank check"+(shopsOn()?" and shop alerts":""),need:notifUse,ok:!!st.notif,
       fix:()=>{BN.askNotifications();setTimeout(()=>{const s2=permStatus();if(s2&&!s2.notif)BN.openNotificationSettings();},1200);}},
-    {id:"loc",icon:"📍",name:"Location — all the time",why:"Asking what you spent after leaving a shop",need:!!settings.shopAlerts,ok:st.loc==="background",
+    {id:"loc",icon:"📍",name:"Location — all the time",why:"Asking what you spent after leaving a shop",need:shopsOn(),ok:st.loc==="background",
       fix:()=>{if(st.loc==="foreground")BN.openAppSettings();else BN.askLocation();}},
     {id:"sms",icon:"💬",name:"Send texts",why:"Texting the person you borrowed from when a repayment goes",need:loansLive,ok:!!st.sms,
       fix:()=>{BN.askSms();setTimeout(()=>{const s2=permStatus();if(s2&&!s2.sms)BN.openAppSettings();},1200);}},
@@ -1729,7 +1729,7 @@ function pushReminders(){
     });
   }
   if(settings.bankCheck&&settings.who){const t=getTodayISO();const h=settings.bankHour||18;
-    for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your Monzo and Starling${settings.who==="Sev"?", Emergency and Baby Savings":settings.who==="Matt"?", Birthday Savings":""} and the joint accounts.`,open:"balance"});}}
+    for(let i=0;i<21;i++){const d=parseISO(addDaysISO(t,i));d.setHours(h,0,0,0);list.push({at:d.getTime(),title:"How much is in your bank?",text:`Tap to update your ${(()=>{const me=settings.who;const mine=ACCOUNTS.filter(a=>!me||a.editors.includes(me)).map(a=>a.savings?accName(a):a.bank);const u=[...new Set(mine)];return u.length>1?u.slice(0,-1).join(", ")+" and "+u[u.length-1]:(u[0]||"accounts");})()} and the joint accounts.`,open:"balance"});}}
   // Sev's phone only: a gentle evening check-in when there's money in the accounts she looks after
   if(settings.who===PARTNER()&&!household()&&settings.supportReminder!==false){
     const mine=ACCOUNTS.filter(a=>a.editors.includes(PARTNER())).map(a=>bankRec(a.id)).filter(Boolean);
@@ -1909,16 +1909,28 @@ function premLS(){return window.__realLS||window.localStorage;}
 function premium(){if(window.BUDGET_DEMO)return true;try{return premLS().getItem(PREMIUM_KEY)===PREMIUM_HASH;}catch(e){return false;}}
 async function tryPremiumCode(code){const c=(code||"").toUpperCase().replace(/[^A-Z0-9]/g,"");if(c.length<8)return false;
   if((await sha256Hex(c))!==PREMIUM_HASH)return false;try{premLS().setItem(PREMIUM_KEY,PREMIUM_HASH);}catch(e){}return true;}
-const PREMIUM_FEATS={sync:["🔄","Two phones, one budget","Keep both phones in step, encrypted, through your own private GitHub storage."],afford:["🛍️","Can we afford it?","Find the first payday that covers something, or a pay-later plan that fits without leaving a payday short."]};
+const PREMIUM_FEATS={bank:["🏦","Bank connections","Spends picked up from your banking apps as they happen, with the pop-up that asks what they were. You choose which apps are read."],shops:["📍","Shop alerts","Leave a shop you've saved and Budget asks if you spent anything."],sync:["🔄","Two phones, one budget","Keep both phones in step, encrypted, through your own private GitHub storage."],afford:["🛍️","Can we afford it?","Find the first payday that covers something, or a pay-later plan that fits without leaving a payday short."]};
 function premiumSheet(why){const f=PREMIUM_FEATS[why];
   const b=openSheet(`<div style="font-size:34px">⭐</div><h3>${f?esc(f[1])+" is Premium":"Budget Premium"}</h3>
-    <p class="sub">${f?esc(f[2])+" ":""}Premium adds two-phone sync and the “Can we afford it?” planner. Everything else is free.</p>
+    <p class="sub">${f?esc(f[2])+" ":""}Premium adds bank connections, shop alerts, two-phone sync and the “Can we afford it?” planner. Everything else is free.</p>
     <div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div>
     <div class="field" style="margin-top:14px"><label for="pmCode">Have an unlock code?</label><input class="inp" id="pmCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX"><p class="note hidden" id="pmErr" style="margin:6px 0 0;color:var(--bad);font-weight:600">That code isn't right.</p></div>
     <div class="sheet-foot"><button class="btn ghost" id="pmBuy">Get Premium</button><button class="btn gold" id="pmGo">Unlock</button></div>`,{tall:true});
-  b.querySelector("#pmGo").onclick=async()=>{if(await tryPremiumCode(b.querySelector("#pmCode").value)){closeSheet(true);buzz(20);toast("Premium unlocked on this phone ⭐");renderAll();if(openMore)renderMore();if(gh.token&&settings.autoSync)performGithubSync({manual:true});}else{b.querySelector("#pmErr").classList.remove("hidden");buzz(40);}};
+  b.querySelector("#pmGo").onclick=async()=>{if(await tryPremiumCode(b.querySelector("#pmCode").value)){closeSheet(true);buzz(20);toast("Premium unlocked on this phone ⭐");pushPremium();pushShops();syncSpendNag();renderAll();if(openMore)renderMore();if(gh.token&&settings.autoSync)performGithubSync({manual:true});}else{b.querySelector("#pmErr").classList.remove("hidden");buzz(40);}};
   b.querySelector("#pmBuy").onclick=()=>{const c=openSheet(`<div style="font-size:34px">🛒</div><h3>Coming with the Play Store version</h3><p class="sub">Premium will be a monthly or yearly subscription through Google Play. This copy of Budget was installed from a download, so it can't take payments. When Budget is in the Play Store, get it there and Premium can be bought in the app.</p><div class="sheet-foot"><button class="btn gold wide" id="pmOk">OK</button></div>`);c.querySelector("#pmOk").onclick=()=>premiumSheet(why);};}
 function premiumLockHTML(why){const f=PREMIUM_FEATS[why];return `<div class="panel" style="padding:20px 18px;margin-top:14px;text-align:center"><div style="font-size:38px">⭐</div><h3 style="margin-top:6px">${esc(f[1])} is Premium</h3><p class="sub" style="margin:6px auto 14px;max-width:34ch">${esc(f[2])}</p><button class="btn gold" data-prem="${why}">Unlock Premium</button></div>`;}
+/* ---------- which apps' notifications are read (Bank connections) ---------- */
+const BANKISH=/bank|monzo|starling|revolut|barclay|hsbc|lloyds|halifax|natwest|\brbs\b|santander|nationwide|\btsb\b|first ?direct|virgin money|chase|metro|co-?op|kroo|chip|curve|paypal|clearpay|zilch|klarna|laybuy|wise|amex|american express|capital one|vanquis|zopa|tide|bunq|n26|ulster|danske|tesco bank|m&s bank|yorkshire|skipton|coventry|wallet|pay\b/i;
+const DEFAULT_WATCH={"co.uk.getmondo":"Monzo","com.starlingbank.android":"Starling","com.revolut.revolut":"Revolut"};
+let appPickerAll=false;
+function watchMap(){try{const w=native("getWatchApps")&&window.BudgetNative.getWatchApps();return w?JSON.parse(w):{...DEFAULT_WATCH};}catch(e){return {...DEFAULT_WATCH};}}
+function watchedApps(){return Object.keys(watchMap());}
+/* the app's name → the bank name your accounts use (e.g. "HSBC UK" → "HSBC"), so spends land in the right account */
+function bankNameFor(label){const banks=[...new Set(ACCOUNTS.map(a=>a.bank))];const l=(label||"").toLowerCase();return banks.find(b=>l.includes(b.toLowerCase()))||label;}
+function appPicker(){let apps=[];try{apps=JSON.parse(window.BudgetNative.listApps()||"[]");}catch(e){}const w=watchMap();
+  apps.sort((a,b)=>a.label.localeCompare(b.label));const show=apps.filter(a=>appPickerAll||w[a.pkg]||BANKISH.test(a.label));
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap">${show.map(a=>`<button type="button" class="chip ${w[a.pkg]?"on":""}" data-app="${esc(a.pkg)}" data-label="${esc(a.label)}" aria-pressed="${!!w[a.pkg]}">${w[a.pkg]?"✓ ":""}${esc(a.label)}</button>`).join("")||`<span class="faint" style="font-size:13px">No banking apps found — show all apps to pick one.</span>`}</div>
+    <button class="link" id="apAll" style="margin-top:8px">${appPickerAll?"Only show banking apps":`Show all ${apps.length} apps`}</button>`;}
 function go(v,opts={}){
   // page changes cross-fade with the view-transition API where the phone supports it
   if(opts.vt&&!opts.noVT&&v!==currentView&&document.startViewTransition&&!matchMedia("(prefers-reduced-motion: reduce)").matches&&!document.body.classList.contains("sheet-open")){
@@ -2171,7 +2183,7 @@ function renderHome(){
   // bank accounts card
   const bt=bankTotal();
   const cell=a=>{const r=bankRec(a.id);return `<div class="acct"><span class="acct-b"><i style="background:${BANK_COLOR[a.bank]}"></i>${a.bank}</span><span class="acct-v num ${r&&r.amount<0?"neg":""}">${r?fmtShort(r.amount):"—"}</span><span class="acct-t">${r?agoShort(r.at):"not set"}</span></div>`;};
-  const bankSplit=["Monzo","Starling"].map(k=>{const t=ACCOUNTS.filter(a=>a.bank===k&&!a.savings).map(a=>bankRec(a.id)).filter(Boolean);return t.length?`<span class="bpill"><i style="background:${BANK_COLOR[k]}"></i>${k} <strong class="num">${fmtShort(r2(t.reduce((x,r)=>x+r.amount,0)))}</strong></span>`:"";}).join("")
+  const bankSplit=[...new Set(ACCOUNTS.filter(a=>!a.savings).map(a=>a.bank))].map(k=>{const t=ACCOUNTS.filter(a=>a.bank===k&&!a.savings).map(a=>bankRec(a.id)).filter(Boolean);return t.length?`<span class="bpill"><i style="background:${BANK_COLOR[k]||"var(--gold)"}"></i>${esc(k)} <strong class="num">${fmtShort(r2(t.reduce((x,r)=>x+r.amount,0)))}</strong></span>`:"";}).join("")
 ;
   const bankCard=`<button class="bankcard" id="cBank"><span class="tile-ic">${shapeSVG("circle")}<svg class="ic" viewBox="0 0 24 24"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg></span>
     <span class="bc-main"><span class="tile-l">In the bank</span><span class="tile-v num">${bt?fmtMoney(bt.amount):"Add balances"}</span>
@@ -2914,7 +2926,9 @@ function miscHomeCard(){if(!miscOn())return "";
 
 /* ================= Bank connections: spending alerts + Starling balances ================= */
 /* spending alerts are on unless someone turns them off */
-function spendOn(){return settings.spendAlerts!==false;}
+function spendOn(){return premium()&&settings.spendAlerts!==false;}
+function shopsOn(){return premium()&&!!settings.shopAlerts;}
+function pushPremium(){try{if(native("setPremium"))window.BudgetNative.setPremium(premium());}catch(e){}}
 /* while spending alerts are off, a quiet sticky note sits in the phone's notification shade */
 function syncSpendNag(){try{if(native("setSpendNag"))window.BudgetNative.setSpendNag(!spendOn());}catch(e){}}
 function turnSpendOn(){settings.spendAlerts=true;saveSettings();syncSpendNag();if(!(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();}
@@ -4881,7 +4895,7 @@ const sw=(id,on,title,sub)=>`<button class="switch ${on?"on":""}" id="${id}" typ
 const MORE={
   premium:{t:"Premium",
     st(){return premium()?"⭐ Unlocked on this phone":"Free — unlock two-phone sync and Can we afford it?";},
-    html(){return premium()?`<p class="sub">Premium is unlocked on this phone: two-phone sync and “Can we afford it?”.</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0"><span>${x[0]} ${esc(x[1])}</span><span class="pos">✓</span></div>`).join("")}</div>`
+    html(){return premium()?`<p class="sub">Premium is unlocked on this phone.</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0"><span>${x[0]} ${esc(x[1])}</span><span class="pos">✓</span></div>`).join("")}</div>`
       :`<p class="sub">Everything in Budget is free on one phone. Premium adds:</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div><button class="btn gold wide" id="pmOpen" style="margin-top:14px">Enter an unlock code or get Premium</button>`;},
     wire(r,on){on("#pmOpen",()=>premiumSheet());}},
   sync:{t:"Sync between phones",
@@ -4919,8 +4933,8 @@ const MORE={
       on("#lockSw",()=>{const want=!lockOn();const x=r.querySelector("#lockSw");if(x)x.disabled=true;window.BudgetNative.setLockEnabled(want);});
       on("#lockUpd",()=>{checkUpdate(true).then(()=>{if(upd)updatePrompt();else toast("You're on the latest version");});});
       r.querySelectorAll("#lockGrace button").forEach(b=>b.onclick=()=>{window.BudgetNative.setLockGrace(+b.dataset.m);buzz(5);renderMore();});}},
-  shops:{t:"Shops",native:"setShops",
-    st(){return settings.shopAlerts?(locStatus()==="background"?`On · ${state.shops.length} shop${state.shops.length===1?"":"s"}`:'<span class="neg">Needs location access</span>'):"Off";},
+  shops:{t:"Shops",native:"setShops",prem:"shops",
+    st(){if(!premium())return "⭐ Premium";return settings.shopAlerts?(locStatus()==="background"?`On · ${state.shops.length} shop${state.shops.length===1?"":"s"}`:'<span class="neg">Needs location access</span>'):"Off";},
     html(){const st=locStatus();
       return `<p class="sub">After 4+ minutes in a saved shop, leaving asks if you spent anything.</p>
       ${sw("shopSw",settings.shopAlerts,"Ask after I leave a shop",settings.shopAlerts&&st!=="background"?`<span class="neg">${st==="foreground"?"Set location to “Allow all the time”":"Location access is off"} — tap Fix</span>`:"")}
@@ -4931,19 +4945,21 @@ const MORE={
       on("#shopSw",()=>{settings.shopAlerts=!settings.shopAlerts;saveSettings();if(settings.shopAlerts&&locStatus()!=="background")window.BudgetNative.askLocation();if(settings.shopAlerts&&native("askNotifications"))window.BudgetNative.askNotifications();pushShops();renderMore();});
       on("#fixLoc",()=>{if(locStatus()==="foreground")window.BudgetNative.openAppSettings();else window.BudgetNative.askLocation();});
       r.querySelectorAll("[data-delshop]").forEach(b=>b.onclick=()=>{const x=state.shops.find(y=>y.id===b.dataset.delshop);commit(()=>{state.shops=state.shops.filter(y=>y!==x);},`Removed ${x.name}`);});}},
-  banks:{t:"Bank connections",native:"takeBankSpends",
-    st(){return spendOn()?(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()?"Spending alerts on":'<span class="neg">Spending alerts need access</span>'):"Spending alerts off";},
+  banks:{t:"Bank connections",native:"takeBankSpends",prem:"bank",
+    st(){if(!premium())return "⭐ Premium";const n=watchedApps().length;return spendOn()?(native("spendAccessOn")&&window.BudgetNative.spendAccessOn()?`Spending alerts on · ${n} app${n===1?"":"s"}`:'<span class="neg">Spending alerts need access</span>'):"Spending alerts off";},
     html(){const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn();
       return `<p class="sub">Reads the bank apps' notifications on this phone — nothing is sent anywhere.</p>
-      ${sw("spSw",spendOn(),"Spending alerts","Reads Monzo, Starling and Revolut notifications. Spends that match an outgoing are ticked, moves between your own accounts move the money on the Bank page, and money coming in is added. Anything else is asked about once a day.")}
-      ${spendOn()&&!acc?`<button class="btn sm gold" id="spFix" style="margin:4px 0 8px">Allow notification access</button><p class="faint" style="font-size:12.5px;margin:0 0 8px">Find Budget in the list and switch it on. Only the three banking apps are read.</p>`:""}
+      ${sw("spSw",spendOn(),"Spending alerts","Reads the notifications of the apps you tick below. Spends that match an outgoing are ticked, moves between your own accounts move the money on the Bank page, and money coming in is added. Anything else is asked about once a day.")}
+      ${spendOn()&&!acc?`<button class="btn sm gold" id="spFix" style="margin:4px 0 8px">Allow notification access</button><p class="faint" style="font-size:12.5px;margin:0 0 8px">Find Budget in the list and switch it on. Only the apps you tick are read.</p>`:""}
+      ${spendOn()&&native("listApps")?`<div class="ins-sec"><div class="ins-h">Apps to read</div><p class="faint" style="font-size:12.5px;margin:0 0 8px">Tick your banking and card apps. Notifications from anything else are ignored.</p>${appPicker()}</div>`:""}
       ${spendOn()&&native("overlayAllowed")?sw("ovSw",window.BudgetNative.overlayOn(),"Pop up over other apps",window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?'<span class="neg">Needs “Display over other apps” — tap Fix</span>':"A small card appears straight away when you spend, unless it already matches the budget"):""}
       ${spendOn()&&native("overlayAllowed")&&window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?`<button class="btn sm gold" id="ovFix" style="margin:4px 0 8px">Fix</button>`:""}
       ${spendOn()&&spendQ().length?`<button class="btn sm" id="spSort" style="margin-bottom:8px">Sort ${spendQ().length} spend${spendQ().length===1?"":"s"} now</button>`:""}
       <div class="ins-sec"><div class="ins-h">Paydays go into</div>${sortedPaydays().filter((x,i,a)=>a.findIndex(y=>y.name===x.name)===i&&payInto(x)).map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin:3px 0"><span>${esc(x.name)}</span><span class="faint">${esc(accName(ACCOUNTS.find(a=>a.id===payInto(x))))}</span></div>`).join("")}
-      <p class="faint" style="font-size:12.5px;margin:6px 0 0">On payday the money is added to that account on the Bank page by itself (from 15 Dec). Change it by editing the payday.</p></div>`;},
+      <p class="faint" style="font-size:12.5px;margin:6px 0 0">On payday the money is added to that account on the Bank page by itself. Change it by editing the payday.</p></div>`;},
     wire(r,on){on("#spSw",()=>{settings.spendAlerts=!spendOn();saveSettings();syncSpendNag();if(spendOn()&&!(window.BudgetNative.spendAccessOn&&window.BudgetNative.spendAccessOn()))window.BudgetNative.openSpendAccess();renderMore();});
-      on("#spFix",()=>window.BudgetNative.openSpendAccess());
+      on("#spFix",()=>window.BudgetNative.openSpendAccess());on("#apAll",()=>{appPickerAll=!appPickerAll;renderMore();openMoreSection("banks");});
+      r.querySelectorAll("[data-app]").forEach(b=>b.onclick=()=>{const w=watchMap();const k=b.dataset.app;if(w[k])delete w[k];else w[k]=bankNameFor(b.dataset.label);window.BudgetNative.setWatchApps(JSON.stringify(w));b.classList.toggle("on",!!w[k]);b.setAttribute("aria-pressed",!!w[k]);b.textContent=(w[k]?"✓ ":"")+b.dataset.label;});
       on("#ovSw",()=>{const want=!window.BudgetNative.overlayOn();window.BudgetNative.setOverlayOn(want);if(want&&!window.BudgetNative.overlayAllowed())window.BudgetNative.openOverlaySettings();renderMore();});
       on("#ovFix",()=>window.BudgetNative.openOverlaySettings());on("#spSort",()=>{closeSheet();maybeAskSpends(true);});}},
   repeat:{t:"Repeating outgoings",
@@ -5012,8 +5028,8 @@ const MORE={
 };
 function lockAvail(){try{return native("lockAvailable")&&window.BudgetNative.lockAvailable();}catch(e){return false;}}
 function lockOn(){try{return native("isLockEnabled")&&window.BudgetNative.isLockEnabled();}catch(e){return false;}}
-function moreSectionHTML(id){const m=MORE[id];return `<h3>${m.t}</h3>${m.html()}`;}
-function wireMore(id){const r=$("#sheetBody");const on=(q,f)=>{const x=r.querySelector(q);if(x)x.onclick=f;};r.querySelectorAll("[data-prem]").forEach(x=>x.onclick=()=>premiumSheet(x.dataset.prem));if(id==="sync"&&!premium())return;MORE[id].wire(r,on);}
+function moreSectionHTML(id){const m=MORE[id];return `<h3>${m.t}</h3>${m.prem&&!premium()?premiumLockHTML(m.prem):m.html()}`;}
+function wireMore(id){const r=$("#sheetBody");const on=(q,f)=>{const x=r.querySelector(q);if(x)x.onclick=f;};r.querySelectorAll("[data-prem]").forEach(x=>x.onclick=()=>premiumSheet(x.dataset.prem));if((id==="sync"||MORE[id].prem)&&!premium())return;MORE[id].wire(r,on);}
 function openMoreSection(id){openSheet(moreSectionHTML(id),{tall:!!MORE[id].tall});openMore=id;wireMore(id);}
 /* type the code in (the other phone, or after reinstalling) */
 function askBudgetCode(bad){
@@ -5481,6 +5497,7 @@ if(native("getSavedToken")){try{const t=window.BudgetNative.getSavedToken();if(t
 updateSyncDot();
 {const n=getTrueNextPayday();if(n){selectedMonth=ymOf(n);openPaydays.add(n.id);}}
 go("home");
+pushPremium();
 if(gh.token&&settings.autoSync)performGithubSync();
 recordDelivered();pushReminders();pushShops();updateBell();
 setTimeout(checkPayLater,1200);

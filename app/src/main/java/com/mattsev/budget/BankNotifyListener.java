@@ -23,6 +23,15 @@ public class BankNotifyListener extends NotificationListenerService {
     private static final Pattern INCOMING = Pattern.compile("(?i)\\b(received|paid you|sent you|transferred you|refund|refunded|credited|top ?up|topped up|deposit|money in|you got|you.ve got|incoming|interest|cashback|salary|has arrived|arrived)\\b");
     private static final Pattern NOT_SPEND = Pattern.compile("(?i)\\b(balance is|your balance|declined|failed|limit|reminder|statement|security (alert|check|update)|log ?in|sign ?in|verify|code|savings goal|round ?up|pots?|requested|request|owe|budget|halfway|on track|over your|left to spend|spent (today|this week|this month|so far)|spent .{0,15}\\b(today|this week|this month|so far)|summary|deposited|withdrew|withdrawn|moved .{0,40}\\b(into|out of|from)|added .{0,40}\\bto (your )?(savings|pot)|salary sorter|instant access|will (be|go)|going out|due (today|tomorrow)|tomorrow|upcoming|coming up|scheduled|standing order set|direct debit set|bill reminder)\\b");
 
+    /** Which apps to read: the ones ticked in Bank connections (pkg → name). Nothing ticked yet = Monzo, Starling and Revolut. */
+    static String bankOf(Context c, String pkg) {
+        if (pkg == null) return null;
+        try {
+            String w = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("watch", "");
+            if (!w.isEmpty()) { JSONObject m = new JSONObject(w); return m.has(pkg) ? m.optString(pkg, pkg) : null; }
+        } catch (Exception ignored) {}
+        return bankOf(pkg);
+    }
     static String bankOf(String pkg) {
         if (pkg == null) return null;
         if (pkg.startsWith("co.uk.getmondo") || pkg.contains("monzo")) return "Monzo";
@@ -42,7 +51,8 @@ public class BankNotifyListener extends NotificationListenerService {
 
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
         try {
-            String bank = bankOf(sbn.getPackageName());
+            if (!getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("premium", false)) return;   // bank connections are Premium
+            String bank = bankOf(this, sbn.getPackageName());
             if (bank == null) return;
             Bundle ex = sbn.getNotification().extras;
             CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE), x = ex.getCharSequence(Notification.EXTRA_TEXT), big = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
