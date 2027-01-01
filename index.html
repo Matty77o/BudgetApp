@@ -592,6 +592,7 @@ body.ui-nothing .chk{border-width:1.5px}
 }
 .part-amt{margin-left:auto;background:none;border:0;padding:0 0 0 12px;line-height:inherit;color:var(--text);font:inherit;font-weight:600;cursor:pointer;border-bottom:1px dashed transparent}
 .part-amt:active,.part-amt:focus-visible{border-bottom-color:var(--muted)}
+.sched .row-s,.sched .row-t{white-space:normal;overflow:visible;text-overflow:clip}
 /* 3.5 Insights page */
 .ins-fold{background:var(--surface);border-radius:24px;margin-top:10px;overflow:hidden}
 .ins-fold>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:16px;cursor:pointer}
@@ -1013,7 +1014,11 @@ function renumberBnpl(){
   groups.forEach(g=>{if(g.length!==4)return;g.sort((a,b)=>(a.p.date||"").localeCompare(b.p.date||"")||a.n-b.n);
     g.forEach((x,i)=>{if(x.n!==i+1)x.e.label=x.pre+(i+1)+x.post;});});
 }
-function normaliseState(){try{renumberBnpl();}catch(e){}try{catMemoKey="";}catch(e){}
+function tidyHolds(){const ids=new Set();state.paydays.forEach(p=>p.expenses.forEach(e=>ids.add(e.id)));
+  state.paydays.forEach(p=>{p.expenses=p.expenses.filter(e=>!e.holdFor||ids.has(e.holdFor));});
+  const held=new Map();state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.holdFor)held.set(e.holdFor,r2((held.get(e.holdFor)||0)+(Number(e.amount)||0)));}));
+  state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.heldIn!==undefined){const h=held.get(e.id)||0;if(h>0.004)e.heldIn=h;else delete e.heldIn;}}));}
+function normaliseState(){try{renumberBnpl();}catch(e){}try{catMemoKey="";}catch(e){}try{tidyHolds();}catch(e){}
   ["recurring","activity","shops","bank","bnplLimits","loans","bankLog","reviews"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
   try{seedBankLog();}catch(e){}
   try{migrateLimits();}catch(e){}   // runs again at start-up once everything is defined
@@ -1093,7 +1098,7 @@ function sortedPaydays(){return [...state.paydays].sort((a,b)=>(a.date||"").loca
 const PEOPLE=["Matt","Sev"];
 function effAmt(e){return (e.done&&e.actual!==undefined)?(Number(e.actual)||0):(Number(e.amount)||0);}
 /* what this payday itself puts towards an outgoing: money carried over to the next payday still counts here, money carried in from the last one doesn't */
-function budAmt(e){return effAmt(e)+(Number(e.carriedLeft)||0)-(Number(e.carryIn)||0);}
+function budAmt(e){return effAmt(e)+(Number(e.carriedLeft)||0)-(Number(e.carryIn)||0)-(Number(e.heldIn)||0);}
 function plannedOf(p){return r2((p.expenses||[]).reduce((s,e)=>s+budAmt(e),0));}
 function paidOf(p){return r2((p.expenses||[]).filter(e=>e.done).reduce((s,e)=>s+effAmt(e),0));}
 function getPaydaySpare(p){return r2((Number(p.income)||0)-plannedOf(p));}
@@ -1341,7 +1346,7 @@ function bnplItems(pid){
 }
 /* What's owed: today = every unpaid instalment of purchases already made; on a future day = instalments of purchases made by then that are still to come. */
 function bnplOwed(pid,onDate){const t=getTodayISO(),D=onDate&&onDate>t?onDate:null;
-  return r2(bnplItems(pid).filter(x=>(x.start===null||x.start<=(D||t))&&(!D||x.date>=D)).reduce((a,x)=>a+x.amount,0));}
+  return r2(bnplItems(pid).filter(x=>(x.start===null||x.start<=(D||t))&&(!D||x.date>D)).reduce((a,x)=>a+x.amount,0));}   // a payment due that day frees its part of the limit that day
 function bnplPlanned(pid){const t=getTodayISO();return r2(bnplItems(pid).filter(x=>x.start!==null&&x.start>t).reduce((a,x)=>a+x.amount,0));}
 function migrateLimits(){
   state.bnplLimits.forEach(L=>{if(L.v===2)return;const pr=PROVIDERS.find(x=>x.id===L.id);if(!pr)return;
@@ -1825,7 +1830,7 @@ function spreadLaterPlan(){const BUF=10;const t=getTodayISO();const all=sortedPa
     const stOf=x=>startOf(x.k)||x.at.date;const keys=[...new Set(mine.map(x=>x.k))];
     if(r2(mine.filter(x=>stOf(x)<=t).reduce((a,x)=>a+x.amount,0))>L.limit+0.005)return false;
     return keys.every(k=>{const S=startOf(k);if(!S||S<=t)return true;
-      const others=mine.filter(x=>x.k!==k&&stOf(x)<=S&&x.at.date>=S).reduce((a,x)=>a+x.amount,0);
+      const others=mine.filter(x=>x.k!==k&&stOf(x)<=S&&x.at.date>S).reduce((a,x)=>a+x.amount,0);
       const self=items.filter(x=>x.k===k).reduce((a,x)=>a+x.amount,0);return r2(others+self)<=L.limit+0.005;});};
   const mv=(c,q)=>{const was=c.at;spare.set(was.id,r2(spare.get(was.id)+c.amount));spare.set(q.id,r2(spare.get(q.id)-c.amount));c.at=q;
     if(!limitOk(c.pid)){spare.set(q.id,r2(spare.get(q.id)+c.amount));spare.set(was.id,r2(spare.get(was.id)-c.amount));c.at=was;return false;}return true;};
@@ -1834,17 +1839,23 @@ function spreadLaterPlan(){const BUF=10;const t=getTodayISO();const all=sortedPa
   //    each by its due date, with £10 spare left and without going over the credit limit
   const placed=new Set();
   [...new Set(items.map(x=>x.k))].forEach(k=>{const ps=items.filter(x=>x.k===k).sort((a,b)=>a.n-b.n);const first=ps.find(x=>x.n===1);
-    if(!first||first.e.done||first.from.date<=t||ps.some(x=>x.e.done||isLocked(x.e)||isRestrictedBuyPayday(x.at)))return;
+    if(!first||first.e.done||first.from.date<=t||ps.some(x=>x.e.done||x.e.heldIn||isLocked(x.e)||isRestrictedBuyPayday(x.at)))return;
     const keep=ps.map(x=>x.at);ps.forEach(x=>spare.set(x.at.id,r2(spare.get(x.at.id)+x.amount)));
     let done=false;
-    for(const st of all.filter(q=>q.date>=t&&q.date<first.from.date)){const sim=new Map(spare);const slot=[];let ok=true;
-      for(const x of ps){const due=addDaysISO(st.date,14*(x.n-1));const q=x.n===1?st:all.find(q=>q.date>=st.date&&q.date<=due&&sim.get(q.id)-x.amount>=BUF-0.005);
-        if(!q||sim.get(q.id)-x.amount<BUF-0.005){ok=false;break;}sim.set(q.id,r2(sim.get(q.id)-x.amount));slot.push(q);}
+    for(const st of all.filter(q=>q.date>=t&&q.date<first.from.date)){const sim=new Map(spare);const slot=[],hold=[];let ok=true;
+      for(const x of ps){const due=addDaysISO(st.date,14*(x.n-1));const cands=x.n===1?[st]:all.filter(q=>q.date>=st.date&&q.date<=due);let got=null;
+        // its payday's own spare first; if short, spare held from earlier paydays (from today) makes up the rest
+        for(const q of cands){const own=Math.max(0,sim.get(q.id)-BUF);const earlier=all.filter(h=>h.date>=t&&h.date<q.date).reverse();
+          if(own+earlier.reduce((a,h)=>a+Math.max(0,sim.get(h.id)-BUF),0)<x.amount-0.005)continue;
+          let left=r2(x.amount-Math.min(own,x.amount));const hs=[];sim.set(q.id,r2(sim.get(q.id)-Math.min(own,x.amount)));
+          for(const h of earlier){if(left<0.005)break;const a=r2(Math.min(Math.max(0,sim.get(h.id)-BUF),left));if(a<0.005)continue;hs.push({payday:h,amount:a});sim.set(h.id,r2(sim.get(h.id)-a));left=r2(left-a);}
+          got={q,hs};break;}
+        if(!got){ok=false;break;}slot.push(got.q);hold.push(got.hs);}
       if(!ok)continue;
       ps.forEach((x,i)=>x.at=slot[i]);if(!limitOk(first.pid)){ps.forEach((x,i)=>x.at=keep[i]);continue;}
-      ps.forEach(x=>{spare.set(x.at.id,r2(spare.get(x.at.id)-x.amount));placed.add(x.e.id);});done=true;break;}
+      ps.forEach((x,i)=>{x.holds=hold[i];placed.add(x.e.id);});[...sim].forEach(([id,v])=>spare.set(id,v));done=true;break;}
     if(!done)ps.forEach((x,i)=>{x.at=keep[i];spare.set(x.at.id,r2(spare.get(x.at.id)-x.amount));});});
-  const movable=items.filter(x=>x.n>1&&!x.e.done&&!isLocked(x.e)&&!placed.has(x.e.id)&&x.at.date>=t&&!isRestrictedBuyPayday(x.at)&&!!startOf(x.k));
+  const movable=items.filter(x=>x.n>1&&!x.e.done&&!x.e.heldIn&&!isLocked(x.e)&&!placed.has(x.e.id)&&x.at.date>=t&&!isRestrictedBuyPayday(x.at)&&!!startOf(x.k));
   // 1. free up: a payday left with under £10 spare hands payments 2-4 on to the soonest later payday that can take them before they're taken
   all.filter(p=>p.date>=t).forEach(p=>{movable.filter(c=>c.at.id===p.id).sort((a,b)=>dueOf(b).localeCompare(dueOf(a))).forEach(c=>{
     if(spare.get(p.id)>=BUF-0.005)return;
@@ -1852,24 +1863,24 @@ function spreadLaterPlan(){const BUF=10;const t=getTodayISO();const all=sortedPa
   // 2. pay sooner: bring payments 2-4 forward to the earliest payday (from today) that still keeps £10 spare after
   movable.slice().sort((a,b)=>dueOf(a).localeCompare(dueOf(b))).forEach(c=>{
     for(const q of all.filter(q=>q.date>=t&&q.date>=(startOf(c.k)||t)&&q.date<c.at.date&&spare.get(q.id)-c.amount>=BUF-0.005)){if(mv(c,q))break;}});
-  return items.filter(c=>c.at.id!==c.from.id).map(c=>({e:c.e,from:c.from,to:c.at,amount:c.amount,deadline:dueOf(c),kind:placed.has(c.e.id)?"buy":c.at.date>c.from.date?"later":"sooner"}));}
-function spreadCard(){const el=$("#v-home");if(!el||settings.who!=="Matt"||settings.bnplSpreadDone)return;if(el.querySelector("#spreadCard"))return;
+  return items.filter(c=>c.at.id!==c.from.id||(c.holds||[]).length).map(c=>({e:c.e,from:c.from,to:c.at,amount:c.amount,holds:c.holds||[],deadline:dueOf(c),kind:placed.has(c.e.id)?"buy":c.at.date>c.from.date?"later":"sooner"}));}
+function spreadCard(){const el=$("#v-home");if(!el||settings.who!=="Matt"||settings.bnplSpreadV>=2)return;if(el.querySelector("#spreadCard"))return;
   const moves=spreadLaterPlan();if(!moves.length)return;const later=moves.filter(m=>m.kind==="later"),sooner=moves.filter(m=>m.kind!=="later");const tot=r2(later.reduce((a,m)=>a+m.amount,0));
   const lead=el.querySelector(".lead")||el.firstElementChild;if(!lead)return;
   lead.insertAdjacentHTML("afterend",`<div class="panel block" id="spreadCard" style="margin-top:14px"><div style="display:flex;gap:12px;align-items:center"><span style="font-size:24px">🪄</span><div style="flex:1;min-width:0"><strong>${later.length?`Free up ${fmtMoney(tot)} of spare money`:"Pay Clearpay / Zilch off sooner"}</strong><br><small class="faint">${[later.length?`${later.length} payment${later.length>1?"s":""} to later paydays`:"",sooner.length?`${sooner.length} paid sooner where there's spare`:""].filter(Boolean).join(" · ")} — each still before it's taken</small></div></div><button class="btn gold wide" id="spreadGo" style="margin-top:12px">See what moves</button></div>`);
   el.querySelector("#spreadGo").onclick=()=>{buzz(8);spreadSheet();};}
 function spreadSheet(){const moves=spreadLaterPlan();if(!moves.length){toast("Nothing can move right now");return;}
-  const freed=new Map();moves.forEach(m=>{freed.set(m.from.id,r2((freed.get(m.from.id)||0)+m.amount));freed.set(m.to.id,r2((freed.get(m.to.id)||0)-m.amount));});
-  const b=openSheet(`<h3>Free up spare money</h3><p class="sub">Clearpay and Zilch purchases not made yet start on the earliest payday where all 4 payments fit. Payments 2, 3 and 4 from today on: paydays left with under £10 spare pass them to a later payday that has room, and where an earlier payday would still have £10+ spare they're paid sooner. None goes past the day it's taken (2, 4 and 6 weeks after buying), first payments of things already bought never move, nothing goes on the Best Start Food Card, and nothing takes Clearpay or Zilch over its credit limit.</p>
-    ${moves.map(m=>`<div class="kv" style="align-items:flex-start"><span style="flex:1;min-width:0">${esc(m.e.label)}<br><small class="faint">${m.kind==="buy"?"Buy sooner":m.kind==="sooner"?"Paid sooner":"Later"}: ${esc(fmtDayMonth(m.from.date))} → ${esc(fmtDayMonth(m.to.date))} · ${esc(m.to.name)} · taken ${esc(fmtDayMonth(m.deadline))}</small></span><span class="num">${fmtMoney(m.amount)}</span></div>`).join("")}
+  const freed=new Map();const bump=(id,v)=>freed.set(id,r2((freed.get(id)||0)+v));moves.forEach(m=>{const h=m.holds.reduce((a,x)=>a+x.amount,0);bump(m.from.id,m.amount);bump(m.to.id,-(m.amount-h));m.holds.forEach(x=>bump(x.payday.id,-x.amount));});
+  const b=openSheet(`<h3>Free up spare money</h3><p class="sub">Clearpay and Zilch purchases not made yet start on the earliest payday where all 4 payments fit — holding spare from earlier paydays (from today) to help pay where needed. Payments 2, 3 and 4 from today on: paydays left with under £10 spare pass them to a later payday that has room, and where an earlier payday would still have £10+ spare they're paid sooner. None goes past the day it's taken (2, 4 and 6 weeks after buying), first payments of things already bought never move, nothing goes on the Best Start Food Card, and nothing takes Clearpay or Zilch over its credit limit.</p>
+    ${moves.map(m=>`<div class="kv" style="align-items:flex-start"><span style="flex:1;min-width:0">${esc(m.e.label)}<br><small class="faint">${m.kind==="buy"?"Buy sooner":m.kind==="sooner"?"Paid sooner":"Later"}: ${esc(fmtDayMonth(m.from.date))} → ${esc(fmtDayMonth(m.to.date))} · ${esc(m.to.name)} · taken ${esc(fmtDayMonth(m.deadline))}${m.holds.length?` · ${m.holds.map(h=>`${fmtMoney(h.amount)} held from ${esc(fmtDayMonth(h.payday.date))}`).join(", ")}`:""}</small></span><span class="num">${fmtMoney(m.amount)}</span></div>`).join("")}
     <div class="faint" style="font-size:13px;margin-top:10px">Spare after: ${sortedPaydays().filter(q=>freed.has(q.id)&&Math.abs(freed.get(q.id))>0.004).map(q=>`${esc(q.name)} ${esc(fmtDayMonth(q.date))} ${fmtMoney(r2(getPaydaySpare(q)+freed.get(q.id)))} (${freed.get(q.id)>0?"+":"−"}${fmtMoney(Math.abs(freed.get(q.id)))})`).join(", ")}</div>
     <div class="sheet-foot"><button class="btn ghost" id="spNo">Not now</button><button class="btn gold" id="spYes">Move them</button></div>`);
   b.querySelector("#spNo").onclick=()=>closeSheet();
   b.querySelector("#spYes").onclick=()=>{const ms=spreadLaterPlan();
     commit(()=>ms.forEach(m=>{const F=state.paydays.find(x=>x.id===m.from.id),T=state.paydays.find(x=>x.id===m.to.id);const ex=F&&F.expenses.find(x=>x.id===m.e.id);if(!ex||!T)return;
-      F.expenses=F.expenses.filter(x=>x.id!==ex.id);T.expenses.push(ex);logAct(`Moved ${ex.label} from ${fmtDayMonth(F.date)} to ${fmtDayMonth(T.date)} ${T.date>F.date?"to free up spare":"to pay it off sooner"} — still before it's taken`);}),
+      if(F!==T){F.expenses=F.expenses.filter(x=>x.id!==ex.id);T.expenses.push(ex);}if(m.holds.length)addHolds(ex,m.holds);logAct(`Moved ${ex.label} from ${fmtDayMonth(F.date)} to ${fmtDayMonth(T.date)} ${T.date>F.date?"to free up spare":"to pay it off sooner"} — still before it's taken`);}),
       null,true,"");
-    settings.bnplSpreadDone=true;saveSettings();closeSheet(true);toast(`Moved ${ms.length} Clearpay / Zilch payment${ms.length>1?"s":""}`);renderAll();};}
+    settings.bnplSpreadDone=true;settings.bnplSpreadV=2;saveSettings();closeSheet(true);toast(`Moved ${ms.length} Clearpay / Zilch payment${ms.length>1?"s":""}`);renderAll();};}
 function renderView(v){({home:()=>{renderHome();spreadCard();},paydays:renderPaydays,goals:renderGoals,plan:renderPlanner,more:renderMore,bank:renderBank,insights:renderInsights})[v]();}
 /* ---------- Insights: every graph in one place, each section folds away ---------- */
 function insOpen(k,def){try{const v=localStorage.getItem("budget_ins_"+k);return v===null?def:v==="1";}catch(e){return def;}}
@@ -3955,7 +3966,8 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
     // 1st try: all paid within a month; 2nd: each on or before its due date; last: payments 2-4 on any payday
     // with room within 6 weeks of buying (the 1st payment always stays on the day you buy)
     // payments 2-4 first try paydays that keep £10 spare after them (paid sooner with money left over), then any with room
-    for (const [mode, buf] of [["month", 10], ["due", 10], ["month", 0], ["due", 0]]) {
+    for (const [mode, buf] of [["month", 10], ["due", 10], ["hold", 10], ["month", 0], ["due", 0], ["hold", 0]]) {
+      if (mode === "hold") { const hp = holdPlan(parts, canStart, st.date, [buf], st.date); if (hp) return hp; continue; }
       const preferMonth = mode === "month";
       const six = addDaysISO(st.date, 42);
       const due = i => { if (mode === "six") return i === 0 ? st.date : six; const d = addDaysISO(st.date, 14 * i); return preferMonth && d > month ? month : d; };
@@ -3964,9 +3976,9 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
       let ok = true;
       for (let i = 0; i < 4; i++) {
         // normally the earliest payday with room; with "Spread the payments" on, the last payday before it's due with room
-        const fits = pool.filter(x => x.payday.date <= due(i) && x.spare - parts[i] >= (i === 0 ? 0 : buf) - 0.001);
+        const fits = pool.filter(x => x.payday.date <= due(i) && x.spare - parts[i] >= buf - 0.001);
         const slot = i === 0 ? pool[0] : spread ? fits.pop() : fits[0];
-        if (!slot || slot.spare < parts[i] - 0.001) { ok = false; break; }
+        if (!slot || slot.spare - parts[i] < buf - 0.001) { ok = false; break; }
         slot.spare = Math.round((slot.spare - parts[i]) * 100) / 100;
         out.push({ payday: slot.payday, amount: parts[i], spareAfter: slot.spare, i });
       }
@@ -3974,6 +3986,52 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
         const end = out.map(o => o.payday.date).sort().pop();
         out.sort((a, b) => a.i - b.i);
         return { allocs: out, start: st.date, end, span: daysBetweenISO(st.date, end), withinMonth: end <= addMonthsISO(st.date, 1), sixWeeks: mode === "six" };
+      }
+    }
+  }
+  return null;
+}
+/* When no payday alone has room (or the limit isn't free until later): hold spare from paydays between today and a payment's payday
+   and put it together with that payday's spare. Each payment still sits on a payday by its due date (2, 4, 6 weeks after buying). */
+/* "Held for …": spare set aside on an earlier payday for a Clearpay / Zilch payment. Shown as ticked, never touches the bank */
+function addHolds(e,holds){let h=0;(holds||[]).forEach(x=>{const P=state.paydays.find(p=>p.id===x.payday.id);if(!P||x.amount<0.005)return;
+  P.expenses.push({id:uid("ex"),label:`Held for ${e.label.replace(/\s*\(incl\..*\)$/,"")}`,amount:r2(x.amount),done:true,paidAt:Date.now(),noAcc:true,cat:"save",hold:true,holdFor:e.id});h=r2(h+x.amount);});
+  if(h>0.004)e.heldIn=h;}
+function holdPlan(parts, canStart, startFrom, bufs = [10, 0], startOnly) {
+  const today = getTodayISO();
+  const up = sortedPaydays().filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p));
+  for (const buf of bufs) {
+    for (let si = 0; si < up.length; si++) {
+      const st = up[si];
+      if (startFrom && st.date < startFrom) continue;
+      if (startOnly && st.date !== startOnly) continue;
+      if (canStart && !canStart(st.date)) continue;
+      const spare = new Map(up.map(p => [p.id, getPaydaySpare(p)]));
+      const out = [];
+      let ok = true;
+      for (let i = 0; i < 4 && ok; i++) {
+        const due = addDaysISO(st.date, 14 * i);
+        const need = parts[i];
+        // earliest payday by the due date where its own spare plus held spare from earlier paydays covers it
+        const cands = i === 0 ? [st] : up.filter(p => p.date >= st.date && p.date <= due);
+        let placed = null;
+        for (const q of cands) {
+          const own = Math.max(0, spare.get(q.id) - buf);
+          const earlier = up.filter(p => p.date < q.date).reverse();
+          const avail = own + earlier.reduce((a, p) => a + Math.max(0, spare.get(p.id) - buf), 0);
+          if (avail < need - 0.001) continue;
+          let left = need;const takeOwn = Math.min(own, left);left = Math.round((left - takeOwn) * 100) / 100;const holds = [];
+          for (const h of earlier) { if (left < 0.005) break; const a = Math.min(Math.max(0, spare.get(h.id) - buf), left); if (a < 0.005) continue; holds.push({ payday: h, amount: Math.round(a * 100) / 100 }); left = Math.round((left - a) * 100) / 100; }
+          spare.set(q.id, Math.round((spare.get(q.id) - takeOwn) * 100) / 100);
+          holds.forEach(h => spare.set(h.payday.id, Math.round((spare.get(h.payday.id) - h.amount) * 100) / 100));
+          placed = { payday: q, amount: need, spareAfter: spare.get(q.id), i, holds };
+          break;
+        }
+        if (!placed) ok = false; else out.push(placed);
+      }
+      if (ok && out.some(o => o.holds.length)) {
+        const end = out.map(o => o.payday.date).sort().pop();
+        return { allocs: out, start: st.date, end, span: daysBetweenISO(st.date, end), withinMonth: end <= addMonthsISO(st.date, 1), held: true };
       }
     }
   }
@@ -3987,7 +4045,7 @@ function limitedPlan(parts, pid, need) {
   return { plan, limited: !plan && !!fourWayPlan(parts) };
 }
 function clearText(plan) {
-  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}`;
+  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}${plan.held ? " — spare from earlier paydays is held to help pay" : ""}`;
 }
 /* Zilch "Pay over 6 weeks" (Dec 2026): £3.75 up to £75, £4.75 over £75 — taken with the first payment */
 function zilchFeeFor(price){return price > 75 ? 4.75 : 3.75;}
@@ -4116,7 +4174,8 @@ function evaluatePlanMethod(method, itemName, price) {
         payday: o.payday,
         label: o.i === 0 ? `${cleanName} - Zilch Boost 1/4 (${firstParts.join(" + ")})` : `${cleanName} - Zilch Boost ${o.i + 1}/4`,
         amount: o.amount,
-        spareAfter: o.spareAfter
+        spareAfter: o.spareAfter,
+        holds: o.holds || []
       }));
       const firstDate = fmtShortDate(plan.start), lastDate = fmtShortDate(plan.end);
       return {
@@ -4195,7 +4254,8 @@ function evaluatePlanMethod(method, itemName, price) {
       payday: o.payday,
       label: `${cleanName} - ${providerName} ${o.i + 1}/4${(isZilch && o.i === 0) ? ` (incl. ${fmtMoney(zilchFee)} fee)` : ""}`,
       amount: o.amount,
-      spareAfter: o.spareAfter
+      spareAfter: o.spareAfter,
+      holds: o.holds || []
     }));
     const firstDate = fmtShortDate(plan.start), lastDate = fmtShortDate(plan.end);
     const feeNote = isZilch ? ` (${fmtMoney(zilchFee)} fee on the 1st payment · ${fmtMoney(totalWithFee)} total)` : "";
@@ -4242,7 +4302,8 @@ function renderPlanner(){
       const cpCheck=plan.method==="clearpay"&&cpRounded&&cpRounded.rounded===(parseFloat($("#planItemPrice").value)||0)?($("#planItemName").value.trim()||"your Clearpay purchase"):null;
       const first=plan.allocations[0].payday;buzz(16);
       const saving=plan.method==="save";const ids=[];
-      commit(()=>{plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){const e={id:uid("ex"),label:a.label,amount:a.amount,done:false};if(saving)e.cat="save";ids.push(e.id);t.expenses.push(e);openPaydays.add(t.id);}});
+      commit(()=>{plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){const e={id:uid("ex"),label:a.label,amount:a.amount,done:false};if(saving)e.cat="save";ids.push(e.id);t.expenses.push(e);openPaydays.add(t.id);
+      addHolds(e,a.holds);}});
         if(saving)state.goals.push({id:uid("g"),name:plan.name,target:r2(plan.allocations.reduce((x,a)=>x+a.amount,0)),keywords:[],expenseIds:ids,exact:true,custom:true,deadline:plan.readyBy});},
         saving?`Saving for ${plan.name} — ready by ${fmtDayMonth(plan.readyBy)}`:`Added ${plan.allocations.length} payment${plan.allocations.length===1?"":"s"}`,true,
         saving?`Started saving for ${plan.name} (${fmtMoney(plan.allocations.reduce((x,a)=>x+a.amount,0))}, ready ${fmtDayMonth(plan.readyBy)})`:undefined);
@@ -4322,7 +4383,7 @@ function drawPlanner(){drawLoans();
   const res=$("#planResult");
   if(!price){res.innerHTML="";$("#planAdd").disabled=true;delete $("#planOpts").dataset.manual;return;}
   let sched="";
-  if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
+  if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after${(a.holds||[]).length?` · ${a.holds.map(h=>`${fmtMoney(h.amount)} held from ${esc(fmtDayMonth(h.payday.date))}`).join(", ")}`:""}</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
   const clearpayWarning=act.method==="clearpay"&&cpNeedsRound(price)&&cpAnswered===String(price)&&!cpRounded?"":act.method==="clearpay"&&cpRounded&&cpRounded.rounded===price?`<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px">Rounded up from ${fmtMoney(cpRounded.orig)} to ${fmtMoney(price)} for Clearpay. Clearpay will refund the ${fmtMoney(r2(price-cpRounded.orig))} difference, so amend the payments if needed.</div>`:act.method==="clearpay"&&cpNeedsRound(price)?(()=>{const extra=Math.max(0,Math.round((Math.ceil(price-0.000001)-price)*100)/100);return `<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px"><strong>Amazon Clearpay rounds the first payment UP to the next whole pound.</strong> Make sure you have an extra ${fmtMoney(extra)} available to cover that rounding (for example, £100.01 rounds up to £101). Refunds may reduce the final payment.</div>`;})():"";
   const spreadSw=["clearpay","zilch","zilch_boost"].includes(act.method)?`<button class="switch ${planSpread?"on":""}" id="planSpread" type="button" style="margin:0 0 10px"><span class="sw"></span><span>Spread the payments<br><span class="faint" style="font-size:12.5px">Puts each payment on the last payday before it's due, instead of the first one with room</span></span></button>`:"";
   res.innerHTML=`${clearpayWarning}${spreadSw}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
