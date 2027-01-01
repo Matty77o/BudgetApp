@@ -1000,7 +1000,11 @@ function loadState(){
   }catch(e){}
   return fillState({});
 }
-function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[],bankLog:Array.isArray(p.bankLog)?p.bankLog:[],reviews:Array.isArray(p.reviews)?p.reviews:[]};}
+function fillState(p){return {paydays:Array.isArray(p.paydays)?p.paydays:[],goals:Array.isArray(p.goals)?p.goals:[],recurring:Array.isArray(p.recurring)?p.recurring:[],activity:Array.isArray(p.activity)?p.activity:[],balance:(p.balance&&typeof p.balance==="object")?p.balance:null,shops:Array.isArray(p.shops)?p.shops:[],bank:Array.isArray(p.bank)?p.bank:[],bnplLimits:Array.isArray(p.bnplLimits)?p.bnplLimits:[],loans:Array.isArray(p.loans)?p.loans:[],bankLog:Array.isArray(p.bankLog)?p.bankLog:[],reviews:Array.isArray(p.reviews)?p.reviews:[],
+  /* household set-up, unbudgeted rules and the emergency code live in the budget too */
+  ...(p.household&&typeof p.household==="object"?{household:p.household}:{}),...(p.miscRules&&typeof p.miscRules==="object"?{miscRules:p.miscRules}:{}),...(p.emergency&&typeof p.emergency==="object"?{emergency:p.emergency}:{})};}
+/* one value changed on either side since the last sync: keep the changed one (both changed: this phone's) */
+function obj3(l,r,b){if(same(l,r))return l;if(same(l,b))return r;if(same(r,b))return l;return l!==undefined?l:r;}
 let state = loadState();
 normaliseState();
 let settings = Object.assign({colours:"phone",theme:"system",autoSync:true,haptics:true,hidePaid:false,who:"",textSize:100,reminders:true,reminderHour:8,askedNotif:false,shopAlerts:false,bankCheck:true,bankHour:18},JSON.parse(lsGet(SETTINGS_KEY)||"{}"));
@@ -5066,9 +5070,11 @@ const MORE={
     st(){return "Restore, or export to a spreadsheet";},
     html(){return `<p class="sub">The budget is backed up by itself every time it syncs. Restoring an old backup replaces what's on this phone — you can undo straight after. The only way to take data out of the app is a CSV export.</p>
       <div style="display:grid;gap:10px;margin-top:14px"><button class="btn" id="impJson">Restore backup</button><button class="btn ghost" id="expCsv">Export spreadsheet (CSV)</button></div>
+      <div class="ins-sec"><div class="ins-h">Two budgets into one</div><p class="faint" style="font-size:13px;margin:0 0 10px">If you and your partner each started your own budget, one of you shares theirs and the other merges it in: paydays, outgoings, bank accounts, goals and all. Then you both use the one budget and its code.</p>
+        <div style="display:grid;gap:10px"><button class="btn ghost" id="mgShare">Share my budget for merging</button><button class="btn ghost" id="mgIn">Merge in a partner's budget</button></div></div>
       <p class="note" style="margin-top:14px">${state.paydays.length} paydays · ${state.paydays.reduce((a,p)=>a+p.expenses.length,0)} outgoings · ${state.goals.length} goals · version 3.0</p>`;},
     wire(r,on){
-      on("#impJson",()=>$("#importFile").click());
+      on("#impJson",()=>$("#importFile").click());on("#mgShare",()=>{closeSheet(true);setTimeout(shareForMerge,200);});on("#mgIn",()=>{closeSheet(true);setTimeout(pickMergeFile,200);});
       on("#expCsv",()=>csvGate(()=>downloadFile(`budget-${getTodayISO()}.csv`,"text/csv",buildBudgetCsv(state))));}}
 
 };
@@ -5209,6 +5215,56 @@ function renderMore(){
 $("#importFile").onchange=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;
   try{const d=JSON.parse(await f.text());if(!Array.isArray(d.paydays))throw new Error("That file isn't a budget backup.");
     commit(()=>{state=fillState(d);},`Restored ${d.paydays.length} paydays`,true,"Restored a backup");}catch(e){toast(e.message||"Couldn't read that file");}};
+/* ---------- merging two budgets into one ----------
+   For people who each started their own budget on their own phone. The partner shares theirs as a file; this phone folds
+   everything in (paydays and their outgoings, bank accounts and balances, goals, repeating outgoings, shops, loans), then
+   the partner joins this budget with this budget's code. Nothing merges by itself, and syncing between phones is untouched. */
+function mergeBudgets(base,inc,who){
+  const out=clone(base);const taken=new Set();const note=o=>{if(o&&o.id)taken.add(o.id);};
+  out.paydays.forEach(p=>{note(p);p.expenses.forEach(note);});["goals","recurring","shops","loans","bank","bankLog"].forEach(k=>(out[k]||[]).forEach(note));
+  const idMap={};const fresh=(id,pre)=>{if(!id)return uid(pre);if(!taken.has(id)&&!idMap[id]){taken.add(id);return id;}if(idMap[id])return idMap[id];const n=uid(pre);idMap[id]=n;taken.add(n);return n;};
+  const stats={paydays:0,joined:0,outgoings:0,accounts:0,goals:0,repeats:0};
+  // people and accounts (account ids are remapped if they clash)
+  const bh=out.household||null,ih=inc.household||null;const accMap={};
+  if(ih&&Array.isArray(ih.accounts)){
+    if(!out.household)out.household={people:(PEOPLE||[]).map(n=>({name:n,phone:true,earns:true})),accounts:ACCOUNTS.map(a=>({id:a.id,who:a.who,bank:a.bank,title:a.title,savings:!!a.savings}))};
+    (ih.people||[]).forEach(pp=>{if(!out.household.people.some(x=>x.name.toLowerCase()===pp.name.toLowerCase()))out.household.people.push(pp);});
+    ih.accounts.forEach(a=>{const same=out.household.accounts.find(x=>x.bank===a.bank&&x.who===a.who&&(x.title||"")===(a.title||""));
+      if(same){accMap[a.id]=same.id;return;}const nid=out.household.accounts.some(x=>x.id===a.id)?uid("acc"):a.id;accMap[a.id]=nid;out.household.accounts.push({...a,id:nid});stats.accounts++;});}
+  const acc=id=>id&&accMap[id]?accMap[id]:id;
+  (inc.bank||[]).forEach(b=>{const id=acc(b.id);if(!(out.bank||[]).some(x=>x.id===id))(out.bank=out.bank||[]).push({...b,id});});
+  (inc.bankLog||[]).forEach(l=>(out.bankLog=out.bankLog||[]).push({...l,id:fresh(l.id,"bl"),acc:acc(l.acc)}));
+  // paydays: the same name on the same day becomes one payday; outgoings already there (same name and amount) aren't doubled
+  (inc.paydays||[]).forEach(ip=>{const m=out.paydays.find(p=>p.date===ip.date&&(p.name||"").toLowerCase()===(ip.name||"").toLowerCase());
+    const exps=(ip.expenses||[]).map(e=>{const x={...clone(e),id:fresh(e.id,"ex")};if(x.acc)x.acc=acc(x.acc);return x;});
+    if(m){stats.joined++;exps.forEach(e=>{if(m.expenses.some(y=>(y.label||"").toLowerCase()===(e.label||"").toLowerCase()&&Math.abs((+y.amount||0)-(+e.amount||0))<0.005))return;m.expenses.push(e);stats.outgoings++;});}
+    else{const np={...clone(ip),id:fresh(ip.id,"pd"),expenses:exps};if(np.acc)np.acc=acc(np.acc);out.paydays.push(np);stats.paydays++;stats.outgoings+=exps.length;}});
+  (inc.goals||[]).forEach(g=>{if((out.goals||[]).some(x=>(x.name||"").toLowerCase()===(g.name||"").toLowerCase()))return;(out.goals=out.goals||[]).push({...clone(g),id:fresh(g.id,"g")});stats.goals++;});
+  (inc.recurring||[]).forEach(rc=>{if((out.recurring||[]).some(x=>(x.label||"").toLowerCase()===(rc.label||"").toLowerCase()&&x.paydayName===rc.paydayName))return;(out.recurring=out.recurring||[]).push({...clone(rc),id:fresh(rc.id,"rb")});stats.repeats++;});
+  (inc.shops||[]).forEach(sh=>{if(!(out.shops||[]).some(x=>(x.name||"").toLowerCase()===(sh.name||"").toLowerCase()))(out.shops=out.shops||[]).push({...sh,id:fresh(sh.id,"sh")});});
+  (inc.loans||[]).forEach(l=>(out.loans=out.loans||[]).push({...clone(l),id:fresh(l.id,"ln")}));
+  (inc.bnplLimits||[]).forEach(l=>{if(!(out.bnplLimits||[]).some(x=>x.id===l.id))(out.bnplLimits=out.bnplLimits||[]).push(l);});
+  out.paydays.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  return {state:out,stats};}
+function shareForMerge(){const me=settings.who||"my";const data=JSON.stringify({kistMerge:1,from:settings.who||"",at:Date.now(),state:clone(state)});
+  downloadFile(`kist-merge-${String(me).toLowerCase().replace(/[^a-z0-9]+/g,"-")}-${getTodayISO()}.json`,"application/json",data);
+  const b=openSheet(`<div style="font-size:34px">📦</div><h3>Send this file to your partner</h3><p class="sub">It's your whole budget, not locked — send it privately (not in a group chat). On their phone they go to More, then Backup &amp; export, then <strong>Merge in a partner's budget</strong>. Then join their budget from More, then Sync, with their budget code.</p><div class="sheet-foot"><button class="btn gold wide" id="smOk">OK</button></div>`);b.querySelector("#smOk").onclick=closeSheet;}
+function pickMergeFile(){const i=document.createElement("input");i.type="file";i.accept="application/json,.json";i.onchange=async()=>{const f=i.files[0];if(!f)return;
+  let d;try{d=JSON.parse(await f.text());}catch(e){return toast("That file isn't a Kist budget");}
+  const inc=d&&d.kistMerge?d.state:d;if(!inc||!Array.isArray(inc.paydays))return toast("That file isn't a Kist budget");
+  const who=(d.from||"your partner");const {stats}=mergeBudgets(state,inc,who);
+  const b=openSheet(`<div style="font-size:34px">🤝</div><h3>Merge ${esc(who)}'s budget into this one?</h3>
+    <p class="sub">This adds their budget to yours. Nothing of yours is removed, and you can undo straight after.</p>
+    <div class="panel" style="padding:12px 14px;margin-top:10px">
+      <div class="kv"><span>New paydays</span><strong class="num">${stats.paydays}</strong></div>
+      <div class="kv"><span>Paydays on the same day joined together</span><strong class="num">${stats.joined}</strong></div>
+      <div class="kv"><span>Outgoings added</span><strong class="num">${stats.outgoings}</strong></div>
+      <div class="kv"><span>Bank accounts added</span><strong class="num">${stats.accounts}</strong></div>
+      <div class="kv" style="border:0"><span>Goals and repeating outgoings</span><strong class="num">${stats.goals+stats.repeats}</strong></div></div>
+    <p class="note" style="margin-top:10px">Outgoings with the same name and amount on the same payday are only kept once. After this, ${esc(who)} joins this budget on their phone with this budget's code, so you both use the same one.</p>
+    <div class="sheet-foot"><button class="btn ghost" id="mgX">Cancel</button><button class="btn gold" id="mgOk">Merge</button></div>`,{tall:true});
+  b.querySelector("#mgX").onclick=closeSheet;
+  b.querySelector("#mgOk").onclick=()=>{closeSheet();commit(()=>{state=fillState(mergeBudgets(state,inc,who).state);},`Merged ${who}'s budget`,true,`${settings.who||"Someone"} merged in ${who}'s budget (${stats.paydays} paydays, ${stats.outgoings} outgoings)`);};};i.click();}
 function ruleForm(id){
   const isNew=!id;const r=isNew?{label:"",amount:"",paydayName:"",freq:"every"}:state.recurring.find(x=>x.id===id);if(!r)return;
   const names=[...new Set(state.paydays.map(p=>p.name))].sort();let freq=r.freq||"every",who=r.who||"";
@@ -5465,6 +5521,7 @@ async function performGithubSync({manual=false}={},retried){
         bank:mergeLatest(state.bank,remote.bank),reviews:mergeLatest(state.reviews,remote.reviews),bnplLimits:mergeLatest(state.bnplLimits,remote.bnplLimits),loans:merge3(state.loans,remote.loans,base.loans,null),bankLog:mergeLatest(state.bankLog,remote.bankLog).sort((x,y)=>x.at-y.at).slice(-1500),
         activity:mergeActivity(state.activity,remote.activity,base.activity),
         balance:(lb&&rb)?((rb.updatedAt||0)>(lb.updatedAt||0)?rb:lb):(lb||rb||null)};
+      for(const k of ["household","miscRules","emergency"]){const v=obj3(state[k],remote[k],base[k]);if(v!==undefined&&v!==null)merged[k]=v;}
       merged.paydays.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
       {const keep=state;state=merged;normaliseState();applyRecurring();state=keep;}
       const known=new Set(state.activity.map(a=>a.id));const incoming=merged.activity.filter(a=>!known.has(a.id)&&a.who!==settings.who);
