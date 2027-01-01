@@ -1014,7 +1014,8 @@ function renumberBnpl(){
   groups.forEach(g=>{if(g.length!==4)return;g.sort((a,b)=>(a.p.date||"").localeCompare(b.p.date||"")||a.n-b.n);
     g.forEach((x,i)=>{if(x.n!==i+1)x.e.label=x.pre+(i+1)+x.post;});});
 }
-function tidyHolds(){const ids=new Set();state.paydays.forEach(p=>p.expenses.forEach(e=>ids.add(e.id)));
+function tidyHolds(){state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.hold&&/^held for /i.test(e.label||"")&&BNPL_RE.test((e.label||"").replace(/^held for /i,"")))e.label=holdName(e.label.replace(/^held for /i,""));}));
+  const ids=new Set();state.paydays.forEach(p=>p.expenses.forEach(e=>ids.add(e.id)));
   state.paydays.forEach(p=>{p.expenses=p.expenses.filter(e=>!e.holdFor||ids.has(e.holdFor));});
   const held=new Map();state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.holdFor)held.set(e.holdFor,r2((held.get(e.holdFor)||0)+(Number(e.amount)||0)));}));
   state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.heldIn!==undefined){const h=held.get(e.id)||0;if(h>0.004)e.heldIn=h;else delete e.heldIn;}}));}
@@ -3994,8 +3995,10 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
 /* When no payday alone has room (or the limit isn't free until later): hold spare from paydays between today and a payment's payday
    and put it together with that payday's spare. Each payment still sits on a payday by its due date (2, 4, 6 weeks after buying). */
 /* "Held for …": spare set aside on an earlier payday for a Clearpay / Zilch payment. Shown as ticked, never touches the bank */
+/* "Shoes - Zilch 1/4 (incl. fee)" → "Held for Shoes (payment 1 of 4)" — no provider in the name, so it's never counted as a Clearpay / Zilch payment */
+function holdName(l){const m=(l||"").match(BNPL_RE);return m?`Held for ${m[1].trim()} (payment ${m[3]} of 4)`:`Held for ${(l||"").replace(/\s*\(incl\..*\)$/,"")}`;}
 function addHolds(e,holds){let h=0;(holds||[]).forEach(x=>{const P=state.paydays.find(p=>p.id===x.payday.id);if(!P||x.amount<0.005)return;
-  P.expenses.push({id:uid("ex"),label:`Held for ${e.label.replace(/\s*\(incl\..*\)$/,"")}`,amount:r2(x.amount),done:true,paidAt:Date.now(),noAcc:true,cat:"save",hold:true,holdFor:e.id});h=r2(h+x.amount);});
+  P.expenses.push({id:uid("ex"),label:holdName(e.label),amount:r2(x.amount),done:true,paidAt:Date.now(),noAcc:true,cat:"save",hold:true,holdFor:e.id});h=r2(h+x.amount);});
   if(h>0.004)e.heldIn=h;}
 function holdPlan(parts, canStart, startFrom, bufs = [10, 0], startOnly) {
   const today = getTodayISO();
