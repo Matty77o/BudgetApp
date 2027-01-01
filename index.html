@@ -1341,7 +1341,7 @@ function bnplItems(pid){
 }
 /* What's owed: today = every unpaid instalment of purchases already made; on a future day = instalments of purchases made by then that are still to come. */
 function bnplOwed(pid,onDate){const t=getTodayISO(),D=onDate&&onDate>t?onDate:null;
-  return r2(bnplItems(pid).filter(x=>(x.start===null||x.start<=(D||t))&&(!D||x.date>D)).reduce((a,x)=>a+x.amount,0));}
+  return r2(bnplItems(pid).filter(x=>(x.start===null||x.start<=(D||t))&&(!D||x.date>=D)).reduce((a,x)=>a+x.amount,0));}
 function bnplPlanned(pid){const t=getTodayISO();return r2(bnplItems(pid).filter(x=>x.start!==null&&x.start>t).reduce((a,x)=>a+x.amount,0));}
 function migrateLimits(){
   state.bnplLimits.forEach(L=>{if(L.v===2)return;const pr=PROVIDERS.find(x=>x.id===L.id);if(!pr)return;
@@ -3954,7 +3954,8 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
     const month = addMonthsISO(st.date, 1);
     // 1st try: all paid within a month; 2nd: each on or before its due date; last: payments 2-4 on any payday
     // with room within 6 weeks of buying (the 1st payment always stays on the day you buy)
-    for (const mode of ["month", "due"]) {
+    // payments 2-4 first try paydays that keep £10 spare after them (paid sooner with money left over), then any with room
+    for (const [mode, buf] of [["month", 10], ["due", 10], ["month", 0], ["due", 0]]) {
       const preferMonth = mode === "month";
       const six = addDaysISO(st.date, 42);
       const due = i => { if (mode === "six") return i === 0 ? st.date : six; const d = addDaysISO(st.date, 14 * i); return preferMonth && d > month ? month : d; };
@@ -3963,7 +3964,7 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
       let ok = true;
       for (let i = 0; i < 4; i++) {
         // normally the earliest payday with room; with "Spread the payments" on, the last payday before it's due with room
-        const fits = pool.filter(x => x.payday.date <= due(i) && x.spare >= parts[i] - 0.001);
+        const fits = pool.filter(x => x.payday.date <= due(i) && x.spare - parts[i] >= (i === 0 ? 0 : buf) - 0.001);
         const slot = i === 0 ? pool[0] : spread ? fits.pop() : fits[0];
         if (!slot || slot.spare < parts[i] - 0.001) { ok = false; break; }
         slot.spare = Math.round((slot.spare - parts[i]) * 100) / 100;
