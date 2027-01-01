@@ -3477,8 +3477,13 @@ function paydayMenu(id){
 
 /* ---------- forms ---------- */
 function datalist(id,values){return `<datalist id="${id}">${[...new Set(values)].filter(Boolean).sort().map(v=>`<option value="${esc(v)}">`).join("")}</datalist>`;}
-function paydayOptions(selId,notFood){const t=getTodayISO();const s=sortedPaydays();const from=addDaysISO(t,-45);
-  return s.filter(p=>p.date>=from||p.id===selId).map(p=>`<option value="${esc(p.id)}" ${p.id===selId?"selected":""} ${notFood&&isRestrictedBuyPayday(p)&&p.id!==selId?"disabled":""}>${fmtShortDate(p.date)} — ${esc(p.name)} (${fmtShort(getPaydaySpare(p))} spare)</option>`).join("");}
+/* a Clearpay / Zilch instalment: which number it is, when it was bought and the last day it can be paid (6 weeks after buying) */
+function bnplInfo(e){const m=(e&&e.label||"").match(BNPL_RE);if(!m)return null;const n=+m[3];const k=(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase();
+  let buy=null;sortedPaydays().forEach(q=>q.expenses.forEach(x=>{const y=(x.label||"").match(BNPL_RE);if(y&&+y[3]===1&&(/clear/i.test(y[2])?"cp":"z")+"|"+y[1].trim().toLowerCase()===k&&(!buy||q.date<buy))buy=q.date;}));
+  return {n,buy,deadline:buy?addDaysISO(buy,42):null,who:/clear/i.test(m[2])?"Clearpay":"Zilch"};}
+function paydayOptions(selId,notFood,bn){const t=getTodayISO();const s=sortedPaydays();const from=addDaysISO(t,-45);
+  const bad=p=>(notFood&&isRestrictedBuyPayday(p))||(bn&&bn.n>1&&(isRestrictedBuyPayday(p)||(bn.buy&&(p.date<bn.buy||p.date>bn.deadline))));
+  return s.filter(p=>p.date>=from||p.id===selId).map(p=>`<option value="${esc(p.id)}" ${p.id===selId?"selected":""} ${bad(p)&&p.id!==selId?"disabled":""}>${fmtShortDate(p.date)} — ${esc(p.name)} (${fmtShort(getPaydaySpare(p))} spare)</option>`).join("");}
 
 function billForm(pdId,exId,preset){
   const isNew=!exId;let p=pdId?state.paydays.find(x=>x.id===pdId):getTrueNextPayday()||currentPayday();
@@ -3504,7 +3509,9 @@ function billForm(pdId,exId,preset){
         ${!h||here?"":`<div style="display:flex;gap:8px;margin-bottom:8px">${home?`<button type="button" class="btn sm gold" id="fCoHere" style="flex:1.4">Bring to today's payday</button>`:""}<button type="button" class="btn sm ghost" id="fCoSpare" style="flex:1">Move to spare</button></div>`}
         ${here?`<div style="display:flex;gap:8px;margin-bottom:8px"><button type="button" class="btn sm ghost" id="fCoSpare" style="flex:1">Move to spare</button></div>`:""}
         ${opts.length?`<div class="faint" style="font-size:12.5px;margin:4px 0 6px">${lost?"Put it on":"Or move it to a payday"}</div><div style="display:flex;gap:8px"><select class="inp" id="fCoPd" style="flex:1;min-width:0">${opts.map(q=>`<option value="${q.id}" ${q.id===def?"selected":""}>${esc(fmtShortDate(q.date))} — ${esc(q.name)}${q.id===(home&&home.id)?" (today's)":""}</option>`).join("")}</select><button type="button" class="btn sm ${lost?"gold":"ghost"}" id="fCoMove" style="flex:none">Move</button></div>`:""}</div>`;})():""}
-    <div class="field"><label for="fPd">Paid from</label><select class="inp" id="fPd">${paydayOptions(p.id,!isNew&&catOf(e)!=="food")}</select><div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
+    <div class="field"><label for="fPd">Paid from</label>${(()=>{const bn=!isNew&&bnplInfo(e);
+      if(bn&&bn.n===1)return `<select class="inp" id="fPd" disabled>${paydayOptions(p.id,true)}</select><div class="faint" style="font-size:12.5px;margin-top:6px">The 1st ${bn.who} payment is taken when you buy, so it can't move.</div>`;
+      return `<select class="inp" id="fPd">${paydayOptions(p.id,!isNew&&catOf(e)!=="food",bn)}</select>${bn&&bn.deadline?`<div class="faint" style="font-size:12.5px;margin-top:6px">${bn.who} payment ${bn.n} of 4 can move to any payday up to ${esc(fmtDayMonth(bn.deadline))} — 6 weeks after buying.</div>`:""}`;})()}<div id="fErr" class="hidden" style="font-size:13.5px;line-height:1.45;margin-top:4px"></div></div>
     <div class="field"><label>Whose outgoing</label><div class="seg" id="fWho">${["","Matt","Sev"].map(w=>`<button type="button" data-w="${w}" class="${(e.who||"")===w?"on":""}">${w||"Joint"}</button>`).join("")}</div></div>
     <div class="field"><label for="fAcc">What account does it come out of?</label><select class="inp" id="fAcc"></select><div class="faint" style="font-size:12px;margin-top:4px">When it's ticked as paid, it comes off this balance.</div></div>
     <button class="switch ${e.done?"on":""}" id="fDone" type="button"><span class="sw"></span><span>Already paid</span></button>
@@ -3557,7 +3564,7 @@ function billForm(pdId,exId,preset){
   const syncLock=()=>{const on=lockSw.classList.contains("on")||wed();if(wed())lockSw.classList.add("on");
     b.querySelector("#fLockSub").textContent=wed()?"Wedding payments are always locked":on?"Stays on its date — nothing moves it without the emergency code":"Uses the emergency code to lock";
     const hold=wasLocked&&!lockOpen();
-    sel.disabled=hold;if(delB)delB.classList.toggle("hidden",hold);
+    sel.disabled=hold||(!isNew&&!!(bnplInfo(e)||{}).n&&bnplInfo(e).n===1);if(delB)delB.classList.toggle("hidden",hold);
     let u=b.querySelector("#fUnl");if(hold&&!u){sel.insertAdjacentHTML("afterend",`<button type="button" class="link" id="fUnl" style="padding:4px 0 0">🔒 Locked to this date — enter code to move or delete</button>`);u=b.querySelector("#fUnl");u.onclick=()=>askCode("Enter the emergency code to move or delete this payment.",()=>{});}
     if(!hold&&u)u.remove();};
   lockSw.onclick=()=>{if(wed()){toast("Wedding payments are always locked");return;}
