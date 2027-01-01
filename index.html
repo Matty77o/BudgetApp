@@ -3895,8 +3895,12 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
     if (getPaydaySpare(st) < parts[0] - 0.001) continue;
     if (canStart && !canStart(st.date)) continue;
     const month = addMonthsISO(st.date, 1);
-    for (const preferMonth of [true, false]) {
-      const due = i => { const d = addDaysISO(st.date, 14 * i); return preferMonth && d > month ? month : d; };
+    // 1st try: all paid within a month; 2nd: each on or before its due date; last: payments 2-4 on any payday
+    // with room within 6 weeks of buying (the 1st payment always stays on the day you buy)
+    for (const mode of ["month", "due", "six"]) {
+      const preferMonth = mode === "month";
+      const six = addDaysISO(st.date, 42);
+      const due = i => { if (mode === "six") return i === 0 ? st.date : six; const d = addDaysISO(st.date, 14 * i); return preferMonth && d > month ? month : d; };
       const pool = up.filter((p, i) => i >= si && p.date <= due(3)).map(p => ({ payday: p, spare: getPaydaySpare(p) }));
       const out = [];
       let ok = true;
@@ -3910,7 +3914,8 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
       }
       if (ok) {
         const end = out.map(o => o.payday.date).sort().pop();
-        return { allocs: out, start: st.date, end, span: daysBetweenISO(st.date, end), withinMonth: end <= addMonthsISO(st.date, 1) };
+        out.sort((a, b) => a.i - b.i);
+        return { allocs: out, start: st.date, end, span: daysBetweenISO(st.date, end), withinMonth: end <= addMonthsISO(st.date, 1), sixWeeks: mode === "six" };
       }
     }
   }
@@ -3924,7 +3929,7 @@ function limitedPlan(parts, pid, need) {
   return { plan, limited: !plan && !!fourWayPlan(parts) };
 }
 function clearText(plan) {
-  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}`;
+  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}${plan.sixWeeks ? " — the nearer paydays are full, so payments 2–4 come from later ones that have room" : ""}`;
 }
 /* Zilch "Pay over 6 weeks" (Dec 2026): £3.75 up to £75, £4.75 over £75 — taken with the first payment */
 function zilchFeeFor(price){return price > 75 ? 4.75 : 3.75;}
