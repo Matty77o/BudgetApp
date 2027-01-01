@@ -1255,6 +1255,85 @@ function bnplMovable(p){
     const buy=starts.get((/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase());if(!buy)return null;
     return {e,buy,n:+m[3],deadline:addDaysISO(buy,14*(+m[3]-1)),amount:Number(e.amount)||0};}).filter(Boolean);   // payment n is taken 2 weeks × (n−1) after buying
 }
+/* ---------- urgent: rearrange Clearpay / Zilch (and hold spare) to make room ----------
+   Works on a copy of the budget and records each step, so it can be shown first and then replayed for real.
+   Never touches locked things, payments already made, the 1st payment of anything already bought, or the Best Start card;
+   every payment stays on or before its due date and no provider goes over its limit. */
+function withSim(fn){const real=state;state=JSON.parse(JSON.stringify(real));try{return fn(real);}finally{state=real;}}
+/* what changed overall between the real budget and the rearranged copy — one line per purchase moved, payment moved and hold */
+function netTexts(real,ops){const where=st=>{const m=new Map();st.paydays.forEach(p=>p.expenses.forEach(e=>m.set(e.id,p)));return m;};
+  const a=where(real),b=where(state);const out=[];const doneKeys=new Set();
+  const keyOf=l=>{const m=(l||"").match(BNPL_RE);return m?(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase():null;};
+  real.paydays.forEach(p=>p.expenses.forEach(e=>{const to=b.get(e.id);if(!to||to.id===p.id)return;const m=(e.label||"").match(BNPL_RE);const k=keyOf(e.label);
+    if(m&&+m[3]===1){doneKeys.add(k);out.push(`${m[1].trim()} (${/clear/i.test(m[2])?"Clearpay":"Zilch"}) now bought ${fmtDayMonth(to.date)} instead of ${fmtDayMonth(p.date)} — its payments move with it`);}}));
+  real.paydays.forEach(p=>p.expenses.forEach(e=>{const to=b.get(e.id);if(!to||to.id===p.id||doneKeys.has(keyOf(e.label)))return;
+    out.push(`${e.label}: ${fmtDayMonth(p.date)} → ${fmtDayMonth(to.date)} ${to.name}${to.date<p.date?" (paid sooner)":""}`);}));
+  const hold=new Map();(ops||[]).filter(o=>o.op==="hold").forEach(o=>{const k=o.id+"|"+o.from;hold.set(k,r2((hold.get(k)||0)+o.amount));});
+  hold.forEach((v,k)=>{const [id,from]=k.split("|");const P=state.paydays.find(q=>q.id===from);const E=findEx(id);if(P&&E)out.push(`${fmtMoney(v)} held from ${P.name} ${fmtDayMonth(P.date)} towards ${E.e.label}`);});
+  return out;}
+function findEx(id){for(const p of state.paydays){const e=p.expenses.find(x=>x.id===id);if(e)return {p,e};}return null;}
+function replayOps(ops){(ops||[]).forEach(o=>{
+  if(o.op==="move"){const h=findEx(o.id),T=state.paydays.find(q=>q.id===o.to);if(!h||!T||h.p===T)return;h.p.expenses=h.p.expenses.filter(x=>x.id!==o.id);T.expenses.push(h.e);}
+  else if(o.op==="hold"){const h=findEx(o.id);if(h)addHolds(h.e,[{payday:{id:o.from},amount:o.amount}]);}
+  else if(o.op==="tmp"){const T=state.paydays.find(q=>q.id===o.to);if(T)T.expenses.push({id:o.id,label:"(room)",amount:o.amount,tmp:true});}
+  else if(o.op==="untmp"){state.paydays.forEach(q=>q.expenses=q.expenses.filter(x=>x.id!==o.id));}});}
+function bnplLimitsOk(){const t=getTodayISO();return ["clearpay","zilch"].every(pid=>{if(!bnplLimit(pid))return true;if(bnplAvailable(pid)<-0.005)return false;
+  return [...new Set(bnplItems(pid).map(x=>x.start).filter(d=>d&&d>t))].every(S=>bnplAvailable(pid,S)>=-0.005);});}
+function freeOn(T,need,ops,texts){const t=getTodayISO();
+  const keyOf=l=>{const m=(l||"").match(BNPL_RE);return m?(/clear/i.test(m[2])?"cp":"z")+"|"+m[1].trim().toLowerCase():null;};
+  const doOp=o=>{replayOps([o]);ops.push(o);};
+  for(let guard=0;guard<40&&getPaydaySpare(T)<need-0.005;guard++){
+    const all=sortedPaydays().filter(q=>!isRestrictedBuyPayday(q));
+    const items=T.expenses.filter(e=>!e.done&&!e.hold&&!e.tmp&&!isLocked(e)&&BNPL_RE.test(e.label||""));let acted=false;
+    // a) payments 2-4 go to another payday, on or before they're taken
+    for(const e of items){const b=bnplInfo(e);if(!b||b.n<2||e.heldIn||!b.buy)continue;const amt=budAmt(e);
+      const q=all.filter(q=>q.id!==T.id&&q.date>=t&&q.date>=b.buy&&q.date<=b.deadline&&getPaydaySpare(q)-amt>=-0.005).sort((a,b2)=>getPaydaySpare(b2)-getPaydaySpare(a))[0];
+      if(!q)continue;const o={op:"move",id:e.id,to:q.id};doOp(o);
+      if(!bnplLimitsOk()){replayOps([{op:"move",id:e.id,to:T.id}]);ops.pop();continue;}
+      texts.push(`${e.label}: ${fmtDayMonth(T.date)} → ${fmtDayMonth(q.date)} ${q.name}`);acted=true;break;}
+    if(acted)continue;
+    // b) a purchase not made yet starts on another payday instead
+    for(const e of items){const k=keyOf(e.label);const ps=[];state.paydays.forEach(q=>q.expenses.forEach(x=>{if(keyOf(x.label)===k&&!x.hold)ps.push({q,x,n:+x.label.match(BNPL_RE)[3]});}));
+      const first=ps.find(z=>z.n===1);if(!first||first.x.done||first.q.date<=t||ps.some(z=>z.x.done||isLocked(z.x)||z.x.heldIn))continue;
+      const back=ps.map(z=>({op:"move",id:z.x.id,to:z.q.id}));ps.forEach(z=>{z.q.expenses=z.q.expenses.filter(y=>y.id!==z.x.id);});
+      let placed=null;
+      for(const st of all.filter(q=>q.date>=t&&q.id!==T.id)){const slot=[];let ok=true;const sim=new Map(all.map(q=>[q.id,getPaydaySpare(q)]));
+        for(const z of ps.sort((a,b2)=>a.n-b2.n)){const due=addDaysISO(st.date,14*(z.n-1));const amt=Number(z.x.amount)||0;
+          const q=z.n===1?st:all.find(q=>q.id!==T.id&&q.date>=st.date&&q.date<=due&&sim.get(q.id)-amt>=-0.005);
+          if(!q||sim.get(q.id)-amt<-0.005){ok=false;break;}sim.set(q.id,r2(sim.get(q.id)-amt));slot.push(q);}
+        if(!ok)continue;ps.forEach((z,i)=>slot[i].expenses.push(z.x));
+        if(!bnplLimitsOk()){ps.forEach((z,i)=>{slot[i].expenses=slot[i].expenses.filter(y=>y.id!==z.x.id);});continue;}
+        placed=slot;break;}
+      if(!placed){ps.forEach(z=>z.q.expenses.push(z.x));continue;}
+      // record it as moves from where they were
+      ps.forEach((z,i)=>{placed[i].expenses=placed[i].expenses.filter(y=>y.id!==z.x.id);z.q.expenses.push(z.x);});
+      ps.forEach((z,i)=>{if(placed[i].id!==z.q.id)doOp({op:"move",id:z.x.id,to:placed[i].id});});
+      texts.push(`${first.x.label.replace(BNPL_RE,"$1").trim()} (${/clear/i.test(first.x.label)?"Clearpay":"Zilch"}) now starts ${fmtDayMonth(placed[0].date)} instead of ${fmtDayMonth(first.q.date)}`);acted=true;break;}
+    if(acted)continue;
+    // c) hold spare from earlier paydays (from today) towards a payment on this payday
+    const holdable=T.expenses.filter(e=>!e.done&&!e.hold&&!e.tmp&&!isLocked(e)&&budAmt(e)>0.004).sort((a,b2)=>(BNPL_RE.test(b2.label||"")?1:0)-(BNPL_RE.test(a.label||"")?1:0));
+    for(const e of holdable){let left=r2(Math.min(budAmt(e),need-getPaydaySpare(T)));if(left<0.005)continue;
+      for(const h of all.filter(h=>h.date>=t&&h.date<T.date&&h.id!==T.id).reverse()){if(left<0.005)break;const a=r2(Math.min(getPaydaySpare(h),left));if(a<0.005)continue;
+        doOp({op:"hold",id:e.id,from:h.id,amount:a});texts.push(`${fmtMoney(a)} held from ${h.name} ${fmtDayMonth(h.date)} towards ${e.label}`);left=r2(left-a);acted=true;}
+      if(acted)break;}
+    if(!acted)break;}
+  return getPaydaySpare(T)>=need-0.005;}
+/* room for an urgent outgoing of `need` on payday p: {ok, ops, texts} */
+function urgentRoom(pid,need){return withSim(real=>{const T=state.paydays.find(q=>q.id===pid);const ops=[],texts=[];const ok=!!T&&freeOn(T,need,ops,texts);return {ok,ops,texts:netTexts(real,ops)};});}
+/* an urgent Clearpay / Zilch purchase: each payment on the earliest payday by its due date, making room where needed */
+function urgentBuyPlan(parts,pid,total){const t=getTodayISO();
+  return withSim(real=>{const base=JSON.stringify(state);
+    for(const st of sortedPaydays().filter(q=>q.date>=t&&!isRestrictedBuyPayday(q))){
+      state=JSON.parse(base);if(bnplLimit(pid)&&bnplAvailable(pid,st.date)<total-0.005)continue;
+      const ops=[],texts=[],out=[];let ok=true;const all=sortedPaydays().filter(q=>!isRestrictedBuyPayday(q));
+      for(let i=0;i<4&&ok;i++){const due=addDaysISO(st.date,14*i);const cands=i===0?[state.paydays.find(q=>q.id===st.id)]:all.filter(q=>q.date>=st.date&&q.date<=due);let got=null;
+        for(const q of cands){if(getPaydaySpare(q)>=parts[i]-0.005||freeOn(q,parts[i],ops,texts)){got=q;break;}}
+        if(!got){ok=false;break;}const o={op:"tmp",id:"tmp"+i,to:got.id,amount:parts[i]};replayOps([o]);ops.push(o);out.push({payday:got,amount:parts[i],i,spareAfter:getPaydaySpare(got)});}
+      if(!ok)continue;
+      const end=out.map(o=>o.payday.date).sort().pop();
+      return {allocs:out.map(o=>({...o,spareAfter:getPaydaySpare(o.payday),payday:{id:o.payday.id,date:o.payday.date,name:o.payday.name}})),start:st.date,end,span:daysBetweenISO(st.date,end),withinMonth:end<=addMonthsISO(st.date,1),
+        urgent:{ops:ops.filter(o=>o.op!=="tmp"),texts:(replayOps(ops.filter(o=>o.op==="tmp").map(o=>({op:"untmp",id:o.id}))),netTexts(real,ops))}};}
+    return null;});}
 function roomPlan(p,need){   // need = how much room to free on payday p (Infinity = as much as possible)
   const t=getTodayISO();const spare=new Map(sortedPaydays().map(q=>[q.id,getPaydaySpare(q)]));
   const moves=[];let freed=0;
@@ -3656,7 +3735,7 @@ function billForm(pdId,exId,preset){
     const newEff=(done&&actual!==undefined)?actual:amount;
     let after=getPaydaySpare(target)-newEff;if(!isNew&&target.id===p.id)after+=effAmt(e);
     let room=null;
-    if(after<-0.005){const rp=roomPlan(target,-after);if(rp.freed>=-after-0.005)room=rp;}
+    if(after<-0.005){const ur=urgentRoom(target.id,r2(newEff-((!isNew&&target.id===p.id)?effAmt(e):0)));if(ur.ok&&ur.ops.length)room=ur;}
     if(after<-0.005&&!room){
       const keep=(!isNew&&e)?e.id:null;
       const alt=sortedPaydays().find(q=>q.date>=getTodayISO()&&q.id!==target.id&&!isRestrictedBuyPayday(q)&&getPaydaySpare(q)-newEff>=-0.005);
@@ -3686,10 +3765,10 @@ function billForm(pdId,exId,preset){
       if(isNew&&preset&&preset.noSync)bankSyncSkip.add(ex.id);
       if(isNew&&preset&&preset.onAdded)setTimeout(()=>preset.onAdded(ex),0); if(actual!==undefined&&actual!==amount)ex.actual=actual;else delete ex.actual;
       if(repeat){const r={id:uid("rb"),label,amount,paydayName:target.name,freq,from:target.date};if(c)r.cat=c;if(who)r.who=who;state.recurring.push(r);ex.recurId=r.id;}
-      if(room)applyRoom(target,room.moves);
+      if(room)replayOps(room.ops);
       if(miscRec)ex.misc=miscRec;else if(isMiscLabel(label)&&!ex.misc)ex.misc={at:Date.now(),pre:true};   // added before the 15th: never counts
       openPaydays.add(target.id);
-    },room?`Added ${label} — moved ${room.moves.map(m=>m.e.label.replace(/\s*[-–]\s*/," ")).join(", ")} to ${room.moves.map(m=>fmtDayMonth(m.to.date)).filter((v,i,a)=>a.indexOf(v)===i).join(" / ")} to make room`:isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
+    },room?`Added ${label} — made room: ${room.texts.join("; ")}`:isNew?`Added ${label} to ${target.name}${repeat?" — repeating":""}`:(target.id!==p.id?`Moved ${label} to ${fmtDayMonth(target.date)}`:(repeat?`${label} now repeats on every ${target.name}`:null)),true,
       miscRec?`${miscRec.by||"Someone"} added ${fmtMoney(amount)} of unbudgeted spending (Misc) — level ${miscRec.level}: ${miscRec.reason}`:isNew?`Added ${label} (${fmtMoney(amount)}) to ${target.name}, ${fmtDayMonth(target.date)}`:`Edited ${label}`);
     };
     if(miscNeeded){closeSheet(true);setTimeout(()=>miscGate({amount:newEff,who}).then(rec=>{if(rec)finish(rec);}),200);}
@@ -3955,7 +4034,7 @@ function getZilchBoostFee(price) {
    Instalment 1 is paid upfront on the purchase payday; instalments 2, 3 and 4 fall due 2, 4 and 6 weeks later,
    so each must be covered by a payday on or before its due date. Paying everything off within a month is preferred.
    Each instalment goes on the earliest payday with room — or, with "Spread the payments" switched on, the last payday before it's due. */
-let planSpread=false;
+let planSpread=false,planUrgent=false;
 function fourWayPlan(parts, canStart, spread = planSpread) {
   const today = getTodayISO();
   const up = sortedPaydays().filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p));
@@ -3998,8 +4077,10 @@ function fourWayPlan(parts, canStart, spread = planSpread) {
 /* "Shoes - Zilch 1/4 (incl. fee)" → "Held for Shoes (payment 1 of 4)" — no provider in the name, so it's never counted as a Clearpay / Zilch payment */
 function holdName(l){const m=(l||"").match(BNPL_RE);return m?`Held for ${m[1].trim()} (payment ${m[3]} of 4)`:`Held for ${(l||"").replace(/\s*\(incl\..*\)$/,"")}`;}
 function addHolds(e,holds){let h=0;(holds||[]).forEach(x=>{const P=state.paydays.find(p=>p.id===x.payday.id);if(!P||x.amount<0.005)return;
-  P.expenses.push({id:uid("ex"),label:holdName(e.label),amount:r2(x.amount),done:true,paidAt:Date.now(),noAcc:true,cat:"save",hold:true,holdFor:e.id});h=r2(h+x.amount);});
-  if(h>0.004)e.heldIn=h;}
+  const same=P.expenses.find(y=>y.holdFor===e.id);
+  if(same)same.amount=r2((Number(same.amount)||0)+x.amount);
+  else P.expenses.push({id:uid("ex"),label:holdName(e.label),amount:r2(x.amount),done:true,paidAt:Date.now(),noAcc:true,cat:"save",hold:true,holdFor:e.id});h=r2(h+x.amount);});
+  if(h>0.004)e.heldIn=r2((Number(e.heldIn)||0)+h);}
 function holdPlan(parts, canStart, startFrom, bufs = [10, 0], startOnly) {
   const today = getTodayISO();
   const up = sortedPaydays().filter(p => (p.date || "") >= today && !isRestrictedBuyPayday(p));
@@ -4043,12 +4124,13 @@ function holdPlan(parts, canStart, startFrom, bufs = [10, 0], startOnly) {
 /* Plan respecting what's available on the provider on the day you'd buy. Returns {plan, limited}. */
 function limitedPlan(parts, pid, need) {
   const L = bnplLimit(pid);
-  if (!L) return { plan: fourWayPlan(parts), limited: false };
-  const plan = fourWayPlan(parts, d => bnplAvailable(pid, d) >= need - 0.001);
+  if (!L) { let plan = fourWayPlan(parts); if (planUrgent) { const up = urgentBuyPlan(parts, pid, need); if (up && (!plan || up.start < plan.start)) plan = up; } return { plan, limited: false }; }
+  let plan = fourWayPlan(parts, d => bnplAvailable(pid, d) >= need - 0.001);
+  if (planUrgent) { const up = urgentBuyPlan(parts, pid, need); if (up && (!plan || up.start < plan.start)) plan = up; }   // urgent: as soon as possible
   return { plan, limited: !plan && !!fourWayPlan(parts) };
 }
 function clearText(plan) {
-  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}${plan.held ? " — spare from earlier paydays is held to help pay" : ""}`;
+  return plan.span === 0 ? "all on the same day" : `cleared in ${plan.span} days${plan.withinMonth ? " (within a month)" : " (within 6 weeks)"}${plan.held ? " — spare from earlier paydays is held to help pay" : ""}${plan.urgent ? ` — urgent: ${plan.urgent.texts.length} change${plan.urgent.texts.length === 1 ? "" : "s"} to make room (listed below)` : ""}`;
 }
 /* Zilch "Pay over 6 weeks" (Dec 2026): £3.75 up to £75, £4.75 over £75 — taken with the first payment */
 function zilchFeeFor(price){return price > 75 ? 4.75 : 3.75;}
@@ -4190,7 +4272,7 @@ function evaluatePlanMethod(method, itemName, price) {
         desc: `${fmtMoney(totalWithFee)} total (incl. ${fmtMoney(fee)} Zilch Boost fee) · ${partStrBoost} · clears by ${lastDate}`,
         rightText: `From ${fmtDayMonth(plan.start)}`,
         summaryText: `Zilch Boost (${fmtMoney(fee)} fee; ${fmtMoney(totalWithFee)} total): ${partStrBoost}. Buy on ${firstDate}, ${clearText(plan)} — last payment ${lastDate}.`,
-        allocations: allocs
+        allocations: allocs, urgent: plan.urgent
       };
     }
 
@@ -4270,7 +4352,7 @@ function evaluatePlanMethod(method, itemName, price) {
       desc: `${fmtMoney(totalWithFee)} · ${partStr} · clears by ${lastDate}`,
       rightText: `From ${fmtDayMonth(plan.start)}`,
       summaryText: `Split ${fmtMoney(price)} via ${providerName}${feeNote}: ${partStr}. Buy on ${firstDate}, ${clearText(plan)} — last payment ${lastDate}.`,
-      allocations: allocs
+      allocations: allocs, urgent: plan.urgent
     };
   }
 
@@ -4305,7 +4387,7 @@ function renderPlanner(){
       const cpCheck=plan.method==="clearpay"&&cpRounded&&cpRounded.rounded===(parseFloat($("#planItemPrice").value)||0)?($("#planItemName").value.trim()||"your Clearpay purchase"):null;
       const first=plan.allocations[0].payday;buzz(16);
       const saving=plan.method==="save";const ids=[];
-      commit(()=>{plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){const e={id:uid("ex"),label:a.label,amount:a.amount,done:false};if(saving)e.cat="save";ids.push(e.id);t.expenses.push(e);openPaydays.add(t.id);
+      commit(()=>{if(plan.urgent)replayOps(plan.urgent.ops);plan.allocations.forEach(a=>{const t=state.paydays.find(p=>p.id===a.payday.id);if(t){const e={id:uid("ex"),label:a.label,amount:a.amount,done:false};if(saving)e.cat="save";ids.push(e.id);t.expenses.push(e);openPaydays.add(t.id);
       addHolds(e,a.holds);}});
         if(saving)state.goals.push({id:uid("g"),name:plan.name,target:r2(plan.allocations.reduce((x,a)=>x+a.amount,0)),keywords:[],expenseIds:ids,exact:true,custom:true,deadline:plan.readyBy});},
         saving?`Saving for ${plan.name} — ready by ${fmtDayMonth(plan.readyBy)}`:`Added ${plan.allocations.length} payment${plan.allocations.length===1?"":"s"}`,true,
@@ -4389,8 +4471,11 @@ function drawPlanner(){drawLoans();
   if(act.available&&act.allocations.length)sched=`<div class="rows sched" style="background:var(--surface)">${act.allocations.map(a=>`<div class="row"><div class="row-main"><div class="row-t">${esc(a.label)}</div><div class="row-s">${fmtShortDate(a.payday.date)} · ${esc(a.payday.name)} · ${fmtMoney(a.spareAfter)} left after${(a.holds||[]).length?` · ${a.holds.map(h=>`${fmtMoney(h.amount)} held from ${esc(fmtDayMonth(h.payday.date))}`).join(", ")}`:""}</div></div><div class="row-amt num">${fmtMoney(a.amount)}</div></div>`).join("")}</div>`;
   const clearpayWarning=act.method==="clearpay"&&cpNeedsRound(price)&&cpAnswered===String(price)&&!cpRounded?"":act.method==="clearpay"&&cpRounded&&cpRounded.rounded===price?`<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px">Rounded up from ${fmtMoney(cpRounded.orig)} to ${fmtMoney(price)} for Clearpay. Clearpay will refund the ${fmtMoney(r2(price-cpRounded.orig))} difference, so amend the payments if needed.</div>`:act.method==="clearpay"&&cpNeedsRound(price)?(()=>{const extra=Math.max(0,Math.round((Math.ceil(price-0.000001)-price)*100)/100);return `<div class="note" style="margin-bottom:10px;border:1px solid var(--gold);border-radius:12px;padding:12px"><strong>Amazon Clearpay rounds the first payment UP to the next whole pound.</strong> Make sure you have an extra ${fmtMoney(extra)} available to cover that rounding (for example, £100.01 rounds up to £101). Refunds may reduce the final payment.</div>`;})():"";
   const spreadSw=["clearpay","zilch","zilch_boost"].includes(act.method)?`<button class="switch ${planSpread?"on":""}" id="planSpread" type="button" style="margin:0 0 10px"><span class="sw"></span><span>Spread the payments<br><span class="faint" style="font-size:12.5px">Puts each payment on the last payday before it's due, instead of the first one with room</span></span></button>`:"";
-  res.innerHTML=`${clearpayWarning}${spreadSw}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}</div>`;
+  const urgentSw=`<button class="switch ${planUrgent?"on":""}" id="planUrgent" type="button" style="margin:0 0 10px"><span class="sw"></span><span>Urgent<br><span class="faint" style="font-size:12.5px">If Clearpay or Zilch won't fit, move other Clearpay / Zilch payments and hold spare to make room. Locked things never move.</span></span></button>`;
+  const urgentList=act.available&&act.urgent&&act.urgent.texts.length?`<div class="faint" style="font-size:12.5px;margin:10px 0 4px">To make room</div><div class="rows sched" style="background:var(--surface)">${act.urgent.texts.map(t=>`<div class="row"><div class="row-main"><div class="row-s" style="white-space:normal">${esc(t)}</div></div></div>`).join("")}</div>`:"";
+  res.innerHTML=`${clearpayWarning}${urgentSw}${spreadSw}<div class="verdict ${act.available||act.blankInactive?"ok":"bad"}">${esc(act.summaryText)}${sched}${urgentList}</div>`;
   {const sw=$("#planSpread");if(sw)sw.onclick=()=>{planSpread=!planSpread;buzz(6);drawPlanner();};}
+  {const sw=$("#planUrgent");if(sw)sw.onclick=()=>{planUrgent=!planUrgent;buzz(8);drawPlanner();};}
   $("#planAdd").disabled=!act.available;$("#planAdd").textContent=!act.available?"Add to paydays":act.method==="save"?`Save for it — ready by ${fmtDayMonth(act.readyBy)}`:`Add ${act.allocations.length} payment${act.allocations.length===1?"":"s"} to paydays`;
 }
 
