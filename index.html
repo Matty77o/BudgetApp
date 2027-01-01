@@ -1231,7 +1231,7 @@ function fixPayLater(){
       const soft=due<lim1?due:lim1;                    // ideally everything paid off within a month
       if(x.p.date<=soft)return;
       const amt=Number(x.e.amount)||0;
-      const pick=lim=>sortedPaydays().find(q=>q.date>=buy&&q.date<=lim&&q.id!==x.p.id&&getPaydaySpare(q)>=amt-0.001);   // earliest payday with room
+      const pick=lim=>sortedPaydays().find(q=>q.date>=buy&&q.date<=lim&&q.id!==x.p.id&&!isRestrictedBuyPayday(q)&&getPaydaySpare(q)>=amt-0.001);   // earliest payday with room
       const to=pick(soft)||(x.p.date>due?pick(due):null);
       if(!to)return;
       x.p.expenses=x.p.expenses.filter(y=>y.id!==x.e.id);to.expenses.push(x.e);
@@ -1254,7 +1254,7 @@ function roomPlan(p,need){   // need = how much room to free on payday p (Infini
   const moves=[];let freed=0;
   bnplMovable(p).sort((a,b)=>b.amount-a.amount).forEach(c=>{
     if(freed>=need-0.005)return;
-    const to=sortedPaydays().find(q=>q.id!==p.id&&q.date>=t&&q.date>=c.buy&&q.date<=c.deadline&&spare.get(q.id)>=c.amount-0.005);
+    const to=sortedPaydays().find(q=>q.id!==p.id&&!isRestrictedBuyPayday(q)&&q.date>=t&&q.date>=c.buy&&q.date<=c.deadline&&spare.get(q.id)>=c.amount-0.005);   // pay-later can never go on the Best Start Food Card
     if(!to)return;spare.set(to.id,spare.get(to.id)-c.amount);freed+=c.amount;moves.push({e:c.e,to,amount:c.amount});});
   return {moves,freed:r2(freed)};
 }
@@ -3583,7 +3583,7 @@ function billForm(pdId,exId,preset){
     if(after<-0.005){const rp=roomPlan(target,-after);if(rp.freed>=-after-0.005)room=rp;}
     if(after<-0.005&&!room){
       const keep=(!isNew&&e)?e.id:null;
-      const alt=sortedPaydays().find(q=>q.date>=getTodayISO()&&q.id!==target.id&&getPaydaySpare(q)-newEff>=-0.005);
+      const alt=sortedPaydays().find(q=>q.date>=getTodayISO()&&q.id!==target.id&&!isRestrictedBuyPayday(q)&&getPaydaySpare(q)-newEff>=-0.005);
       const er=b.querySelector("#fErr");er.classList.remove("hidden");
       er.innerHTML=`<span class="neg">That would put ${esc(target.name)} (${fmtDayMonth(target.date)}) ${fmtMoney(-after)} into minus — there's no overdraft.</span>${alt?` <button class="link" id="fAlt" type="button" style="padding:0">Use ${fmtShortDate(alt.date)} · ${esc(alt.name)} instead</button>`:" Lower the amount or move another outgoing first."}`;
       const ab=b.querySelector("#fAlt");if(ab)ab.onclick=()=>{b.querySelector("#fPd").value=alt.id;if(![...b.querySelector("#fPd").options].some(o=>o.value===alt.id)){const o=document.createElement("option");o.value=alt.id;o.textContent=`${fmtShortDate(alt.date)} — ${alt.name}`;b.querySelector("#fPd").appendChild(o);b.querySelector("#fPd").value=alt.id;}er.classList.add("hidden");};
@@ -4412,7 +4412,7 @@ function fastestLoanPlan(amount){
     // put back anything that falls after the loan is paid off — it doesn't need to move
     removed.forEach(r=>{const first=r.kind==="bill"?r.fromDate:r.parts[0].fromDate;if(first>end){(r.kind==="bill"?[r]:r.parts).forEach(x=>state.paydays.find(p=>p.id===x.from).expenses.push(x.e));r.stay=true;}});
     for(const r of removed.filter(x=>!x.stay&&x.kind==="bill")){
-      const amt=effAmt(r.e);const to=sortedPaydays().find(q=>q.date>end&&getPaydaySpare(q)>=amt-0.001);
+      const amt=effAmt(r.e);const to=sortedPaydays().find(q=>q.date>end&&(catOf(r.e)==="food"||!isRestrictedBuyPayday(q))&&getPaydaySpare(q)>=amt-0.001);
       if(!to)return null;to.expenses.push(r.e);moves.push({kind:"bill",id:r.e.id,label:r.e.label,amount:amt,from:r.from,fromDate:r.fromDate,to:to.id,toDate:to.date});
     }
     for(const r of removed.filter(x=>!x.stay&&x.kind==="bnpl")){
