@@ -36,7 +36,7 @@ final class Reminders {
             if (o == null) continue;
             long at = o.optLong("at", 0);
             if (at <= now) continue;
-            PendingIntent p = pending(app, n, o.optString("title", "Budget"), o.optString("text", ""), o.optString("open", ""), o.optString("sound", ""));
+            PendingIntent p = pending(app, n, o.optString("title", "Kist"), o.optString("text", ""), o.optString("open", ""), o.optString("sound", ""));
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p);
             n++;
         }

@@ -19,7 +19,7 @@
     <application
         android:name=".BudgetApplication"
         android:allowBackup="false"
-        android:label="Budget"
+        android:label="Kist"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
@@ -49,11 +49,11 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
         </provider>
-        <service android:name=".BankNotifyListener" android:exported="true" android:label="Budget spending alerts"
+        <service android:name=".BankNotifyListener" android:exported="true" android:label="Kist spending alerts"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
         </service>
-        <receiver android:name=".BudgetWidget" android:exported="false" android:label="Budget">
+        <receiver android:name=".BudgetWidget" android:exported="false" android:label="Kist">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
             </intent-filter>

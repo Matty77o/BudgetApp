@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Budget</title>
+<title>Kist</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -616,7 +616,7 @@ body.ui-nothing .ins-fold{background:color-mix(in srgb,var(--surface) 45%,var(--
 </head>
 <body>
 <header class="bar"><div class="bar-in">
-  <div class="brand"><img src="./icon.svg" alt="">Budget</div>
+  <div class="brand"><img src="./icon.svg" alt="">Kist</div>
   <div class="bar-sp"></div>
   <button class="ibtn" id="bellBtn" aria-label="Notifications"><svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span class="badge hidden" id="bellBadge"></span></button>
   <button class="ibtn" id="searchBtn" aria-label="Search outgoings"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>
@@ -854,7 +854,7 @@ const LIZ_OFF=true;
           <div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>What for</th><th>Why it wasn't budgeted</th><th>Who</th><th>Account</th><th>Receipt</th><th class="n">Amount</th></tr></thead><tbody>
           ${misc.slice().sort((a,b)=>b.at-a.at).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.reason||"—")}${x.level?` <span class="lz-pill lz-mut">L${x.level}</span>`:""}${x.ok?` <span class="lz-pill lz-ok">OK'd by ${esc(x.ok)}</span>`:""}</td><td class="lz-sub" style="margin:0">${esc(x.why||"—")}</td><td>${esc(x.by||"")}</td><td>${esc(x.acc||"")}</td>
             <td>${x.receipt!=null?`<button class="lz-link" data-file="${x.receipt}">View</button>`:`<span class="lz-pill lz-bad">None${x.noReceipt?`: ${esc(x.noReceipt)}`:""}</span>`}</td><td class="n"><b>${money(x.amount)}</b></td></tr>`).join("")||`<tr><td colspan="7">None.</td></tr>`}</tbody></table></div></div>`],
-      ["Budget",`<div class="lz-g lz-2e">
+      ["Kist",`<div class="lz-g lz-2e">
           <div class="lz-card"><p class="lz-h2">Spending by category</p><p class="lz-note">Recent paydays and this month</p>${hbars(catRows)}</div>
           <div class="lz-card"><p class="lz-h2">Spare per payday</p><p class="lz-note">What's left after budgeted outgoings</p>${hbars(pds.map(p=>({name:`${p.name} · ${dshort(p.date+"T12:00")}`,v:Math.max(0,p.spare),color:p.spare<10?"#FF7A6B":"#6FD3C1",disp:money(p.spare),neg:p.spare<0,sub:p.spare<0?"Budgeted more than came in":""})))}</div></div>
         ${pds.map(p=>`<div class="lz-card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap"><div><p class="lz-h2">${esc(p.name)} · ${day(p.date)}</p><p class="lz-note" style="margin:0">${money(p.income)} in · ${p.items.filter(e=>e.done).length} of ${p.items.length} paid</p></div><div style="text-align:right"><div class="lz-kpi" style="font-size:22px;color:${p.spare<0?"var(--bad)":"var(--text)"}">${money(p.spare)}</div><div class="lz-sub">spare</div></div></div>
@@ -969,14 +969,14 @@ const LIZ_OFF=true;
 (function(){const m=/^#lizreply=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
   history.replaceState(null,"",location.pathname);
   const href="intent://review?t="+encodeURIComponent(m[1])+"#Intent;scheme=mattsevbudget;package=com.mattsev.budget;end";
-  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:380px;text-align:center"><div style="font-size:44px">📝</div><h1 style="font-size:24px;margin:10px 0 8px">Liz\'s review</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Open this on Matt or Sev\'s phone — tap below to add Liz\'s review to the Budget app.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open in Budget</a></div></div>';
+  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:380px;text-align:center"><div style="font-size:44px">📝</div><h1 style="font-size:24px;margin:10px 0 8px">Liz\'s review</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Open this on Matt or Sev\'s phone — tap below to add Liz\'s review to the Kist app.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open in Kist</a></div></div>';
   throw new Error("Liz's reply — handed to the app");})();
 /* A one-time unlock link tapped in Messages opens here in the browser: show one button that hands it to the app, and nothing else.
    The key is after the # so it never reaches GitHub's servers; it's also cleared from the address bar. */
 (function(){const m=/^#unlock=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
   history.replaceState(null,"",location.pathname);
   const href="intent://unlock?t="+encodeURIComponent(m[1])+"#Intent;scheme=mattsevbudget;package=com.mattsev.budget;end";
-  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:360px;text-align:center"><div style="font-size:44px">🔐</div><h1 style="font-size:24px;margin:10px 0 8px">Unlock the budget</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Tap below to open the Budget app and unlock it on this phone. The link works once.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open Budget</a></div></div>';
+  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:360px;text-align:center"><div style="font-size:44px">🔐</div><h1 style="font-size:24px;margin:10px 0 8px">Unlock the budget</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Tap below to open the Kist app and unlock it on this phone. The link works once.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open Kist</a></div></div>';
   throw new Error("Unlock link — handed to the app");})();
 (function(){if(window.BudgetNative)return;try{const real=window.localStorage;window.__realLS=real;
   for(let i=real.length-1;i>=0;i--){const k=real.key(i);if(k&&/^(budget|matt_sev)/.test(k))real.removeItem(k);}
@@ -1019,7 +1019,7 @@ function tidyHolds(){state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.hold&&
   state.paydays.forEach(p=>{p.expenses=p.expenses.filter(e=>!e.holdFor||ids.has(e.holdFor));});
   const held=new Map();state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.holdFor)held.set(e.holdFor,r2((held.get(e.holdFor)||0)+(Number(e.amount)||0)));}));
   state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.heldIn!==undefined){const h=held.get(e.id)||0;if(h>0.004)e.heldIn=h;else delete e.heldIn;}}));}
-function normaliseState(){try{applyHousehold();}catch(e){}try{buildMiscLevels();}catch(e){}try{renumberBnpl();}catch(e){}try{catMemoKey="";}catch(e){}try{tidyHolds();}catch(e){}
+function normaliseState(){try{applyHousehold();}catch(e){}try{keepOriginalEmergency();}catch(e){}try{buildMiscLevels();}catch(e){}try{renumberBnpl();}catch(e){}try{catMemoKey="";}catch(e){}try{tidyHolds();}catch(e){}
   ["recurring","activity","shops","bank","bnplLimits","loans","bankLog","reviews"].forEach(k=>{if(!Array.isArray(state[k]))state[k]=[];});
   try{seedBankLog();}catch(e){}
   try{migrateLimits();}catch(e){}   // runs again at start-up once everything is defined
@@ -1226,7 +1226,7 @@ function lockGate(then){
     <p class="note hidden" id="lkErr" style="color:var(--bad);font-weight:600">That code isn't right.</p>
     <div class="sheet-foot"><button class="btn ghost" id="lkCancel">Keep locked</button><button class="btn gold" id="lkGo">Unlock</button></div>`);
   b.querySelector("#lkCancel").onclick=closeSheet;
-  const go=async()=>{if((await sha256Hex(b.querySelector("#lkCode").value.trim()))!==EMERGENCY_HASH){b.querySelector("#lkErr").classList.remove("hidden");buzz(40);return;}
+  const go=async()=>{if(!(await emergencyOk(b.querySelector("#lkCode").value))){b.querySelector("#lkErr").classList.remove("hidden");buzz(40);return;}
     lockOpenUntil=Date.now()+5*60e3;buzz(20);closeSheet();setTimeout(then,220);};
   b.querySelector("#lkGo").onclick=go;b.querySelector("#lkCode").onkeydown=e=>{if(e.key==="Enter")go();};
 }
@@ -1589,7 +1589,7 @@ async function checkUpdate(force){
   if(!force&&Date.now()-(+lsGet("budget_upd_checked")||0)<3*3600e3){if(upd&&upd.build<=myBuild()){upd=null;lsSet("budget_update","null");updateBell();}return;}
   try{
     const r=await fetch("https://api.github.com/repos/Matty77o/BudgetApp/releases/latest",{cache:"no-store",headers:{Accept:"application/vnd.github+json"}});if(!r.ok)return;
-    const j=await r.json();const m=String(j.tag_name||"").match(/build(\d+)/);const asset=(j.assets||[]).find(a=>a.name==="Budget.apk");
+    const j=await r.json();const m=String(j.tag_name||"").match(/build(\d+)/);const asset=(j.assets||[]).find(a=>a.name==="Kist.apk")||(j.assets||[]).find(a=>a.name==="Budget.apk");
     lsSet("budget_upd_checked",String(Date.now()));
     upd=(m&&asset&&+m[1]>myBuild())?{build:+m[1],name:(j.name||j.tag_name),url:asset.browser_download_url,size:asset.size,at:Date.parse(j.published_at)||Date.now()}:null;
     lsSet("budget_update",JSON.stringify(upd));updateBell();
@@ -1604,7 +1604,7 @@ function updatePrompt(){
     <div id="updState" style="margin-top:14px"></div>
     <div class="sheet-foot">${required?"":`<button class="btn ghost" id="updSkip">Skip (${3-skips} left)</button>`}<button class="btn gold" id="updGo">Update now</button></div>`,{locked:required});
   const st=b.querySelector("#updState");
-  st.innerHTML=`<p class="note" style="margin-top:0">Android will ask you to confirm the install${lsGet("budget_upd_allowed")?"":" — the first time, it also asks you to allow Budget to install updates"}. Your budget is kept.</p>`;
+  st.innerHTML=`<p class="note" style="margin-top:0">Android will ask you to confirm the install${lsGet("budget_upd_allowed")?"":" — the first time, it also asks you to allow Kist to install updates"}. Your budget is kept.</p>`;
   const sk=b.querySelector("#updSkip");if(sk)sk.onclick=()=>{lsSet("budget_upd_skips_"+upd.build,String(skips+1));closeSheet();toast(skips+1>=3?"That was the last skip — next time it's required":`Skipped — ${3-skips-1} skip${3-skips-1===1?"":"s"} left`);updateBell();};
   b.querySelector("#updGo").onclick=()=>{const g=b.querySelector("#updGo");g.disabled=true;g.textContent="Downloading…";if(sk)sk.disabled=true;
     st.innerHTML=`<div class="pl-bar" style="height:10px"><i id="updBar" style="width:0%"></i></div><p class="note" id="updMsg">Downloading the update…</p>`;
@@ -1612,7 +1612,7 @@ function updatePrompt(){
 }
 window.onUpdateProgress=p=>{const x=$("#updBar");if(x)x.style.width=p+"%";const m=$("#updMsg");if(m)m.textContent=`Downloading… ${p}%`;};
 window.onUpdateReady=()=>{const m=$("#updMsg");if(m)m.textContent="Downloaded — confirm the install on the next screen.";lsSet("budget_upd_allowed","1");const g=$("#updGo");if(g){g.disabled=false;g.textContent="Install again";g.onclick=()=>window.BudgetNative.downloadUpdate(upd.url);}};
-window.onUpdateNeedsPermission=()=>{const m=$("#updMsg");if(m)m.textContent="Turn on “Allow from this source” for Budget, then come back — the install starts by itself.";};
+window.onUpdateNeedsPermission=()=>{const m=$("#updMsg");if(m)m.textContent="Turn on “Allow from this source” for Kist, then come back — the install starts by itself.";};
 window.onUpdateError=msg=>{const m=$("#updMsg");if(m)m.innerHTML=`<span class="neg">Couldn't download: ${esc(msg)}. Check your connection and try again.</span>`;const g=$("#updGo");if(g){g.disabled=false;g.textContent="Try again";}};
 
 /* ---------- permission checker ---------- */
@@ -1691,7 +1691,7 @@ function openCentre(){
     const pbad=permChecks().filter(x=>!x.ok);
     const ppin=pbad.length&&ncat==="all"?`<button class="ncard pinned perm" id="permCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--bad-soft)">⚠️</span><div class="nbody"><div class="ntext"><strong>${pbad.length} permission${pbad.length===1?"":"s"} to check</strong></div><div class="nmeta">${pbad.map(x=>x.name).join(", ")} · tap to fix</div></div></button>`:"";
     const bpin=!spendOn()&&native("takeBankSpends")&&ncat==="all"?`<button class="ncard pinned" id="bankPin" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">💳</span><div class="nbody"><div class="ntext"><strong>Spending alerts are off</strong></div><div class="nmeta">Turn them on so spends, transfers and paydays update the budget by themselves · tap to turn on</div></div></button>`:"";
-    const wpin=wnPending()&&ncat==="all"?`<button class="ncard pinned new" id="wnCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">✨</span><div class="nbody"><div class="ntext"><strong>What's new in Budget ${WN_VERSION}</strong></div><div class="nmeta">Everything that's changed in this update · tap to read</div></div></button>`:"";
+    const wpin=wnPending()&&ncat==="all"?`<button class="ncard pinned new" id="wnCard" style="width:100%;text-align:left"><span class="nic" style="background:var(--gold-soft)">✨</span><div class="nbody"><div class="ntext"><strong>What's new in Kist ${WN_VERSION}</strong></div><div class="nmeta">Everything that's changed in this update · tap to read</div></div></button>`:"";
     $("#nList").innerHTML=bpin+ppin+pin+wpin+(groups.length?groups.map(([h,list])=>`<div class="ngroup">${h}</div>${list.map(x=>`<div class="ncard ${x.at>seen?"new":""}" data-id="${esc(x.id)}"><span class="nic k-${x.kind}">${icon(x.kind)}</span><div class="nbody"><div class="ntext">${esc(x.text)}</div><div class="nmeta">${x.who?esc(x.who)+" · ":""}${h==="Earlier"?fmtShortDate(day(x.at))+" · ":""}${time(x.at)}</div></div><button class="nx" aria-label="Dismiss">✕</button></div>`).join("")}`).join("")
       :(pin||ppin||bpin||wpin?"":`<div class="empty" style="margin-top:20px"><b>All clear</b>${ncat==="all"?"Nothing here right now.":"Nothing in this category."}</div>`));
     const uc=$("#updCard");if(uc)uc.onclick=()=>updatePrompt();const pc=$("#permCard");if(pc)pc.onclick=permSheet;
@@ -1909,15 +1909,15 @@ function premLS(){return window.__realLS||window.localStorage;}
 function premium(){if(window.BUDGET_DEMO)return true;try{return premLS().getItem(PREMIUM_KEY)===PREMIUM_HASH;}catch(e){return false;}}
 async function tryPremiumCode(code){const c=(code||"").toUpperCase().replace(/[^A-Z0-9]/g,"");if(c.length<8)return false;
   if((await sha256Hex(c))!==PREMIUM_HASH)return false;try{premLS().setItem(PREMIUM_KEY,PREMIUM_HASH);}catch(e){}return true;}
-const PREMIUM_FEATS={bank:["🏦","Bank connections","Spends picked up from your banking apps as they happen, with the pop-up that asks what they were. You choose which apps are read."],shops:["📍","Shop alerts","Leave a shop you've saved and Budget asks if you spent anything."],sync:["🔄","Two phones, one budget","Keep both phones in step, encrypted, through your own private GitHub storage."],afford:["🛍️","Can we afford it?","Find the first payday that covers something, or a pay-later plan that fits without leaving a payday short."]};
+const PREMIUM_FEATS={bank:["🏦","Bank connections","Spends picked up from your banking apps as they happen, with the pop-up that asks what they were. You choose which apps are read."],shops:["📍","Shop alerts","Leave a shop you've saved and Kist asks if you spent anything."],sync:["🔄","Two phones, one budget","Keep both phones in step, encrypted, through your own private GitHub storage."],afford:["🛍️","Can we afford it?","Find the first payday that covers something, or a pay-later plan that fits without leaving a payday short."]};
 function premiumSheet(why){const f=PREMIUM_FEATS[why];
-  const b=openSheet(`<div style="font-size:34px">⭐</div><h3>${f?esc(f[1])+" is Premium":"Budget Premium"}</h3>
+  const b=openSheet(`<div style="font-size:34px">⭐</div><h3>${f?esc(f[1])+" is Premium":"Kist Premium"}</h3>
     <p class="sub">${f?esc(f[2])+" ":""}Premium adds bank connections, shop alerts, two-phone sync and the “Can we afford it?” planner. Everything else is free.</p>
     <div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div>
     <div class="field" style="margin-top:14px"><label for="pmCode">Have an unlock code?</label><input class="inp" id="pmCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX"><p class="note hidden" id="pmErr" style="margin:6px 0 0;color:var(--bad);font-weight:600">That code isn't right.</p></div>
     <div class="sheet-foot"><button class="btn ghost" id="pmBuy">Get Premium</button><button class="btn gold" id="pmGo">Unlock</button></div>`,{tall:true});
   b.querySelector("#pmGo").onclick=async()=>{if(await tryPremiumCode(b.querySelector("#pmCode").value)){closeSheet(true);buzz(20);toast("Premium unlocked on this phone ⭐");pushPremium();pushShops();syncSpendNag();renderAll();if(openMore)renderMore();if(gh.token&&settings.autoSync)performGithubSync({manual:true});}else{b.querySelector("#pmErr").classList.remove("hidden");buzz(40);}};
-  b.querySelector("#pmBuy").onclick=()=>{const c=openSheet(`<div style="font-size:34px">🛒</div><h3>Coming with the Play Store version</h3><p class="sub">Premium will be a monthly or yearly subscription through Google Play. This copy of Budget was installed from a download, so it can't take payments. When Budget is in the Play Store, get it there and Premium can be bought in the app.</p><div class="sheet-foot"><button class="btn gold wide" id="pmOk">OK</button></div>`);c.querySelector("#pmOk").onclick=()=>premiumSheet(why);};}
+  b.querySelector("#pmBuy").onclick=()=>{const c=openSheet(`<div style="font-size:34px">🛒</div><h3>Coming with the Play Store version</h3><p class="sub">Premium will be a monthly or yearly subscription through Google Play. This copy of Kist was installed from a download, so it can't take payments. When Kist is in the Play Store, get it there and Premium can be bought in the app.</p><div class="sheet-foot"><button class="btn gold wide" id="pmOk">OK</button></div>`);c.querySelector("#pmOk").onclick=()=>premiumSheet(why);};}
 function premiumLockHTML(why){const f=PREMIUM_FEATS[why];return `<div class="panel" style="padding:20px 18px;margin-top:14px;text-align:center"><div style="font-size:38px">⭐</div><h3 style="margin-top:6px">${esc(f[1])} is Premium</h3><p class="sub" style="margin:6px auto 14px;max-width:34ch">${esc(f[2])}</p><button class="btn gold" data-prem="${why}">Unlock Premium</button></div>`;}
 /* ---------- which apps' notifications are read (Bank connections) ---------- */
 const BANKISH=/bank|monzo|starling|revolut|barclay|hsbc|lloyds|halifax|natwest|\brbs\b|santander|nationwide|\btsb\b|first ?direct|virgin money|chase|metro|co-?op|kroo|chip|curve|paypal|clearpay|zilch|klarna|laybuy|wise|amex|american express|capital one|vanquis|zopa|tide|bunq|n26|ulster|danske|tesco bank|m&s bank|yorkshire|skipton|coventry|wallet|pay\b/i;
@@ -1931,6 +1931,43 @@ function appPicker(){let apps=[];try{apps=JSON.parse(window.BudgetNative.listApp
   apps.sort((a,b)=>a.label.localeCompare(b.label));const show=apps.filter(a=>appPickerAll||w[a.pkg]||BANKISH.test(a.label));
   return `<div style="display:flex;gap:6px;flex-wrap:wrap">${show.map(a=>`<button type="button" class="chip ${w[a.pkg]?"on":""}" data-app="${esc(a.pkg)}" data-label="${esc(a.label)}" aria-pressed="${!!w[a.pkg]}">${w[a.pkg]?"✓ ":""}${esc(a.label)}</button>`).join("")||`<span class="faint" style="font-size:13px">No banking apps found — show all apps to pick one.</span>`}</div>
     <button class="link" id="apAll" style="margin-top:8px">${appPickerAll?"Only show banking apps":`Show all ${apps.length} apps`}</button>`;}
+/* ---------- first launch on a phone: the codes (Premium unlock code, and the budget's emergency code) ---------- */
+function codesSetup(force){if(window.BUDGET_DEMO)return;if(!force&&lsGet("budget_codes_asked"))return;
+  const has=!!emergencyHash();const prem=premium();
+  const b=openSheet(`<div style="font-size:34px">🔑</div><h3 style="margin-top:6px">Set up your codes</h3>
+    <p class="sub">Two codes look after Kist. You only do this once on each phone.</p>
+    <div class="panel" style="padding:14px;margin-top:12px"><strong>⭐ Premium unlock code</strong>
+      ${prem?`<p class="note pos" style="margin:6px 0 0">Premium is already unlocked on this phone.</p>`:`<p class="note" style="margin:4px 0 8px">If you were given one, enter it to unlock bank connections, shop alerts, two-phone sync and “Can we afford it?”. No code? Leave it blank — everything else is free.</p>
+      <input class="inp" id="csPrem" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX"><p class="note hidden" id="csPremErr" style="margin:6px 0 0;color:var(--bad);font-weight:600">That unlock code isn't right.</p>`}</div>
+    <div class="panel" style="padding:14px;margin-top:10px"><strong>🚨 Emergency code</strong>
+      ${has?`<p class="note" style="margin:4px 0 8px">This budget already has one. Enter it to check you know it — you'll need it to move locked payments and for Emergency borrowing.</p>
+      <input class="inp num" id="csEm" type="password" inputmode="numeric" autocomplete="off" placeholder="Optional" style="letter-spacing:.3em;text-align:center">`
+      :`<p class="note" style="margin:4px 0 8px">Create your own: pick 4 to 8 numbers. It's needed to move or delete locked payments and to use Emergency borrowing, so nobody changes them on a whim. Everyone on the budget shares it.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input class="inp num" id="csEm" type="password" inputmode="numeric" autocomplete="off" placeholder="New code" style="letter-spacing:.3em;text-align:center"><input class="inp num" id="csEm2" type="password" inputmode="numeric" autocomplete="off" placeholder="Again" style="letter-spacing:.3em;text-align:center"></div>`}
+      <p class="note hidden" id="csEmErr" style="margin:6px 0 0;color:var(--bad);font-weight:600"></p></div>
+    <div class="sheet-foot"><button class="btn ghost" id="csLater">Later</button><button class="btn gold" id="csGo">Save</button></div>`,{tall:true,locked:true});
+  const err=(id,t)=>{const e=b.querySelector(id);e.textContent=t;e.classList.remove("hidden");buzz(40);};
+  b.querySelector("#csLater").onclick=()=>{lsSet("budget_codes_asked","later");closeSheet(true);};
+  b.querySelector("#csGo").onclick=async()=>{
+    const pc=b.querySelector("#csPrem");if(pc&&pc.value.trim()){if(!(await tryPremiumCode(pc.value))){b.querySelector("#csPremErr").classList.remove("hidden");buzz(40);return;}pushPremium();pushShops();}
+    const em=(b.querySelector("#csEm").value||"").trim();
+    if(has){if(em&&!(await emergencyOk(em)))return err("#csEmErr","That isn't this budget's emergency code.");}
+    else{const em2=(b.querySelector("#csEm2").value||"").trim();
+      if(!/^\d{4,8}$/.test(em))return err("#csEmErr","Use 4 to 8 numbers.");if(em!==em2)return err("#csEmErr","The two codes don't match.");
+      const h=await sha256Hex(em);commit(()=>{state.emergency={hash:h,setAt:Date.now(),by:settings.who||""};},null,false,`${settings.who||"Someone"} set the emergency code`);}
+    lsSet("budget_codes_asked","1");closeSheet(true);toast(premium()?"Codes saved · Premium unlocked ⭐":"Codes saved");renderAll();};}
+function changeEmergencyCode(){const has=!!emergencyHash();
+  const b=openSheet(`<h3>${has?"Change":"Set"} the emergency code</h3><p class="sub">4 to 8 numbers, shared by everyone on the budget.</p>
+    ${has?`<div class="field"><label for="ceOld">Current code</label><input class="inp num" id="ceOld" type="password" inputmode="numeric" autocomplete="off"></div>`:""}
+    <div class="field"><label for="ceNew">New code</label><input class="inp num" id="ceNew" type="password" inputmode="numeric" autocomplete="off"></div>
+    <div class="field"><label for="ceNew2">New code again</label><input class="inp num" id="ceNew2" type="password" inputmode="numeric" autocomplete="off"></div>
+    <p class="note hidden" id="ceErr" style="color:var(--bad);font-weight:600"></p>
+    <div class="sheet-foot"><button class="btn ghost" id="ceX">Cancel</button><button class="btn gold" id="ceGo">Save</button></div>`);
+  const err=t=>{const e=b.querySelector("#ceErr");e.textContent=t;e.classList.remove("hidden");buzz(40);};
+  b.querySelector("#ceX").onclick=closeSheet;
+  b.querySelector("#ceGo").onclick=async()=>{if(has&&!(await emergencyOk(b.querySelector("#ceOld").value)))return err("The current code isn't right.");
+    const n=b.querySelector("#ceNew").value.trim();if(!/^\d{4,8}$/.test(n))return err("Use 4 to 8 numbers.");if(n!==b.querySelector("#ceNew2").value.trim())return err("The two new codes don't match.");
+    const h=await sha256Hex(n);commit(()=>{state.emergency={hash:h,setAt:Date.now(),by:settings.who||""};},"Emergency code changed",true,`${settings.who||"Someone"} changed the emergency code`);closeSheet();};}
 function go(v,opts={}){
   // page changes cross-fade with the view-transition API where the phone supports it
   if(opts.vt&&!opts.noVT&&v!==currentView&&document.startViewTransition&&!matchMedia("(prefers-reduced-motion: reduce)").matches&&!document.body.classList.contains("sheet-open")){
@@ -2727,7 +2764,7 @@ async function sendReviewPackNow(){if(LIZ_OFF)return;
 function thirdCsv(){const rows=[["Payday","Date","Outgoing","Amount","Paid"]];sortedPaydays().forEach(p=>p.expenses.forEach(e=>rows.push([p.name,p.date,e.label,effAmt(e).toFixed(2),e.done?"yes":"no"])));
   return rows.map(r=>r.map(c=>/[",\n]/.test(String(c))?`"${String(c).replace(/"/g,'""')}"`:c).join(",")).join("\n");}
 function sendToThird({amount,what,why,lvl,receipt,statements,count,sum}){const name=thirdName();if(!name)return;const day=getTodayISO();const sc={count,sum};
-  const files=[{name:`Budget ${day}.csv`,mime:"text/csv",base64:utf8ToB64(thirdCsv())}];
+  const files=[{name:`Kist ${day}.csv`,mime:"text/csv",base64:utf8ToB64(thirdCsv())}];
   if(receipt)files.push({name:`Receipt ${day}.jpg`,mime:"image/jpeg",base64:receipt.split(",")[1]});
   (statements||[]).forEach((st,i)=>{if(st.file)files.push({name:`Statement ${i+1} ${day}${(st.file.name.match(/\.[a-z0-9]+$/i)||[".pdf"])[0]}`,mime:st.file.mime,base64:st.file.base64});});
   const msg=`Hi ${name},\n\nWe're on level ${lvl} for unbudgeted spending, so this one needs your OK.\n\n${what}: ${fmtMoney(amount)}\nWhy it wasn't budgeted: ${why}\n\nIncluding this one, that's ${sc.count} unbudgeted in the last 30 days, ${fmtMoney(sc.sum)} in all. The budget${receipt?", the receipt":""}${files.length>2||(!receipt&&files.length>1)?" and the bank statement":""} are attached. Can you let us know if it's OK?`;
@@ -2942,7 +2979,7 @@ function whatsNew(){
   const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn(),ov=native("overlayOn")&&window.BudgetNative.overlayOn(),ovOk=native("overlayAllowed")&&window.BudgetNative.overlayAllowed();
   const item=(ic,t,d)=>`<div style="display:flex;gap:12px;align-items:flex-start;margin-top:12px"><span style="font-size:22px;line-height:1.2">${ic}</span><span><strong>${t}</strong><br><span class="faint" style="font-size:13px;line-height:1.45">${d}</span></span></div>`;
   const head=t=>`<div class="ins-h" style="margin-top:20px">${t}</div>`;
-  const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Budget ${WN_VERSION}</h3><p class="sub">Everything that's changed in this update. Have a read — you can close this after 30 seconds.</p>
+  const b=openSheet(`<div style="font-size:34px">✨</div><h3 style="margin-top:6px">What's new in Kist ${WN_VERSION}</h3><p class="sub">Everything that's changed in this update. Have a read — you can close this after 30 seconds.</p>
     ${head("Food and Electric & Gas look after themselves")}
     ${item("🛒","Running pots","Food and Electric & Gas work as pots: each payment comes off what's left instead of ticking it, and the row shows what's left. Only the Sainsbury's online shop comes off Food by itself — Tesco, cafés and takeaways are asked about. E.ON payments come off Electric & Gas.")}
     ${item("⇢","Carry over","Anything left rolls on to the next Food (\u201cFood, week 4, 5 & 6\u201d), oldest week spent first and dropping off the name once it's used. Electric & Gas only rolls on within the month — what's left at the end goes back to spare. Tap the blue arrow to see where it went, or Undo.")}
@@ -3843,7 +3880,7 @@ function billForm(pdId,exId,preset){
   const lockSw=b.querySelector("#fLock"),sel=b.querySelector("#fPd"),delB=b.querySelector("#fDel");
   let codeThen=null;
   const askCode=(why,then)=>{if(lockOpen()){then();return;}codeThen=then;b.querySelector("#fCodeWhy").textContent=why;b.querySelector("#fCodeWrap").classList.remove("hidden");b.querySelector("#fCodeErr").classList.add("hidden");b.querySelector("#fCode").value="";setTimeout(()=>b.querySelector("#fCode").focus(),50);buzz(10);};
-  const codeGo=async()=>{if((await sha256Hex(b.querySelector("#fCode").value.trim()))!==EMERGENCY_HASH){b.querySelector("#fCodeErr").classList.remove("hidden");buzz(40);return;}
+  const codeGo=async()=>{if(!(await emergencyOk(b.querySelector("#fCode").value))){b.querySelector("#fCodeErr").classList.remove("hidden");buzz(40);return;}
     lockOpenUntil=Date.now()+5*60e3;b.querySelector("#fCodeWrap").classList.add("hidden");buzz(20);syncLock();const t=codeThen;codeThen=null;if(t)t();};
   b.querySelector("#fCodeGo").onclick=codeGo;b.querySelector("#fCode").onkeydown=ev=>{if(ev.key==="Enter")codeGo();};
   const syncLock=()=>{const on=lockSw.classList.contains("on")||wed();if(wed())lockSw.classList.add("on");
@@ -4623,6 +4660,14 @@ function drawPlanner(){drawLoans();
    Emergency: money we borrowed from someone
    ===================================================================== */
 const EMERGENCY_HASH="6ea3a8b100cf21b9fa330bbb4506826f497207d6c48e4a713a0f35124ccdcca4";   // SHA-256 of the code, so it isn't readable in the public source
+/* each budget has its own emergency code (only its hash is kept, in the budget). Matt & Sev's original budget keeps the original one. */
+function emergencyHash(){return (state.emergency&&state.emergency.hash)||null;}
+/* Matt & Sev's budget (in use before Kist went public) keeps the emergency code it already had: it's written into the budget once.
+   Every other budget makes its own during set-up. */
+function keepOriginalEmergency(){if(state.emergency||household()||window.BUDGET_DEMO)return;const cut=Date.parse("2026-12-31T00:00:00Z");
+  const old=(state.activity||[]).some(a=>a.at&&a.at<cut)||state.paydays.some(p=>p.expenses.some(e=>e.paidAt&&e.paidAt<cut));
+  if(old)state.emergency={hash:"6ea3a8b100cf21b9fa330bbb4506826f497207d6c48e4a713a0f35124ccdcca4",setAt:Date.now(),by:"",kept:true};}
+async function emergencyOk(code){const h=emergencyHash();if(!h)return false;return (await sha256Hex((code||"").trim()))===h;}
 async function sha256Hex(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
 function ordinal(n){const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);}
 function loanBills(loan){const out=[];sortedPaydays().forEach(p=>p.expenses.forEach(e=>{if(e.loanId===loan.id)out.push({p,e});}));return out.sort((a,b)=>(a.e.loanN||0)-(b.e.loanN||0));}
@@ -4633,7 +4678,7 @@ function emergencyStart(){
     <p class="note hidden" id="emErr" style="color:var(--bad);font-weight:600">That code isn't right.</p>
     <div class="sheet-foot"><button class="btn ghost" id="emCancel">Cancel</button><button class="btn danger" id="emGo" style="background:var(--bad);color:#fff">Continue</button></div>`);
   setTimeout(()=>b.querySelector("#emCode").focus(),280);b.querySelector("#emCancel").onclick=closeSheet;
-  const go=async()=>{const ok=(await sha256Hex(b.querySelector("#emCode").value.trim()))===EMERGENCY_HASH;
+  const go=async()=>{const ok=await emergencyOk(b.querySelector("#emCode").value);
     if(!ok){b.querySelector("#emErr").classList.remove("hidden");buzz(40);return;}buzz(20);borrowForm();};
   b.querySelector("#emGo").onclick=go;b.querySelector("#emCode").onkeydown=e=>{if(e.key==="Enter")go();};
 }
@@ -4845,7 +4890,7 @@ function buildLoanPdf(loan,d){
   rect(M,y-14,W-2*M,40,"#FFF4DF");text(M+14,y,`You'll have all your money back by ${d.last?fmtShortDate(d.last):"-"}.`,13,true,"#7A4A00");y-=48;
   para("We'll send you a text each time a payment goes out. Thank you again for helping us - it really means a lot.");
   y-=6;text(M,y,"With thanks,",11.5);y-=18;text(M,y,"Matt & Sev",13,true);
-  text(M,40,"Made with our Budget app",8.5,false,"#8A88A8");
+  text(M,40,"Made with our Kist app",8.5,false,"#8A88A8");
   const stream=ops.join("\n");
   const objs=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>`,
@@ -4867,7 +4912,7 @@ function loanPaidText(e){
   let r="";try{if(native("sendSms"))r=window.BudgetNative.sendSms(loan.phone,msg);}catch(err){r="error";}
   logAct(`Texted ${loan.name}: ${ordinal(e.loanN||1)} repayment of ${fmtMoney(e.amount)}${r==="sent"?"":" (opened Messages to send)"}`);
   if(r==="sent")toast(`Texted ${loan.name} about the ${ordinal(e.loanN||1)} payment`);
-  else{toast(r==="no-permission"?"Allow Budget to send texts to text "+loan.name:"Couldn't text "+loan.name+" automatically — opening Messages");if(native("composeSms"))window.BudgetNative.composeSms(loan.phone,msg);if(r==="no-permission"&&native("askSms"))window.BudgetNative.askSms();}
+  else{toast(r==="no-permission"?"Allow Kist to send texts to text "+loan.name:"Couldn't text "+loan.name+" automatically — opening Messages");if(native("composeSms"))window.BudgetNative.composeSms(loan.phone,msg);if(r==="no-permission"&&native("askSms"))window.BudgetNative.askSms();}
 }
 function loansSection(){
   const live=state.loans.map(l=>({l,d:loanLetterData(l)})).filter(x=>x.d.bills.some(b=>!b.e.done));
@@ -4896,7 +4941,7 @@ const MORE={
   premium:{t:"Premium",
     st(){return premium()?"⭐ Unlocked on this phone":"Free — unlock two-phone sync and Can we afford it?";},
     html(){return premium()?`<p class="sub">Premium is unlocked on this phone.</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0"><span>${x[0]} ${esc(x[1])}</span><span class="pos">✓</span></div>`).join("")}</div>`
-      :`<p class="sub">Everything in Budget is free on one phone. Premium adds:</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div><button class="btn gold wide" id="pmOpen" style="margin-top:14px">Enter an unlock code or get Premium</button>`;},
+      :`<p class="sub">Everything in Kist is free on one phone. Premium adds:</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div><button class="btn gold wide" id="pmOpen" style="margin-top:14px">Enter an unlock code or get Premium</button>`;},
     wire(r,on){on("#pmOpen",()=>premiumSheet());}},
   sync:{t:"Sync between phones",
     st(){if(!premium())return "⭐ Premium";const m=syncMeta();return gh.busy?"Syncing…":gh.error?`<span class="neg">Last sync failed</span>`:gh.token?(m.last?"Synced "+agoText(m.last):"Signed in"):"Not signed in";},
@@ -4950,7 +4995,7 @@ const MORE={
     html(){const acc=native("spendAccessOn")&&window.BudgetNative.spendAccessOn();
       return `<p class="sub">Reads the bank apps' notifications on this phone — nothing is sent anywhere.</p>
       ${sw("spSw",spendOn(),"Spending alerts","Reads the notifications of the apps you tick below. Spends that match an outgoing are ticked, moves between your own accounts move the money on the Bank page, and money coming in is added. Anything else is asked about once a day.")}
-      ${spendOn()&&!acc?`<button class="btn sm gold" id="spFix" style="margin:4px 0 8px">Allow notification access</button><p class="faint" style="font-size:12.5px;margin:0 0 8px">Find Budget in the list and switch it on. Only the apps you tick are read.</p>`:""}
+      ${spendOn()&&!acc?`<button class="btn sm gold" id="spFix" style="margin:4px 0 8px">Allow notification access</button><p class="faint" style="font-size:12.5px;margin:0 0 8px">Find Kist in the list and switch it on. Only the apps you tick are read.</p>`:""}
       ${spendOn()&&native("listApps")?`<div class="ins-sec"><div class="ins-h">Apps to read</div><p class="faint" style="font-size:12.5px;margin:0 0 8px">Tick your banking and card apps. Notifications from anything else are ignored.</p>${appPicker()}</div>`:""}
       ${spendOn()&&native("overlayAllowed")?sw("ovSw",window.BudgetNative.overlayOn(),"Pop up over other apps",window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?'<span class="neg">Needs “Display over other apps” — tap Fix</span>':"A small card appears straight away when you spend, unless it already matches the budget"):""}
       ${spendOn()&&native("overlayAllowed")&&window.BudgetNative.overlayOn()&&!window.BudgetNative.overlayAllowed()?`<button class="btn sm gold" id="ovFix" style="margin:4px 0 8px">Fix</button>`:""}
@@ -4968,8 +5013,8 @@ const MORE={
       <button class="btn gold wide" id="newRule" style="margin-top:14px">New repeating outgoing</button>`;},
     wire(r,on){on("#newRule",()=>ruleForm(null));r.querySelectorAll("[data-rule]").forEach(b=>b.onclick=()=>ruleForm(b.dataset.rule));}},
   display:{t:"Display",
-    st(){return `${phoneColours()?(settings.colours==="phone"?"Phone colours · ":"Budget gold · "):""}${settings.theme[0].toUpperCase()+settings.theme.slice(1)} theme · ${({oneui:"One UI",nothing:"Nothing",standard:"Standard"})[uiStyle()]} layout · ${({100:"normal",115:"large",130:"larger"})[settings.textSize||100]} text`;},
-    html(){return `${phoneColours()?`<div class="field"><label>Colours</label><div class="seg" id="palSeg"><button data-c="phone" class="${settings.colours==="phone"?"on":""}">From my phone</button><button data-c="budget" class="${settings.colours!=="phone"?"on":""}">Budget gold</button></div></div>`:""}
+    st(){return `${phoneColours()?(settings.colours==="phone"?"Phone colours · ":"Kist gold · "):""}${settings.theme[0].toUpperCase()+settings.theme.slice(1)} theme · ${({oneui:"One UI",nothing:"Nothing",standard:"Standard"})[uiStyle()]} layout · ${({100:"normal",115:"large",130:"larger"})[settings.textSize||100]} text`;},
+    html(){return `${phoneColours()?`<div class="field"><label>Colours</label><div class="seg" id="palSeg"><button data-c="phone" class="${settings.colours==="phone"?"on":""}">From my phone</button><button data-c="budget" class="${settings.colours!=="phone"?"on":""}">Kist gold</button></div></div>`:""}
       <div class="field"><label>Theme</label><div class="seg" id="themeSeg">${["system","dark","light"].map(t=>`<button data-t="${t}" class="${settings.theme===t?"on":""}">${t[0].toUpperCase()+t.slice(1)}</button>`).join("")}</div></div>
       <div class="field"><label>Layout</label><div class="seg" id="uiSeg">${[["auto","Auto"],["oneui","One UI"],["nothing","Nothing"]].map(([v,l])=>`<button data-u="${v}" class="${(settings.uiStyle||"auto")===v?"on":""}">${l}</button>`).join("")}</div></div>
       <div class="field"><label>Text size</label><div class="seg" id="sizeSeg">${[[100,"Normal"],[115,"Large"],[130,"Larger"]].map(([v,l])=>`<button data-z="${v}" class="${(settings.textSize||100)===v?"on":""}">${l}</button>`).join("")}</div></div>
@@ -4989,8 +5034,9 @@ const MORE={
         <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
         ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button><button class="btn sm" id="secHist">${lsGet("budget_history_locked")?"Old versions locked ✓":"Lock old versions"}</button>${native("composeSms")?phoneFolk().filter(w=>w!==settings.who).map(w=>`<button class="btn sm ${w!==settings.who?"gold":""}" data-send="${w}">Send to ${w}'s phone</button>`).join(""):""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
       ${!LIZ_OFF&&settings.who==="Matt"&&gh.token?`<div class="ins-sec"><div class="ins-h">Liz's review link</div><p class="faint" style="font-size:13px;margin:0 0 10px">See exactly what Liz gets at level 5 — a test link that works for 24 hours and doesn't count as a review.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secLizTest">🧪 Make a test link</button><button class="btn sm ${inboxCfg()?"":"gold"}" id="secInbox">${inboxCfg()?"✓ Replies come straight in":"Let her replies come straight in"}</button></div></div>`:""}
+      <div class="ins-sec"><div class="ins-h">Emergency code</div><p class="faint" style="font-size:13px;margin:0 0 10px">${emergencyHash()?"Set. It's needed to move locked payments and for Emergency borrowing.":"Not set yet."}</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secEm">${emergencyHash()?"Change the emergency code":"Set an emergency code"}</button><button class="btn sm" id="secCodes">Codes set-up</button></div></div>
       <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
-    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secLizTest",()=>{closeSheet(true);setTimeout(testLizLink,200);});on("#secInbox",()=>{closeSheet(true);setTimeout(inboxSetup,200);});on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
+    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secEm",()=>{closeSheet(true);setTimeout(changeEmergencyCode,200);});on("#secCodes",()=>{closeSheet(true);setTimeout(()=>codesSetup(true),200);});on("#secLizTest",()=>{closeSheet(true);setTimeout(testLizLink,200);});on("#secInbox",()=>{closeSheet(true);setTimeout(inboxSetup,200);});on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   rules:{t:"Unbudgeted spending rules",
     st(){return miscOn()?(miscCustom()?"Your own rules":"The standard levels"):"Off";},
     html(){const R=miscRules();const on=miscOn();
@@ -5192,7 +5238,7 @@ function ruleForm(id){
 function applyKeepAwake(){try{if(native("setKeepScreenOn"))window.BudgetNative.setKeepScreenOn(!!settings.keepAwake);}catch(e){}}
 function applyTextSize(){const z=settings.textSize||100;if(native("setTextZoom")){window.BudgetNative.setTextZoom(z);document.body.style.zoom="";}else document.body.style.zoom=z===100?"":String(z/100);}
 window.onShotsChanged=function(on,msg){toast(msg||(on?"Screenshots allowed on this phone":"Screenshots blocked again"));if(currentView==="more")renderMore();};
-window.onLockChanged=function(on,msg){toast(msg?msg:on?"App lock is on — it will ask every time you open Budget":"App lock is off");if(currentView==="more")renderMore();};
+window.onLockChanged=function(on,msg){toast(msg?msg:on?"App lock is on — it will ask every time you open Kist":"App lock is off");if(currentView==="more")renderMore();};
 function askWhoOnce(){
   if(settings.who||!state.paydays.length||lsGet("budget_who_asked")||$("#sheet").classList.contains("on"))return;lsSet("budget_who_asked","1");
   const b=openSheet(`<h3>Whose phone is this?</h3><p class="sub">Changes are labelled with your name, so you both can see who ticked what.</p><div class="two" style="margin-top:16px">${PEOPLE.map(w=>`<button class="btn gold" data-w="${w}">${w}</button>`).join("")}</div>`);
@@ -5383,7 +5429,7 @@ async function writeRemote(data){const who=settings.who||"phone";
   const locked=await vaultLoad();
   if(!locked&&vault.remoteLocked){const e=new Error("The budget is locked with a code — enter it to sync this phone.");e.needCode=true;throw e;}   // never write it back unlocked
   const body=locked?await sealJSON(plain):plain;
-  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Budget sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify(body,null,locked?0:2)),sha:gh.sha})});
+  const r=await ghApi(`/repos/${GITHUB_REPO}/contents/${GITHUB_FILE}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Kist sync from ${who} · ${new Date().toISOString().slice(0,16).replace("T"," ")}`,content:utf8ToB64(JSON.stringify(body,null,locked?0:2)),sha:gh.sha})});
   gh.sha=r.content.sha;if(locked)vault.remoteLocked=true;}
 /* GitHub sign-ins last 8 hours; the app swaps its 6-month refresh token for a new one so you stay signed in. */
 let refreshWait=null;
@@ -5505,7 +5551,8 @@ window.onQuickSpend();
 setTimeout(()=>flushAdjustments(),2500);
 if(settings.reminders&&!settings.askedNotif&&native("askNotifications")){settings.askedNotif=true;saveSettings();window.BudgetNative.askNotifications();}
 setTimeout(askWhoOnce,900);
-checkUpdate(true).then(()=>setTimeout(()=>{maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));(checkBugFixes(),miscOpenPopup(),setTimeout(()=>celebrateStreak(),1500));},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();repairInstalmentSpills();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
+if(!lsGet("budget_codes_asked")&&!window.BUDGET_DEMO)setTimeout(()=>codesSetup(),900);
+checkUpdate(true).then(()=>setTimeout(()=>{if(!lsGet("budget_codes_asked")&&!window.BUDGET_DEMO)return;maybePromptUpdate();updateBell();setTimeout(()=>{if(!gh.token){if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);}setTimeout(()=>{lsSet("budget_misc_pop",String(Date.now()));(checkBugFixes(),miscOpenPopup(),setTimeout(()=>celebrateStreak(),1500));},700);},400);},1800));setTimeout(dueCpCheck,2600);setTimeout(()=>{try{processSpends();creditPaydays();repairInstalmentSpills();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();syncSpendNag();setTimeout(()=>maybeAskSpends(),4000);}catch(e){}},2000);
 setTimeout(()=>{if(!state.bnplLimits.length&&!lsGet("budget_asked_limits")&&!$("#sheet").classList.contains("on")){lsSet("budget_asked_limits","1");limitsForm(true);}},2600);
 let lastDay=getTodayISO();setInterval(()=>{if(getTodayISO()!==lastDay){lastDay=getTodayISO();renderAll();}},60000);
 // wall display: refresh from the other phone every 5 minutes while the screen is showing

@@ -54,7 +54,11 @@ public class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean signingIn = false;
     private volatile boolean pollNow = false;
-    private static final String APP_URL = "https://matty77o.github.io/BudgetApp/";
+    /* The app is being renamed Kist: its web page moves from /BudgetApp/ to /Kist/ when the repository is renamed.
+       It loads whichever address is working and remembers it, so the rename can happen without breaking installed phones. */
+    private static final String NEW_URL = "https://matty77o.github.io/Kist/", OLD_URL = "https://matty77o.github.io/BudgetApp/";
+    private String appUrl() { return getSharedPreferences("app_url", MODE_PRIVATE).getString("url", OLD_URL); }
+    private boolean urlSwitched = false;
     private static final String CLIENT_ID = "Ov23liWdci54bPsm7FjG";
     private static final String PREFS = "budget_secure";
     private static final String TOKEN_KEY = "gh_token";
@@ -128,6 +132,15 @@ public class MainActivity extends Activity {
                 recreate();
                 return true;
             }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse res) {
+                // the page isn't at this address (404): try the other one once, and remember it if it works
+                if (request.isForMainFrame() && res != null && res.getStatusCode() == 404 && !urlSwitched) {
+                    urlSwitched = true;
+                    String other = appUrl().equals(NEW_URL) ? OLD_URL : NEW_URL;
+                    getSharedPreferences("app_url", MODE_PRIVATE).edit().putString("url", other).apply();
+                    view.post(() -> loadApp());
+                }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if ("matty77o.github.io".equals(uri.getHost())) return false;
@@ -157,10 +170,10 @@ public class MainActivity extends Activity {
             webView.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             java.util.Map<String, String> h = new java.util.HashMap<>();
             h.put("Cache-Control", "no-cache"); h.put("Pragma", "no-cache");
-            webView.loadUrl(APP_URL, h);
+            webView.loadUrl(appUrl(), h);
         } else {
             webView.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
-            webView.loadUrl(APP_URL);
+            webView.loadUrl(appUrl());
         }
     }
 
@@ -173,11 +186,11 @@ public class MainActivity extends Activity {
         cp.edit().remove("report").apply();
         try {
             new AlertDialog.Builder(this)
-                .setTitle("Budget crashed last time")
+                .setTitle("Kist crashed last time")
                 .setMessage("Copy or share this and send it to Claude so the bug can be fixed:\n\n" + report)
                 .setPositiveButton("Copy", (d, w) -> {
                     ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Budget crash", report));
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Kist crash", report));
                 })
                 .setNeutralButton("Share", (d, w) -> {
                     Intent send = new Intent(Intent.ACTION_SEND);
@@ -344,7 +357,7 @@ public class MainActivity extends Activity {
         int size = (int) (88 * getResources().getDisplayMetrics().density);
         lockView.addView(logo, new LinearLayout.LayoutParams(size, size));
         TextView t = new TextView(this);
-        t.setText("Budget is locked\nTap to unlock");
+        t.setText("Kist is locked\nTap to unlock");
         t.setTextColor(Color.rgb(242, 240, 255));
         t.setTextSize(17);
         t.setGravity(Gravity.CENTER);
@@ -361,7 +374,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 29 || authInProgress) return;
         authInProgress = true;
         BiometricPrompt.Builder b = new BiometricPrompt.Builder(this)
-            .setTitle(enabling ? "Turn on app lock" : "Unlock Budget")
+            .setTitle(enabling ? "Turn on app lock" : "Unlock Kist")
             .setSubtitle("Use your fingerprint, face or screen lock");
         if (Build.VERSION.SDK_INT >= 30) {
             b.setAllowedAuthenticators(pickAuthenticators());

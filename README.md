@@ -1,4 +1,4 @@
-# Matt & Sev Budget
+# Kist (formerly Budget)
 
 Android WebView wrapper and installable web app for the original budget planner.
 

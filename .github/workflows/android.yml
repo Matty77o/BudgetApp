@@ -47,9 +47,10 @@ jobs:
           VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
           TAG="v${VERSION}-build${{ github.run_number }}"
           cp app/build/outputs/apk/release/app-release.apk Budget.apk
-          gh release create "$TAG" Budget.apk \
+          cp app/build/outputs/apk/release/app-release.apk Kist.apk
+          gh release create "$TAG" Kist.apk Budget.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "Budget ${VERSION} (build ${{ github.run_number }})" \
-            --notes "Install Budget.apk on your phone over the old version — your budget is kept. Always-latest link: https://github.com/${{ github.repository }}/releases/latest/download/Budget.apk" \
+            --title "Kist ${VERSION} (build ${{ github.run_number }})" \
+            --notes "Install Kist.apk on your phone over the old version — your budget is kept. Always-latest link: https://github.com/${{ github.repository }}/releases/latest/download/Budget.apk" \
             --latest
