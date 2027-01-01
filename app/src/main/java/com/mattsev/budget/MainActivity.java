@@ -241,12 +241,6 @@ public class MainActivity extends Activity {
             intent.setData(null);
             if (t != null && t.matches("[a-z0-9]{6,20}\\.[A-Za-z0-9_-]{20,80}")) { open = "unlock:" + t; pendingOpen = open; }
         }
-        // Liz's review conclusion, sent back as a link
-        if (open == null && d != null && "mattsevbudget".equals(d.getScheme()) && "review".equals(d.getHost())) {
-            String t = d.getQueryParameter("t");
-            intent.setData(null);
-            if (t != null && t.length() < 60000 && t.matches("[a-z0-9]{6,20}\\.[A-Za-z0-9_-]{20,}")) { open = "lizreply:" + t; pendingOpen = open; }
-        }
         String place = intent.getStringExtra("spend_place");
         if (place == null) return open != null;
         int nid = intent.getIntExtra("notif_id", 0);
@@ -706,12 +700,12 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Share files straight into one app (e.g. Messenger, com.facebook.orca); falls back to the share menu. */
+        /** Share files straight into one app ; falls back to the share menu. */
         @JavascriptInterface public void shareTextTo(String pkg, String text) {
             main.post(() -> {
                 Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
                 try { startActivity(new Intent(i).setPackage(pkg)); }
-                catch (Exception e) { try { startActivity(Intent.createChooser(i, "Send to Liz")); } catch (Exception ignored) {} }
+                catch (Exception e) { try { startActivity(Intent.createChooser(i, "Send")); } catch (Exception ignored) {} }
             });
         }
         @JavascriptInterface public void shareFilesTo(String filesJson, String pkg, String text) {
@@ -736,7 +730,7 @@ public class MainActivity extends Activity {
                     boolean has = false;
                     try { getPackageManager().getPackageInfo(pkg, 0); has = true; } catch (Exception ignored) {}
                     if (has) { i.setPackage(pkg); try { startActivity(i); return; } catch (Exception ignored) { i.setPackage(null); } }
-                    startActivity(Intent.createChooser(i, "Send to Liz"));
+                    startActivity(Intent.createChooser(i, "Send"));
                 } catch (Exception e) {
                     android.widget.Toast.makeText(MainActivity.this, "Couldn't share the files", android.widget.Toast.LENGTH_LONG).show();
                 }
