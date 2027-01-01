@@ -653,6 +653,324 @@ body.ui-nothing .ins-fold{background:color-mix(in srgb,var(--surface) 45%,var(--
 "use strict";
 /* In a web browser the budget is only kept for this tab: everything goes in session storage and is gone when the tab closes.
    (The Android app keeps its copy in its own private storage, as before.) */
+/* Liz's review is turned off (Sev and Matt agreed, Dec 2026). Everything is still here — set this to false to bring it back. */
+const LIZ_OFF=true;
+/* ---------- Liz's review: a read-only dashboard opened from a one-time link ----------
+   The link is …/BudgetApp/#liz=<id>.<key>. The review (budget, unbudgeted spending, receipts, statements) sits
+   scrambled on a hidden branch of the public repo; only the key after the # can open it, and the key never
+   leaves her browser. Built for a laptop first; nothing here can change the budget. */
+(function(){const m=/^#liz=([a-z0-9]+)\.([A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m)return;
+  history.replaceState(null,"",location.pathname);
+  const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const money=(v,dp=2)=>(v<0?"−":"")+"£"+Math.abs(Number(v)||0).toLocaleString("en-GB",{minimumFractionDigits:dp,maximumFractionDigits:dp});
+  const k0=v=>money(v,Math.abs(v)>=1000?0:2);
+  const day=iso=>new Date((iso||"").length===10?iso+"T12:00":iso).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+  const dshort=ms=>new Date(ms).toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+  const when=ms=>new Date(ms).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  const css=`
+  html,body{background:var(--bg)}
+  .lz{min-height:100vh;color:var(--text);font-family:inherit}
+  .lz-wrap{max-width:1200px;margin:0 auto;padding:0 28px 80px}
+  .lz-top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .lz-bar{max-width:1200px;margin:0 auto;padding:16px 28px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .lz-bar img{width:36px;height:36px}
+  .lz-title{font-size:20px;font-weight:800;letter-spacing:-.01em}
+  .lz-meta{color:var(--muted);font-size:13px}
+  .lz-ro{margin-left:auto;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 12px;white-space:nowrap}
+  .lz-tabs{max-width:1200px;margin:0 auto;padding:12px 28px 0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+  .lz-tab{flex:none;border:0;background:none;color:var(--muted);font:inherit;font-size:14.5px;font-weight:650;padding:10px 14px 12px;cursor:pointer;border-bottom:2.5px solid transparent}
+  .lz-tab.on{color:var(--text);border-bottom-color:var(--gold)}
+  .lz-tab kbd{font:inherit;font-size:11px;color:var(--faint);margin-left:6px}
+  .lz-page{display:none;padding-top:24px;animation:lzIn .25s ease}
+  .lz-page.on{display:block}
+  @keyframes lzIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.lz-page{animation:none}}
+  .lz-g{display:grid;gap:16px}
+  .lz-k4{grid-template-columns:repeat(4,1fr)}
+  .lz-2{grid-template-columns:1.35fr 1fr}
+  .lz-2e{grid-template-columns:1fr 1fr}
+  @media (max-width:900px){.lz-k4{grid-template-columns:1fr 1fr}.lz-2,.lz-2e{grid-template-columns:1fr}.lz-wrap,.lz-bar,.lz-tabs{padding-left:16px;padding-right:16px}}
+  .lz-card{background:var(--surface);border-radius:22px;padding:20px 22px;min-width:0}
+  .lz-h{font-size:13px;color:var(--muted);margin:0 0 4px;font-weight:600}
+  .lz-h2{font-size:16px;font-weight:750;margin:0 0 2px}
+  .lz-note{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+  .lz-kpi{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+  .lz-sub{color:var(--muted);font-size:12.5px;margin-top:4px}
+  .lz-ins{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5}
+  .lz-ins:first-of-type{border-top:0;padding-top:4px}
+  .lz-ins i{font-style:normal;font-size:18px;flex:none;width:28px;text-align:center}
+  table.lz-t{width:100%;border-collapse:collapse;font-size:13.5px}
+  .lz-t th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface)}
+  .lz-t td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  .lz-t td.n,.lz-t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .lz-t tr:last-child td{border-bottom:0}
+  .lz-scroll{max-height:560px;overflow:auto;margin:0 -10px}
+  .lz-pill{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+  .lz-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+  .lz-ok{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+  .lz-mut{background:var(--surface-2);color:var(--muted)}
+  .lz-link{border:0;background:none;color:var(--gold-text);font:inherit;font-weight:650;cursor:pointer;padding:0}
+  .lz-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .lz-legend span{display:inline-flex;align-items:center;gap:6px}
+  .lz-legend b{width:10px;height:10px;border-radius:3px;display:inline-block}
+  svg.lz-c{width:100%;height:auto;display:block;overflow:visible}
+  svg.lz-c text{fill:var(--muted);font-size:11px;font-family:inherit}
+  .lz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+  .lz-th{border:0;padding:0;background:var(--surface);border-radius:18px;overflow:hidden;cursor:pointer;color:inherit;font:inherit;text-align:left}
+  .lz-th img{width:100%;height:200px;object-fit:cover;display:block;background:var(--surface-2)}
+  .lz-th span{display:block;padding:10px 12px;font-size:13px}
+  .lz-box{position:fixed;inset:0;z-index:20;background:rgba(5,6,15,.94);display:none;flex-direction:column}
+  .lz-box.on{display:flex}
+  .lz-box img,.lz-box iframe{flex:1;min-height:0;object-fit:contain;width:100%;border:0}
+  .lz-box nav{display:flex;align-items:center;gap:10px;padding:14px 18px;color:#fff}
+  .lz-box nav button{border:0;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:700;border-radius:999px;padding:10px 18px;cursor:pointer}
+  .lz-msg{max-width:420px;margin:20vh auto 0;text-align:center;padding:24px}
+  .lz-tab.rc{color:var(--gold-text)}
+  .lz-tab.rc.on{color:var(--text)}
+  .lz-out{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media (max-width:900px){.lz-out{grid-template-columns:1fr}}
+  .lz-opt{border:1.5px solid var(--line);background:var(--surface-2);border-radius:18px;padding:16px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+  .lz-opt b{display:block;font-size:15px;margin:6px 0 4px}
+  .lz-opt span{color:var(--muted);font-size:13px;line-height:1.45}
+  .lz-opt.on{border-color:var(--oc);background:color-mix(in srgb,var(--oc) 12%,var(--surface-2))}
+  .lz-in{width:100%;box-sizing:border-box;background:var(--surface-2);border:1.5px solid var(--line);border-radius:14px;color:var(--text);font:inherit;font-size:14.5px;padding:12px 14px}
+  .lz-in:focus{outline:none;border-color:var(--gold)}
+  textarea.lz-in{min-height:150px;resize:vertical;line-height:1.5}
+  .lz-fr{display:grid;grid-template-columns:1.2fr 2fr 120px 36px;gap:8px;margin-top:8px}
+  @media (max-width:900px){.lz-fr{grid-template-columns:1fr}}
+  .lz-x{border:0;background:var(--surface-2);color:var(--muted);border-radius:10px;cursor:pointer;font-size:16px}
+  .lz-add{border:1.5px dashed var(--line);background:none;color:var(--muted);font:inherit;font-weight:650;border-radius:12px;padding:9px 14px;cursor:pointer;margin-top:10px}
+  .lz-go{border:0;background:var(--gold);color:var(--gold-ink);font:inherit;font-weight:800;font-size:15px;border-radius:999px;padding:14px 26px;cursor:pointer}
+  .lz-go:disabled{opacity:.45;cursor:not-allowed}
+  .lz-tl{position:relative;padding-left:22px}
+  .lz-tl>div{position:relative;padding:0 0 16px}
+  .lz-tl>div:before{content:"";position:absolute;left:-17px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--tc,var(--muted))}
+  .lz-tl>div:after{content:"";position:absolute;left:-13px;top:18px;bottom:0;width:2px;background:var(--line)}
+  .lz-tl>div:last-child:after{display:none}
+  .lz-modal{position:fixed;inset:0;z-index:30;background:rgba(5,6,15,.7);display:grid;place-items:center;padding:20px}
+  .lz-modal>div{background:var(--surface);border-radius:24px;padding:26px;max-width:560px;width:100%;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+  .lz-dl{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:999px;background:var(--surface-2);color:var(--text);text-decoration:none;font-weight:700;font-size:14px}`;
+  document.head.insertAdjacentHTML("beforeend",`<style>${css}</style>`);
+  const shell=inner=>{document.body.innerHTML=`<div class="lz">${inner}</div>`;};
+  shell(`<div class="lz-msg"><div style="font-size:40px">🔐</div><h2 style="margin:12px 0 6px">Opening the review…</h2><p style="color:var(--muted)">Unlocking it in this browser.</p></div>`);
+  const fail=(t,d)=>shell(`<div class="lz-msg"><div style="font-size:40px">⏳</div><h2 style="margin:12px 0 6px">${esc(t)}</h2><p style="color:var(--muted);line-height:1.5">${esc(d)}</p></div>`);
+  let linkKey=null;
+  (async()=>{let d;try{
+    const r=await fetch(`https://api.github.com/repos/Matty77o/BudgetApp/contents/review.bin?ref=review-${m[1]}`,{headers:{Accept:"application/vnd.github.raw"},cache:"no-store"});
+    if(r.status===404)return fail("This link has run out","Review links only work for 24 hours. Ask Matt to send a new one.");
+    if(!r.ok)return fail("Couldn't open the review","GitHub didn't answer just now — try again in a minute.");
+    const u8=new Uint8Array(await r.arrayBuffer());
+    const kb=m[2].replace(/-/g,"+").replace(/_/g,"/");const key=Uint8Array.from(atob(kb+"===".slice((kb.length+3)%4)),c=>c.charCodeAt(0));
+    const k=await crypto.subtle.importKey("raw",key,{name:"AES-GCM"},false,["decrypt","encrypt"]);linkKey=k;
+    d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u8.subarray(0,12)},k,u8.subarray(12))));
+  }catch(e){return fail("Couldn't open the review","The link may be incomplete — make sure the whole link was copied.");}
+    if(Date.now()>d.expires)return fail("This link has run out","Review links only work for 24 hours. Ask Matt to send a new one.");
+    render(d);})();
+
+  /* ---- little SVG charts ---- */
+  const PAL=["#FFB547","#6FD3C1","#8B6CF0","#FF7A6B","#59C2FF","#F5D76E","#FF8FC7","#9BE564","#B9A8FF","#7FA8FF"];
+  const niceMax=v=>{if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));const n=v/p;return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p;};
+  function bars(groups,series,{h=240}={}){   // groups:[{label,values:[...] }], series:[{name,color}]
+    const W=720,pad={l:56,r:10,t:10,b:34},iw=W-pad.l-pad.r,ih=h-pad.t-pad.b;const mx=niceMax(Math.max(1,...groups.flatMap(g=>g.values)));
+    const gw=iw/Math.max(1,groups.length),bw=Math.min(26,(gw-10)/series.length);let o=`<svg class="lz-c" viewBox="0 0 ${W} ${h}" role="img">`;
+    for(let i=0;i<=4;i++){const y=pad.t+ih-ih*i/4;o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pad.l-8}" y="${y+4}" text-anchor="end">${money(mx*i/4,0)}</text>`;}
+    groups.forEach((g,i)=>{const x0=pad.l+gw*i+(gw-bw*series.length)/2;g.values.forEach((v,j)=>{const bh=ih*Math.max(0,v)/mx;
+      o+=`<rect x="${x0+j*bw+1}" y="${pad.t+ih-bh}" width="${bw-2}" height="${bh}" rx="4" fill="${series[j].color}"><title>${esc(g.label)} · ${esc(series[j].name)}: ${money(v)}</title></rect>`;});
+      o+=`<text x="${pad.l+gw*i+gw/2}" y="${h-12}" text-anchor="middle">${esc(g.label)}</text>`;});
+    return o+`</svg><div class="lz-legend">${series.map(s=>`<span><b style="background:${s.color}"></b>${esc(s.name)}</span>`).join("")}</div>`;}
+  function lines(series,{h=260,from,to}={}){   // series:[{name,color,pts:[[t,v]]}]
+    const W=720,pad={l:62,r:14,t:12,b:30},iw=W-pad.l-pad.r,ih=h-pad.t-pad.b;const all=series.flatMap(s=>s.pts);if(!all.length)return `<p class="lz-note">Not enough history yet.</p>`;
+    const t0=from||Math.min(...all.map(p=>p[0])),t1=to||Math.max(...all.map(p=>p[0]),t0+864e5);const mn=Math.min(0,...all.map(p=>p[1]));const step=niceMax((Math.max(1,...all.map(p=>p[1]))-mn)/4);const lo=Math.floor(mn/step)*step,hi=lo+step*4;
+    const X=t=>pad.l+iw*(t-t0)/(t1-t0||1),Y=v=>pad.t+ih-ih*(v-lo)/(hi-lo||1);let o=`<svg class="lz-c" viewBox="0 0 ${W} ${h}" role="img">`;
+    for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pad.l-8}" y="${y+4}" text-anchor="end">${money(v,0)}</text>`;}
+    if(lo<0)o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--muted)" stroke-dasharray="3 4"/>`;
+    for(let i=0;i<=5;i++){const t=t0+(t1-t0)*i/5;o+=`<text x="${X(t)}" y="${h-8}" text-anchor="middle">${dshort(t)}</text>`;}
+    series.forEach(s=>{if(!s.pts.length)return;const pts=[...s.pts].sort((a,b)=>a[0]-b[0]);let dd="";pts.forEach((p,i)=>{const x=X(p[0]),y=Y(p[1]);dd+=i?`H${x.toFixed(1)}V${y.toFixed(1)}`:`M${x.toFixed(1)},${y.toFixed(1)}`;});
+      dd+=`H${X(t1).toFixed(1)}`;o+=`<path d="${dd}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round"/>`;
+      pts.forEach(p=>o+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="${s.color}"><title>${esc(s.name)} · ${when(p[0])}: ${money(p[1])}</title></circle>`);});
+    return o+`</svg><div class="lz-legend">${series.filter(s=>s.pts.length).map(s=>`<span><b style="background:${s.color}"></b>${esc(s.name)}</span>`).join("")}</div>`;}
+  function donut(segs,{size=210,center=""}={}){const tot=segs.reduce((a,s)=>a+s.v,0)||1;const R=80,r=52,c=105;let a0=-Math.PI/2,o=`<svg class="lz-c" viewBox="0 0 210 210" style="max-width:${size}px;margin:0 auto">`;
+    segs.forEach(s=>{const a1=a0+2*Math.PI*s.v/tot;const big=a1-a0>Math.PI?1:0;const p=(rr,a)=>`${(c+rr*Math.cos(a)).toFixed(2)},${(c+rr*Math.sin(a)).toFixed(2)}`;
+      if(s.v>0)o+=`<path d="M${p(R,a0)}A${R},${R} 0 ${big} 1 ${p(R,a1-0.0001)}L${p(r,a1-0.0001)}A${r},${r} 0 ${big} 0 ${p(r,a0)}Z" fill="${s.color}"><title>${esc(s.name)}: ${money(s.v)} (${Math.round(s.v/tot*100)}%)</title></path>`;a0=a1;});
+    return o+`<text x="105" y="102" text-anchor="middle" style="fill:var(--text);font-size:17px;font-weight:800">${center}</text><text x="105" y="122" text-anchor="middle">total</text></svg>`;}
+  function hbars(rows,{color="var(--gold)"}={}){const mx=Math.max(1,...rows.map(r=>r.v));
+    return rows.map(r=>`<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;font-size:13.5px;gap:10px"><span>${esc(r.name)}</span><b style="font-variant-numeric:tabular-nums${r.neg?";color:var(--bad)":""}">${r.disp||money(r.v)}</b></div>
+      <div style="height:8px;border-radius:5px;background:var(--surface-2);margin-top:5px;overflow:hidden"><i style="display:block;height:100%;width:${(r.v/mx*100).toFixed(1)}%;background:${r.color||color};border-radius:5px"></i></div>${r.sub?`<div class="lz-sub">${esc(r.sub)}</div>`:""}</div>`).join("");}
+
+  function render(d){
+    const files=d.files||[];const src=f=>`data:${f.mime};base64,${f.b64}`;const lv=d.level;const misc=d.misc||[];
+    const hrs=Math.max(1,Math.round((d.expires-Date.now())/36e5));
+    const pds=d.paydays||[];const past=pds.filter(p=>p.date<=d.day),ahead=pds.filter(p=>p.date>d.day);
+    // spending by category (past paydays + this month)
+    const cats={};pds.filter(p=>p.date<=d.day||p.date.slice(0,7)===d.day.slice(0,7)).forEach(p=>p.items.forEach(e=>{const c=e.misc?"Unbudgeted (Misc)":e.cat;cats[c]=(cats[c]||0)+e.amount;}));
+    const catRows=Object.entries(cats).map(([name,v],i)=>({name,v:Math.round(v*100)/100})).sort((a,b)=>b.v-a.v);
+    catRows.forEach((r,i)=>r.color=r.name==="Unbudgeted (Misc)"?"var(--bad)":PAL[i%PAL.length]);
+    const catTot=catRows.reduce((a,r)=>a+r.v,0);
+    // unbudgeted over time: running total
+    let run=0;const cum=misc.slice().sort((a,b)=>a.at-b.at).map(x=>[x.at,run=Math.round((run+x.amount)*100)/100]);
+    const withRec=misc.filter(x=>x.receipt!=null).length;const byWho={};misc.forEach(x=>{const w=x.by||"Unknown";byWho[w]=(byWho[w]||0)+x.amount;});
+    const byWhy={};misc.forEach(x=>{const k=(x.reason||"Other").trim().toLowerCase().replace(/^\w/,c=>c.toUpperCase());byWhy[k]=(byWhy[k]||0)+x.amount;});
+    // bank balances over time
+    const accNames=[...new Set((d.bankLog||[]).map(x=>x.acc))];
+    const balSeries=accNames.filter(n=>(d.bankLog||[]).some(x=>x.acc===n&&Math.abs(x.amount)>=0.005)).map((n,i)=>({name:n,pts:(d.bankLog||[]).filter(x=>x.acc===n).map(x=>[x.at,x.amount])}));
+    // insights in plain words
+    const ins=[];
+    const biggest=misc.slice().sort((a,b)=>b.amount-a.amount)[0];
+    ins.push(["🚦",`They're at <b>level ${lv.level} of 5</b> for unbudgeted spending: <b>${money(lv.sum)}</b> across ${lv.count} payment${lv.count===1?"":"s"} in the last 30 days.`]);
+    if(biggest)ins.push(["🔺",`The biggest single unbudgeted payment was <b>${money(biggest.amount)}</b> — “${esc(biggest.reason||"no reason given")}” on ${dshort(biggest.at)}${biggest.by?` (${esc(biggest.by)})`:""}.`]);
+    if(misc.length)ins.push(["🧾",`<b>${withRec} of ${misc.length}</b> unbudgeted payments have a receipt (${Math.round(withRec/misc.length*100)}%).`]);
+    const whoRows=Object.entries(byWho).sort((a,b)=>b[1]-a[1]);if(whoRows.length>1)ins.push(["👥",whoRows.map(([w,v])=>`${esc(w)} ${money(v)}`).join(" · ")+" unbudgeted."]);
+    if(d.month.income)ins.push(["📅",`This month <b>${money(d.month.income)}</b> comes in, <b>${money(d.month.out)}</b> is budgeted to go out and <b>${money(d.month.misc)}</b> went out unbudgeted — leaving <b>${money(d.month.spare)}</b> spare.`]);
+    const tight=ahead.filter(p=>p.spare<10);if(tight.length)ins.push(["⚠️",`${tight.length} upcoming payday${tight.length===1?" has":"s have"} less than £10 spare: ${tight.slice(0,4).map(p=>`${esc(p.name)} (${dshort(p.date+"T12:00")}, ${money(p.spare)})`).join(", ")}.`]);
+    if(catRows[0])ins.push(["🍰",`The largest share of spending is <b>${esc(catRows[0].name)}</b> at ${money(catRows[0].v)} (${Math.round(catRows[0].v/(catTot||1)*100)}%).`]);
+    const totBank=d.bank.reduce((a,b)=>a+b.amount,0);
+    const PL=d.payLater||[],SV=d.savings||{accounts:[],fund:{saved:0,planned:0},goals:[],fundItems:[]};
+    const plOwed=PL.reduce((a,x)=>a+(x.owed||0),0);
+    if(PL.length)ins.push(["💳",`Buy now, pay later: <b>${money(plOwed)}</b> owed — ${PL.map(x=>`${esc(x.name)} ${money(x.owed||0)}${x.limit?` of ${money(x.limit)} (${Math.round((x.owed||0)/x.limit*100)}% used)`:""}`).join(", ")}.`]);
+    const svTot=SV.accounts.reduce((a,x)=>a+x.amount,0);
+    ins.push(["🐷",`Savings accounts hold <b>${money(svTot)}</b>; the emergency fund has ${money(SV.fund.saved)} saved and ${money(SV.fund.planned)} planned.`]);
+    const wk={};pds.forEach(p=>{const dt=new Date(p.date+"T12:00");dt.setDate(dt.getDate()-((dt.getDay()+6)%7));const key=dt.toISOString().slice(0,10);
+      const w=wk[key]=wk[key]||[0,0,0];w[0]+=p.income;p.items.forEach(e=>{w[e.misc?2:1]+=e.amount;});});
+    const weeks=Object.keys(wk).sort().map(k=>({label:"w/c "+dshort(k+"T12:00"),values:wk[k].map(v=>Math.round(v*100)/100)}));
+    const used=d.bank.filter(a=>Math.abs(a.amount)>=0.005||(d.bankLog||[]).some(x=>x.acc===a.name&&Math.abs(x.amount)>=0.005));
+    const accCol=Object.fromEntries(d.bank.map((a,i)=>[a.name,PAL[(i+2)%PAL.length]]));
+    const pages=[
+      ["Overview",`<div class="lz-g lz-k4">
+          <div class="lz-card"><p class="lz-h">Unbudgeted · 30 days</p><div class="lz-kpi" style="color:var(--bad)">${money(lv.sum)}</div><div class="lz-sub">${lv.count} payments · level ${lv.level} (${esc(lv.name)})</div>
+            <div style="display:flex;gap:4px;margin-top:12px">${[1,2,3,4,5].map(n=>`<i style="flex:1;height:8px;border-radius:4px;background:${n<=lv.level?lv.colors[n]:"var(--surface-2)"}"></i>`).join("")}</div></div>
+          <div class="lz-card"><p class="lz-h">Coming in this month</p><div class="lz-kpi">${money(d.month.income)}</div><div class="lz-sub">${money(d.month.out)} budgeted out</div></div>
+          <div class="lz-card"><p class="lz-h">Spare this month</p><div class="lz-kpi" style="color:${d.month.spare<0?"var(--bad)":"var(--good)"}">${money(d.month.spare)}</div><div class="lz-sub">after budgeted outgoings</div></div>
+          <div class="lz-card"><p class="lz-h">In the bank now</p><div class="lz-kpi">${money(totBank)}</div><div class="lz-sub">across ${used.length} account${used.length===1?"":"s"} in use</div></div></div>
+        <div class="lz-g lz-2" style="margin-top:16px">
+          <div class="lz-card"><p class="lz-h2">What stands out</p><p class="lz-note">Worked out from their budget</p>${ins.map(([i,t])=>`<div class="lz-ins"><i>${i}</i><div>${t}</div></div>`).join("")}</div>
+          <div class="lz-card"><p class="lz-h2">Where the money goes</p><p class="lz-note">Recent paydays, by category</p>${donut(catRows,{center:k0(catTot)})}<div class="lz-legend" style="justify-content:center">${catRows.slice(0,8).map(r=>`<span><b style="background:${r.color}"></b>${esc(r.name)}</span>`).join("")}</div></div></div>
+        <div class="lz-card" style="margin-top:16px"><p class="lz-h2">Week by week: in vs out</p><p class="lz-note">Money coming in, budgeted outgoings and unbudgeted spending, grouped by the week of each payday</p>
+          ${bars(weeks,[{name:"Coming in",color:"#6FD3C1"},{name:"Budgeted out",color:"#8B6CF0"},{name:"Unbudgeted",color:"#FF7A6B"}])}</div>`],
+      ["Unbudgeted",`<div class="lz-g lz-2">
+          <div class="lz-card"><p class="lz-h2">Unbudgeted spending building up</p><p class="lz-note">Running total since 15 Dec</p>${lines([{name:"Unbudgeted so far",color:"#FF7A6B",pts:cum}],{h:240})}</div>
+          <div class="lz-card"><p class="lz-h2">What it was for</p><p class="lz-note">As they described it</p>${hbars(Object.entries(byWhy).map(([name,v])=>({name,v:Math.round(v*100)/100})).sort((a,b)=>b.v-a.v).slice(0,8),{color:"#FF7A6B"})||`<p class="lz-note">None.</p>`}
+            ${whoRows.length?`<p class="lz-h2" style="margin-top:18px">Who</p>${hbars(whoRows.map(([name,v])=>({name,v:Math.round(v*100)/100})),{color:"#FFB547"})}`:""}</div></div>
+        <div class="lz-card" style="margin-top:16px"><p class="lz-h2">Every unbudgeted payment</p><p class="lz-note">${misc.length} since 15 Dec · ${withRec} with receipts</p>
+          <div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>What for</th><th>Why it wasn't budgeted</th><th>Who</th><th>Account</th><th>Receipt</th><th class="n">Amount</th></tr></thead><tbody>
+          ${misc.slice().sort((a,b)=>b.at-a.at).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.reason||"—")}${x.level?` <span class="lz-pill lz-mut">L${x.level}</span>`:""}${x.ok?` <span class="lz-pill lz-ok">OK'd by ${esc(x.ok)}</span>`:""}</td><td class="lz-sub" style="margin:0">${esc(x.why||"—")}</td><td>${esc(x.by||"")}</td><td>${esc(x.acc||"")}</td>
+            <td>${x.receipt!=null?`<button class="lz-link" data-file="${x.receipt}">View</button>`:`<span class="lz-pill lz-bad">None${x.noReceipt?`: ${esc(x.noReceipt)}`:""}</span>`}</td><td class="n"><b>${money(x.amount)}</b></td></tr>`).join("")||`<tr><td colspan="7">None.</td></tr>`}</tbody></table></div></div>`],
+      ["Budget",`<div class="lz-g lz-2e">
+          <div class="lz-card"><p class="lz-h2">Spending by category</p><p class="lz-note">Recent paydays and this month</p>${hbars(catRows)}</div>
+          <div class="lz-card"><p class="lz-h2">Spare per payday</p><p class="lz-note">What's left after budgeted outgoings</p>${hbars(pds.map(p=>({name:`${p.name} · ${dshort(p.date+"T12:00")}`,v:Math.max(0,p.spare),color:p.spare<10?"#FF7A6B":"#6FD3C1",disp:money(p.spare),neg:p.spare<0,sub:p.spare<0?"Budgeted more than came in":""})))}</div></div>
+        ${pds.map(p=>`<div class="lz-card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap"><div><p class="lz-h2">${esc(p.name)} · ${day(p.date)}</p><p class="lz-note" style="margin:0">${money(p.income)} in · ${p.items.filter(e=>e.done).length} of ${p.items.length} paid</p></div><div style="text-align:right"><div class="lz-kpi" style="font-size:22px;color:${p.spare<0?"var(--bad)":"var(--text)"}">${money(p.spare)}</div><div class="lz-sub">spare</div></div></div>
+          <table class="lz-t" style="margin-top:10px"><thead><tr><th>Outgoing</th><th>Category</th><th>Account</th><th>Status</th><th class="n">Amount</th></tr></thead><tbody>${p.items.map(e=>`<tr><td>${esc(e.label)}${e.misc?` <span class="lz-pill lz-bad">Unbudgeted</span>`:""}</td><td>${esc(e.cat)}</td><td>${esc(e.acc||"")}</td><td>${e.done?`<span class="lz-pill lz-ok">Paid</span>`:`<span class="lz-pill lz-mut">To pay</span>`}</td><td class="n">${money(e.amount)}</td></tr>`).join("")||`<tr><td colspan="5" class="lz-sub">No outgoings</td></tr>`}</tbody></table></div>`).join("")}`],
+      ["Bank",`<div class="lz-card"><p class="lz-h2">Balances over time</p><p class="lz-note">Every change to each account in the last 60 days</p>${lines(balSeries.map(x=>({...x,color:accCol[x.name]||"#FFB547"})),{h:300})}</div>
+        <div class="lz-g lz-2" style="margin-top:16px">
+          <div class="lz-card"><p class="lz-h2">Every change</p><p class="lz-note">Newest first</p><div class="lz-scroll"><table class="lz-t"><thead><tr><th>When</th><th>Account</th><th>Why</th><th class="n">Balance</th></tr></thead><tbody>${(d.bankLog||[]).map(x=>`<tr><td style="white-space:nowrap">${when(x.at)}</td><td>${esc(x.acc)}</td><td class="lz-sub" style="margin:0">${esc(x.why||"Updated by hand")}</td><td class="n">${money(x.amount)}</td></tr>`).join("")||`<tr><td colspan="4">Nothing recorded.</td></tr>`}</tbody></table></div></div>
+          <div class="lz-card"><p class="lz-h2">Right now</p><p class="lz-note">As of ${when(d.created)}</p>${hbars(used.slice().sort((a,b)=>b.amount-a.amount).map(a=>({name:a.name,v:a.amount,color:accCol[a.name]})))}${d.bank.length>used.length?`<p class="lz-sub" style="margin-top:12px">${d.bank.length-used.length} other account${d.bank.length-used.length===1?" is":"s are"} empty.</p>`:""}</div></div>`],
+      ["Savings & pay later",savingsPage(d)],
+      ["Receipts & statements",files.length?`<p class="lz-note">${files.length} file${files.length===1?"":"s"} · click to open, use ← → to flick through</p><div class="lz-grid">${files.map((f,i)=>`<button class="lz-th" data-file="${i}">${/^image\//.test(f.mime)?`<img src="${src(f)}" alt="">`:`<span style="height:200px;display:grid;place-items:center;font-size:44px;padding:0;background:var(--surface-2)">📄</span>`}<span>${esc(f.name)}</span></button>`).join("")}</div>`:`<div class="lz-card">No receipts or statements were attached.</div>`],
+      ["Review conclusion",conclusionPage(d)]];
+    shell(`<div class="lz-top"><div class="lz-bar"><img src="icon.svg" alt=""><div><div class="lz-title">Budget review — Matt &amp; Sev</div><div class="lz-meta">Sent by ${esc(d.by)} · ${when(d.created)}</div></div>
+        <a class="lz-dl" id="lzCsv" download="Budget review ${esc(d.day)}.csv" style="margin-left:auto">⬇ Spreadsheet</a><span class="lz-ro">👁 Read-only · ${hrs}h left</span></div>
+        <div class="lz-tabs">${pages.map((pg,i)=>`<button class="lz-tab${i?"":" on"}${pg[0]==="Review conclusion"?" rc":""}" data-go="${i}">${pg[0]==="Review conclusion"?"✍ ":""}${pg[0]}</button>`).join("")}</div></div>
+      <div class="lz-wrap">${pages.map((pg,i)=>`<section class="lz-page${i?"":" on"}">${pg[1]}</section>`).join("")}</div>
+      <div class="lz-box" id="lzBox"><nav><button id="lzPrev">← Previous</button><span id="lzName" style="flex:1;text-align:center;font-size:14px"></span><button id="lzNext">Next →</button><button id="lzX">Close (Esc)</button></nav><div id="lzView" style="flex:1;display:flex;min-height:0"></div></div>`);
+    const tabs=[...document.querySelectorAll(".lz-tab")],secs=[...document.querySelectorAll(".lz-page")];let tab=0;
+    const go=i=>{tab=Math.max(0,Math.min(pages.length-1,i));tabs.forEach((t,j)=>t.classList.toggle("on",j===tab));secs.forEach((s,j)=>s.classList.toggle("on",j===tab));window.scrollTo({top:0});};
+    tabs.forEach(t=>t.onclick=()=>go(+t.dataset.go));
+    const csv=new Blob([d.csv],{type:"text/csv"});document.getElementById("lzCsv").href=URL.createObjectURL(csv);
+    let cur=0;const box=document.getElementById("lzBox");
+    const show=i=>{if(!files.length)return;cur=(i+files.length)%files.length;const f=files[cur];document.getElementById("lzName").textContent=`${f.name} · ${cur+1} of ${files.length}`;
+      document.getElementById("lzView").innerHTML=/^image\//.test(f.mime)?`<img src="${src(f)}" alt="">`:`<iframe src="${URL.createObjectURL(new Blob([Uint8Array.from(atob(f.b64),c=>c.charCodeAt(0))],{type:f.mime}))}"></iframe>`;box.classList.add("on");};
+    document.querySelectorAll("[data-file]").forEach(b=>b.onclick=()=>show(+b.dataset.file));
+    document.getElementById("lzPrev").onclick=()=>show(cur-1);document.getElementById("lzNext").onclick=()=>show(cur+1);document.getElementById("lzX").onclick=()=>box.classList.remove("on");
+    let sx=null;box.addEventListener("touchstart",e=>{sx=e.touches[0].clientX;},{passive:true});box.addEventListener("touchend",e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>50)show(cur+(dx<0?1:-1));sx=null;});
+    let tx=null;document.addEventListener("touchstart",e=>{if(!box.classList.contains("on"))tx=[e.touches[0].clientX,e.touches[0].clientY];},{passive:true});
+    document.addEventListener("touchend",e=>{if(!tx)return;const dx=e.changedTouches[0].clientX-tx[0],dy=e.changedTouches[0].clientY-tx[1];if(Math.abs(dx)>80&&Math.abs(dx)>Math.abs(dy)*1.5)go(tab+(dx<0?1:-1));tx=null;});
+    wireConclusion(d,go,pages.findIndex(p=>p[0]==="Review conclusion"));
+    document.addEventListener("keydown",e=>{if(/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||""))return;if(box.classList.contains("on")){if(e.key==="ArrowRight")show(cur+1);if(e.key==="ArrowLeft")show(cur-1);if(e.key==="Escape")box.classList.remove("on");}
+      else if(e.key==="ArrowRight")go(tab+1);else if(e.key==="ArrowLeft")go(tab-1);});
+  }
+  /* ---- savings and buy now, pay later ---- */
+  function savingsPage(d){const PL=d.payLater||[],SV=d.savings||{accounts:[],fund:{saved:0,planned:0},goals:[],fundItems:[]};
+    const svTot=SV.accounts.reduce((a,x)=>a+x.amount,0),owed=PL.reduce((a,x)=>a+(x.owed||0),0),avail=PL.reduce((a,x)=>a+Math.max(0,x.available||0),0),lim=PL.reduce((a,x)=>a+(x.limit||0),0);
+    const months={};PL.forEach((p,j)=>p.instalments.filter(x=>!x.done).forEach(x=>{const k=x.date.slice(0,7);(months[k]=months[k]||PL.map(()=>0))[j]+=x.amount;}));
+    const mk=Object.keys(months).sort().slice(0,8);
+    return `<div class="lz-g lz-k4">
+        <div class="lz-card"><p class="lz-h">In savings accounts</p><div class="lz-kpi" style="color:var(--good)">${money(svTot)}</div><div class="lz-sub">${SV.accounts.length} account${SV.accounts.length===1?"":"s"}</div></div>
+        <div class="lz-card"><p class="lz-h">Emergency fund</p><div class="lz-kpi">${money(SV.fund.saved)}</div><div class="lz-sub">${money(SV.fund.planned)} more planned${SV.fund.next?` · next ${dshort(SV.fund.next.date+"T12:00")}`:""}</div></div>
+        <div class="lz-card"><p class="lz-h">Pay later owed</p><div class="lz-kpi" style="color:${owed>0?"#FFB547":"var(--text)"}">${money(owed)}</div><div class="lz-sub">Clearpay and Zilch together</div></div>
+        <div class="lz-card"><p class="lz-h">Pay later still available</p><div class="lz-kpi">${money(avail)}</div><div class="lz-sub">of ${money(lim)} in limits</div></div></div>
+      <div class="lz-g lz-2e" style="margin-top:16px">${PL.map(p=>{const pct=p.limit?Math.min(100,Math.round((p.owed||0)/p.limit*100)):0;return `<div class="lz-card"><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px"><div><p class="lz-h2">${esc(p.name)}</p><p class="lz-note" style="margin:0">${p.limit?`${money(p.limit)} limit · ${pct}% used`:"Limit not set"}</p></div><div style="text-align:right"><div class="lz-kpi" style="font-size:24px">${money(p.owed||0)}</div><div class="lz-sub">owed</div></div></div>
+          ${p.limit?`<div style="height:12px;border-radius:6px;background:var(--surface-2);margin:14px 0 4px;overflow:hidden"><i style="display:block;height:100%;width:${pct}%;background:${pct>80?"#FF7A6B":pct>50?"#FFB547":"#6FD3C1"};border-radius:6px"></i></div><div class="lz-sub">${money(Math.max(0,p.available||0))} available${p.planned?` · ${money(p.planned)} planned purchases still to start`:""}</div>`:""}
+          <table class="lz-t" style="margin-top:14px"><thead><tr><th>Purchase</th><th>Paid</th><th>Next</th><th>Ends</th><th class="n">Left</th></tr></thead><tbody>${p.purchases.map(x=>`<tr><td>${esc(x.item)}</td><td>${x.paid} of ${x.count}</td><td>${x.next?dshort(x.next+"T12:00"):"—"}</td><td>${dshort(x.ends+"T12:00")}</td><td class="n">${money(x.left)}</td></tr>`).join("")||`<tr><td colspan="5" class="lz-sub">Nothing outstanding</td></tr>`}</tbody></table></div>`;}).join("")}</div>
+      ${mk.length?`<div class="lz-card" style="margin-top:16px"><p class="lz-h2">Pay later instalments still to come</p><p class="lz-note">By month</p>${bars(mk.map(k=>({label:new Date(k+"-01T12:00").toLocaleDateString("en-GB",{month:"short",year:"2-digit"}),values:months[k].map(v=>Math.round(v*100)/100)})),PL.map((p,j)=>({name:p.name,color:j?"#8B6CF0":"#FFB547"})),{h:220})}</div>`:""}
+      <div class="lz-g lz-2" style="margin-top:16px">
+        <div class="lz-card"><p class="lz-h2">Savings goals</p><p class="lz-note">Saved so far against each target</p>${SV.goals.map(g=>{const pct=g.target?Math.min(100,g.saved/g.target*100):0;return `<div style="margin:12px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:14px"><span><b>${esc(g.name)}</b></span><span style="font-variant-numeric:tabular-nums">${money(g.saved)} <span class="lz-sub">of ${money(g.target)}</span></span></div>
+            <div style="height:9px;border-radius:5px;background:var(--surface-2);margin-top:6px;overflow:hidden"><i style="display:block;height:100%;width:${pct.toFixed(1)}%;background:#6FD3C1;border-radius:5px"></i></div>
+            <div class="lz-sub">${g.reach==="done"?"Reached ✓":g.reach&&g.reach<d.day?`Planned to reach it by ${dshort(g.reach+"T12:00")} — those payments aren't ticked off yet`:g.reach?`Planned to reach it by ${dshort(g.reach+"T12:00")}`:`${money(g.planned-g.saved)} planned so far — not enough to reach the target yet`}${g.deadline?` · wanted by ${dshort(g.deadline+"T12:00")}`:""}</div></div>`;}).join("")||`<p class="lz-note">No goals set.</p>`}</div>
+        <div class="lz-card"><p class="lz-h2">Savings accounts</p><p class="lz-note">Balances now</p>${hbars(SV.accounts.map(a=>({name:a.name,v:a.amount,color:"#6FD3C1"})))||`<p class="lz-note">None.</p>`}
+          <p class="lz-h2" style="margin-top:18px">Money into savings</p><p class="lz-note">Saving outgoings, recent and planned</p>
+          <div class="lz-scroll" style="max-height:320px"><table class="lz-t"><tbody>${SV.fundItems.map(x=>`<tr><td style="white-space:nowrap">${dshort(x.date+"T12:00")}</td><td>${esc(x.label)}<div class="lz-sub">${esc(x.payday)}</div></td><td>${x.done?`<span class="lz-pill lz-ok">Done</span>`:`<span class="lz-pill lz-mut">Planned</span>`}</td><td class="n">${money(x.amount)}</td></tr>`).join("")||`<tr><td class="lz-sub">Nothing planned.</td></tr>`}</tbody></table></div></div></div>`;}
+  /* ---- review conclusion: her findings go back to Matt & Sev as a reply link ---- */
+  const OUT={clear:{icon:"✅",label:"Completed — no issues",help:"You've been through it and you're happy with how they're managing.",c:"#6FD3C1"},
+    issues:{icon:"⚠️",label:"Completed — with issues",help:"You've found things to fix, or you need them to send you something. The link stays open until you've had it.",c:"#FFB547"},
+    incomplete:{icon:"⏳",label:"Not completed yet",help:"You need more time. The link stays open for another 48 hours once they get this.",c:"#59C2FF"}};
+  function conclusionPage(d){const reps=d.replies||[],ups=d.uploads||[];const last=reps[reps.length-1];
+    const tl=[[`Review link sent by ${esc(d.by)}`,d.created,"var(--muted)"]].concat(reps.map(r=>[`${OUT[r.outcome].icon} You sent “${OUT[r.outcome].label}”${r.requests.length?` and asked for ${r.requests.length} thing${r.requests.length===1?"":"s"}`:""}`,r.receivedAt||r.at,OUT[r.outcome].c]))
+      .concat(ups.map(u=>[`📎 They sent “${esc(u.name)}”${u.request?` for: ${esc(u.request)}`:""}`,u.at,"#8B6CF0"])).sort((a,b)=>a[1]-b[1]);
+    return `<div class="lz-g lz-2">
+      <div class="lz-card"><p class="lz-h2">Your review conclusion</p><p class="lz-note">Matt and Sev both get this — your comments, any findings, and anything you need from them.</p>
+        <p class="lz-h">Outcome</p><div class="lz-out">${Object.entries(OUT).map(([k,o])=>`<button class="lz-opt" data-out="${k}" style="--oc:${o.c}"><span style="font-size:22px">${o.icon}</span><b>${o.label}</b><span>${o.help}</span></button>`).join("")}</div>
+        <p class="lz-h" style="margin-top:20px">Comments <span style="color:var(--bad)">*</span></p>
+        <textarea class="lz-in" id="lzCom" placeholder="Your overall view — what's going well, what needs to change, and anything they should do next."></textarea>
+        <div class="lz-sub" id="lzComN">At least 20 characters</div>
+        <div id="lzFindWrap"><p class="lz-h" style="margin-top:20px">Findings</p><p class="lz-sub" style="margin:0 0 4px">Optional — each thing you'd like them to act on</p><div id="lzFind"></div><button class="lz-add" id="lzAddF">+ Add a finding</button></div>
+        <div id="lzReqWrap" style="display:none"><p class="lz-h" style="margin-top:20px">Please send me</p><p class="lz-sub" style="margin:0 0 4px">Each item appears on their phone with an upload button; what they send shows up here on this link</p><div id="lzReq"></div><button class="lz-add" id="lzAddR">+ Ask for something</button></div>
+        <p class="lz-h" style="margin-top:20px">Your name</p><input class="lz-in" id="lzName" value="Liz MacDonald" style="max-width:320px">
+        <div style="display:flex;align-items:center;gap:14px;margin-top:22px;flex-wrap:wrap"><button class="lz-go" id="lzSendR" disabled>Send to Matt &amp; Sev</button><span class="lz-sub" id="lzWhy" style="margin:0">Pick an outcome and add your comments</span></div></div>
+      <div><div class="lz-card"><p class="lz-h2">Timeline</p><p class="lz-note">What's happened on this review</p><div class="lz-tl">${tl.map(([t,at,c])=>`<div style="--tc:${c}"><div style="padding:0;font-size:14px">${t}</div><div class="lz-sub" style="padding:0">${when(at)}</div></div>`).join("")}</div>
+          <button class="lz-add" id="lzRefresh" style="margin-top:0">↻ Check for new uploads</button></div>
+        ${ups.length?`<div class="lz-card" style="margin-top:16px"><p class="lz-h2">Sent because you asked</p>${ups.map(u=>`<div class="lz-row" style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><span>${esc(u.name)}<div class="lz-sub">${esc(u.request||"")} · ${when(u.at)}</div></span><button class="lz-link" data-file="${u.file}">Open</button></div>`).join("")}</div>`:""}
+        ${last?`<div class="lz-card" style="margin-top:16px"><p class="lz-h2">Your last conclusion</p><p class="lz-note">${OUT[last.outcome].icon} ${OUT[last.outcome].label} · ${when(last.at)}</p><div style="white-space:pre-wrap;font-size:14px;line-height:1.55">${esc(last.comments)}</div></div>`:""}</div></div>`;}
+  function wireConclusion(d,go,idx){let out=null;const $=id=>document.getElementById(id);
+    const row=(wrap,html)=>{const r=document.createElement("div");r.className="lz-fr";r.innerHTML=html;r.querySelector(".lz-x").onclick=()=>{r.remove();check();};$(wrap).appendChild(r);r.querySelectorAll("input,select").forEach(x=>x.oninput=check);};
+    const addF=()=>row("lzFind",`<input class="lz-in" placeholder="Finding (e.g. Food over budget)" data-f="title"><input class="lz-in" placeholder="What you'd advise" data-f="advice"><select class="lz-in" data-f="sev"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><button class="lz-x" title="Remove">✕</button>`);
+    const addR=()=>{row("lzReq",`<input class="lz-in" placeholder="e.g. Monzo statement for November" data-f="req" style="grid-column:1/4"><button class="lz-x" title="Remove">✕</button>`);};
+    $("lzAddF").onclick=addF;$("lzAddR").onclick=addR;
+    document.querySelectorAll(".lz-opt").forEach(b=>b.onclick=()=>{out=b.dataset.out;document.querySelectorAll(".lz-opt").forEach(x=>x.classList.toggle("on",x===b));$("lzReqWrap").style.display=out==="issues"?"":"none";if(out==="issues"&&!$("lzReq").children.length)addR();check();});
+    const check=()=>{const c=$("lzCom").value.trim();$("lzComN").textContent=c.length<20?`At least 20 characters (${c.length})`:"✓";
+      const ok=out&&c.length>=20;$("lzSendR").disabled=!ok;$("lzWhy").textContent=!out?"Pick an outcome":c.length<20?"Add your comments":"Ready — they'll both get it";};
+    $("lzCom").oninput=check;$("lzRefresh").onclick=()=>{location.hash=`liz=${m[1]}.${m[2]}`;location.reload();};
+    $("lzSendR").onclick=async()=>{const val=(wrap,f)=>[...$(wrap).children].map(r=>Object.fromEntries([...r.querySelectorAll("[data-f]")].map(x=>[x.dataset.f,x.value.trim()])));
+      const findings=val("lzFind").filter(f=>f.title);const requests=out==="issues"?val("lzReq").map(r=>r.req).filter(Boolean):[];
+      const rep={outcome:out,comments:$("lzCom").value.trim(),findings,requests,name:$("lzName").value.trim()||"Liz",at:Date.now()};
+      const zipped=new Uint8Array(await new Response(new Blob([JSON.stringify(rep)]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+      const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},linkKey,zipped));const all=new Uint8Array(12+ct.length);all.set(iv);all.set(ct,12);
+      let b="";all.forEach(x=>b+=String.fromCharCode(x));const b64=btoa(b);const tok=b64.replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+      // straight into their drop box, if they've set one up — the app picks it up by itself
+      if(d.inbox){const btn=$("lzSendR");btn.disabled=true;btn.textContent="Sending…";
+        try{const r=await fetch(`https://api.github.com/repos/${d.inbox.repo}/contents/replies/${m[1]}/${rep.at}.bin`,{method:"PUT",headers:{Authorization:"Bearer "+d.inbox.token,"Content-Type":"application/json",Accept:"application/vnd.github+json"},body:JSON.stringify({message:"Review reply",content:b64})});
+          if(r.ok){btn.textContent="Sent ✓";const md=document.createElement("div");md.className="lz-modal";md.innerHTML=`<div><div style="font-size:40px">${OUT[out].icon}</div><h2 style="margin:10px 0 6px">Sent to Matt &amp; Sev</h2><p style="color:var(--muted);line-height:1.55">Thank you. Your conclusion${requests.length?" and what you've asked for":""} will appear in their app and they'll both get a notification.${requests.length?" What they send back will show up in this tab — use “Check for new uploads”.":""}${out==="incomplete"?" The link will stay open for another 48 hours.":""}</p><div style="margin-top:18px"><button class="lz-go" id="lzOk">Done</button></div></div>`;document.body.appendChild(md);md.querySelector("#lzOk").onclick=()=>{md.remove();};return;}}
+        catch(e){}btn.disabled=false;btn.textContent="Send to Matt & Sev";}
+      const url=`https://matty77o.github.io/BudgetApp/#lizreply=${m[1]}.${tok}`;
+      const txt=`${OUT[out].icon} Budget review — ${OUT[out].label}\n\nTap to add my review to your budget app:\n${url}`;
+      const md=document.createElement("div");md.className="lz-modal";md.innerHTML=`<div><div style="font-size:36px">📨</div><h2 style="margin:10px 0 6px">Send it to Matt &amp; Sev</h2>
+        <p style="color:var(--muted);line-height:1.55;margin:0 0 16px">Copy this and paste it into your Messenger chat with Matt. When either of them taps it, your conclusion${requests.length?" and what you've asked for":""} goes into their app and they both get a notification.</p>
+        <div style="background:var(--surface-2);border-radius:14px;padding:12px 14px;font-size:13px;word-break:break-all;white-space:pre-wrap;max-height:120px;overflow:auto;color:var(--muted)">${esc(txt)}</div>
+        <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap"><button class="lz-go" id="lzCopy">Copy message</button><a class="lz-dl" href="mailto:?subject=${encodeURIComponent("Budget review — "+OUT[out].label)}&body=${encodeURIComponent(txt)}">Email it instead</a><button class="lz-add" id="lzClose" style="margin:0">Close</button></div>
+        <p class="lz-sub" id="lzCopied" style="margin-top:10px"></p></div>`;document.body.appendChild(md);
+      md.querySelector("#lzCopy").onclick=async()=>{try{await navigator.clipboard.writeText(txt);md.querySelector("#lzCopied").textContent="Copied — now paste it into Messenger.";}catch(e){md.querySelector("#lzCopied").textContent="Select the text above and copy it.";}};
+      md.querySelector("#lzClose").onclick=()=>md.remove();};
+    // nearly out of time and nothing sent yet: bring the conclusion forward
+    const left=d.expires-Date.now(),sent=(d.replies||[]).length;
+    if(left<4*36e5&&!sent){const md=document.createElement("div");md.className="lz-modal";md.innerHTML=`<div><div style="font-size:36px">⏰</div><h2 style="margin:10px 0 6px">About ${Math.max(1,Math.round(left/36e5))} hour${left<1.5*36e5?"":"s"} left on this link</h2><p style="color:var(--muted);line-height:1.55">Please send your review conclusion before it closes. If you need longer, choose “Not completed yet” and they'll keep it open for another 48 hours.</p>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="lz-go" id="lzNow">Go to Review conclusion</button><button class="lz-add" id="lzLater" style="margin:0">Not now</button></div></div>`;document.body.appendChild(md);
+      md.querySelector("#lzNow").onclick=()=>{md.remove();go(idx);};md.querySelector("#lzLater").onclick=()=>md.remove();}}
+  throw new Error("Liz's review view");
+})();
+/* Liz's reply link opened in a browser: hand it to the app (it holds the key and files it) */
+(function(){const m=/^#lizreply=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
+  history.replaceState(null,"",location.pathname);
+  const href="intent://review?t="+encodeURIComponent(m[1])+"#Intent;scheme=mattsevbudget;package=com.mattsev.budget;end";
+  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:380px;text-align:center"><div style="font-size:44px">📝</div><h1 style="font-size:24px;margin:10px 0 8px">Liz\'s review</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Open this on Matt or Sev\'s phone — tap below to add Liz\'s review to the Budget app.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open in Budget</a></div></div>';
+  throw new Error("Liz's reply — handed to the app");})();
 /* A one-time unlock link tapped in Messages opens here in the browser: show one button that hands it to the app, and nothing else.
    The key is after the # so it never reaches GitHub's servers; it's also cleared from the address bar. */
 (function(){const m=/^#unlock=([a-z0-9]+\.[A-Za-z0-9_-]+)$/.exec(location.hash||"");if(!m||window.BudgetNative)return;
@@ -660,7 +978,7 @@ body.ui-nothing .ins-fold{background:color-mix(in srgb,var(--surface) 45%,var(--
   const href="intent://unlock?t="+encodeURIComponent(m[1])+"#Intent;scheme=mattsevbudget;package=com.mattsev.budget;end";
   document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:var(--bg);color:var(--text);font-family:inherit"><div style="max-width:360px;text-align:center"><div style="font-size:44px">🔐</div><h1 style="font-size:24px;margin:10px 0 8px">Unlock the budget</h1><p style="color:var(--muted);line-height:1.5;margin:0 0 22px">Tap below to open the Budget app and unlock it on this phone. The link works once.</p><a href="'+href+'" style="display:block;padding:15px;border-radius:999px;background:var(--gold);color:var(--gold-ink);font-weight:700;text-decoration:none;font-size:16px">Open Budget</a></div></div>';
   throw new Error("Unlock link — handed to the app");})();
-(function(){if(window.BudgetNative)return;try{const real=window.localStorage;
+(function(){if(window.BudgetNative)return;try{const real=window.localStorage;window.__realLS=real;
   for(let i=real.length-1;i>=0;i--){const k=real.key(i);if(k&&/^(budget|matt_sev)/.test(k))real.removeItem(k);}
   Object.defineProperty(window,"localStorage",{configurable:true,get(){return window.sessionStorage;}});}catch(e){}})();
 /* =====================================================================
@@ -886,8 +1204,10 @@ function distM(a,b,c,d){const R=6371000,toR=x=>x*Math.PI/180;const dl=toR(c-a),d
 window.onQuickSpend=function(){
   if(native("takePendingOpen")){const act=window.BudgetNative.takePendingOpen();if(act==="balance"){go("bank");return;}
     if(act==="spendon"){turnSpendOn();toast("Spending alerts on");renderAll();return;}
+    if(act==="lizinbox"){setTimeout(()=>pollLizInbox().then(()=>{const l=lizSentRecently();if(l&&!$("#sheet").classList.contains("on"))lizReviewSheet(l.id);}),800);return;}
     if(act==="centre"){setTimeout(()=>{closeSheet(true);openCentre();},400);return;}
     if(act&&act.startsWith("unlock:")){acceptHandoff(act.slice(7));return;}
+    if(act&&act.startsWith("lizreply:")){setTimeout(()=>acceptLizReply(act.slice(9)),600);return;}
     if(act&&act.startsWith("spend:")){processSpends();const i=spendQ().findIndex(x=>x.id===act.slice(6));if(i>=0){closeSheet(true);setTimeout(()=>sortSpend(i),300);}return;}}
   if(!native("takePendingSpend"))return;const place=window.BudgetNative.takePendingSpend();if(!place)return;
   const p=currentPayday()||getTrueNextPayday();if(!p){toast("Add a payday first");return;}
@@ -1581,6 +1901,24 @@ function askPaidFrom(ids){
 let currentView="home";
 let selectedMonth=null;
 const openPaydays=new Set(),openGoals=new Set();
+/* ---------- Premium: two-phone sync and "Can we afford it?" ----------
+   Locked until it's bought (from the Play Store version) or an unlock code is entered. Only a hash of the code is here. */
+const PREMIUM_HASH="5398587100909e110b3661896a8d1d79f1819a091535b3178115957a9599dd61";
+const PREMIUM_KEY="prem_unlocked_v1";
+function premLS(){return window.__realLS||window.localStorage;}
+function premium(){if(window.BUDGET_DEMO)return true;try{return premLS().getItem(PREMIUM_KEY)===PREMIUM_HASH;}catch(e){return false;}}
+async function tryPremiumCode(code){const c=(code||"").toUpperCase().replace(/[^A-Z0-9]/g,"");if(c.length<8)return false;
+  if((await sha256Hex(c))!==PREMIUM_HASH)return false;try{premLS().setItem(PREMIUM_KEY,PREMIUM_HASH);}catch(e){}return true;}
+const PREMIUM_FEATS={sync:["🔄","Two phones, one budget","Keep both phones in step, encrypted, through your own private GitHub storage."],afford:["🛍️","Can we afford it?","Find the first payday that covers something, or a pay-later plan that fits without leaving a payday short."]};
+function premiumSheet(why){const f=PREMIUM_FEATS[why];
+  const b=openSheet(`<div style="font-size:34px">⭐</div><h3>${f?esc(f[1])+" is Premium":"Budget Premium"}</h3>
+    <p class="sub">${f?esc(f[2])+" ":""}Premium adds two-phone sync and the “Can we afford it?” planner. Everything else is free.</p>
+    <div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div>
+    <div class="field" style="margin-top:14px"><label for="pmCode">Have an unlock code?</label><input class="inp" id="pmCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX"><p class="note hidden" id="pmErr" style="margin:6px 0 0;color:var(--bad);font-weight:600">That code isn't right.</p></div>
+    <div class="sheet-foot"><button class="btn ghost" id="pmBuy">Get Premium</button><button class="btn gold" id="pmGo">Unlock</button></div>`,{tall:true});
+  b.querySelector("#pmGo").onclick=async()=>{if(await tryPremiumCode(b.querySelector("#pmCode").value)){closeSheet(true);buzz(20);toast("Premium unlocked on this phone ⭐");renderAll();if(openMore)renderMore();if(gh.token&&settings.autoSync)performGithubSync({manual:true});}else{b.querySelector("#pmErr").classList.remove("hidden");buzz(40);}};
+  b.querySelector("#pmBuy").onclick=()=>{const c=openSheet(`<div style="font-size:34px">🛒</div><h3>Coming with the Play Store version</h3><p class="sub">Premium will be a monthly or yearly subscription through Google Play. This copy of Budget was installed from a download, so it can't take payments. When Budget is in the Play Store, get it there and Premium can be bought in the app.</p><div class="sheet-foot"><button class="btn gold wide" id="pmOk">OK</button></div>`);c.querySelector("#pmOk").onclick=()=>premiumSheet(why);};}
+function premiumLockHTML(why){const f=PREMIUM_FEATS[why];return `<div class="panel" style="padding:20px 18px;margin-top:14px;text-align:center"><div style="font-size:38px">⭐</div><h3 style="margin-top:6px">${esc(f[1])} is Premium</h3><p class="sub" style="margin:6px auto 14px;max-width:34ch">${esc(f[2])}</p><button class="btn gold" data-prem="${why}">Unlock Premium</button></div>`;}
 function go(v,opts={}){
   // page changes cross-fade with the view-transition API where the phone supports it
   if(opts.vt&&!opts.noVT&&v!==currentView&&document.startViewTransition&&!matchMedia("(prefers-reduced-motion: reduce)").matches&&!document.body.classList.contains("sheet-open")){
@@ -1847,13 +2185,13 @@ function renderHome(){
 
   const shortPd=sortedPaydays().filter(p=>p.date>=today&&getPaydaySpare(p)<-0.005);
   const warn=shortPd.length?`<button class="minus-warn" id="minusWarn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg><span><strong>${shortPd.length===1?`${esc(shortPd[0].name)} (${fmtDayMonth(shortPd[0].date)}) goes ${fmtMoney(-getPaydaySpare(shortPd[0]))} into minus`:`${shortPd.length} paydays go into minus`}</strong><br>No overdraft — tap to move an outgoing</span></button>`:"";
-  const miscStrip=miscHomeCard()+spendsCard();
+  const miscStrip=miscHomeCard()+lizCard()+spendsCard();
   el.innerHTML=lead+warn+miscStrip+`<div class="home-grid"><div>${rail}</div><div>${tiles}${bankCard}${payCard}</div></div>`;
   el.querySelectorAll(".env").forEach(b=>b.onclick=()=>{const p=state.paydays.find(x=>x.id===b.dataset.pd);if(!p)return;selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);setTimeout(()=>roomHint(p),450);});
   const mw=$("#minusWarn");if(mw)mw.onclick=()=>{if(shortPd.length===1){const p=shortPd[0];selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);return;}
     const b=openSheet(`<h3>Paydays in minus</h3><p class="sub">There's no overdraft, so move or shrink an outgoing on each.</p><div style="margin-top:8px">${shortPd.map(p=>`<button class="menu-item" data-go="${esc(p.id)}"><span class="cal-dot" style="background:var(--bad)"></span><span style="flex:1">${fmtShortDate(p.date)} · ${esc(p.name)}</span><span class="num neg">${fmtMoney(getPaydaySpare(p))}</span></button>`).join("")}</div>`);
     b.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{const p=state.paydays.find(y=>y.id===x.dataset.go);closeSheet();selectedMonth=ymOf(p);openPaydays.add(p.id);go("paydays");scrollToPayday(p.id);});};
-  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);
+  const cm=$("#cMisc");if(cm)cm.onclick=miscCentre;const cs=$("#cSpends");if(cs)cs.onclick=()=>maybeAskSpends(true);const lz=$("#lzSend");if(lz)lz.onclick=sendReviewPack;const lo=$("#lzOpen");if(lo)lo.onclick=()=>{const l=lizSentRecently();if(l)lizReviewSheet(l.id);};
   $("#tBills").onclick=()=>billsSheet(due,horizon);$("#tFund").onclick=fundSheet;$("#cBank").onclick=()=>go("bank");$("#cPay").onclick=bnplSheet;
   const r=$("#rail");const ni=r&&(r.querySelector(".is-next")||r.querySelector(".env:not(.past)"));if(ni){const prev=ni.previousElementSibling?114:0;r.scrollLeft+=ni.getBoundingClientRect().left-r.getBoundingClientRect().left-16-prev;}
 }
@@ -1987,16 +2325,19 @@ const MISC_DEFAULT_RULES={on:true,levels:[
   {name:"Approval",count:0,amount:150,receipt:true,statement:true,ok:true,consequence:""},
   {name:"Over £500",count:0,amount:500,receipt:true,statement:true,ok:true,consequence:""}]};
 function miscRules(){const m=state&&state.miscRules;if(!m||!Array.isArray(m.levels)||m.levels.length!==5)return MISC_DEFAULT_RULES;return m;}
+function thirdName(){const m=state&&state.miscRules;return (m&&m.thirdName||"").trim();}
 function miscOn(){return miscRules().on!==false;}
 function miscCustom(){return !!(state&&state.miscRules);}
 function ruleTrigger(L){const a=[];if(L.count>0)a.push(`${L.count} Misc`);if(L.amount>0)a.push(`£${L.amount}${L.count>0?"":" unbudgeted"}`);return a.join(" or ")||"—";}
-function ruleAsks(L,prev){const a=["Say what it was for and why it wasn't in the budget"];if(L.receipt)a.push("a photo of the receipt");if(L.statement)a.push("a bank statement for the account it came out of — the app checks it for anything else missing");if(L.ok)a.push("the other person has to approve it");
+function ruleAsks(L,prev){const a=["Say what it was for and why it wasn't in the budget"];if(L.receipt)a.push("a photo of the receipt");if(L.statement)a.push("a bank statement for the account it came out of — the app checks it for anything else missing");if(L.ok)a.push("the other person has to approve it");if(L.third&&thirdName())a.push(`${thirdName()} has to approve it too`);
   let t=a.length>1?`${a[0]}, plus ${a.slice(1).join(", and ")}.`:a[0]+".";return t;}
 let MISC_LEVELS=[],MISC_SHORT=[];
 function buildMiscLevels(){const R=miscRules();
-  MISC_LEVELS=[{n:0,name:"All clear",color:MISC_COLORS[0],up:"",asks:"Nothing — keep it that way.",need:{}},...R.levels.map((L,i)=>({n:i+1,name:L.name||`Level ${i+1}`,color:MISC_COLORS[i+1],up:ruleTrigger(L),asks:ruleAsks(L),need:{receipt:!!L.receipt,statement:!!L.statement,ok:!!L.ok},consequence:L.consequence||"",count:+L.count||0,amount:+L.amount||0}))];
+  MISC_LEVELS=[{n:0,name:"All clear",color:MISC_COLORS[0],up:"",asks:"Nothing — keep it that way.",need:{}},...R.levels.map((L,i)=>({n:i+1,name:L.name||`Level ${i+1}`,color:MISC_COLORS[i+1],up:ruleTrigger(L),asks:ruleAsks(L),need:{receipt:!!L.receipt,statement:!!L.statement,ok:!!L.ok,third:!!(L.third&&thirdName())},consequence:L.consequence||"",count:+L.count||0,amount:+L.amount||0}))];
   MISC_SHORT=MISC_LEVELS.map((x,i)=>{if(!i)return "";const pr=MISC_LEVELS[i-1].need||{};const add=[];if(x.need.receipt&&!pr.receipt)add.push("receipt");if(x.need.statement&&!pr.statement)add.push("statement");if(x.need.ok&&!pr.ok)add.push("OK");
-    if(i===1)return x.consequence?"Say why +":"Say why";return add.length?"+ "+add.join(", "):x.consequence?"+ rule":"Same";});
+    if(x.need.third&&!pr.third)add.push("3rd party");
+    if(i===1)return "Say why"+(add.length?" + "+add.join(", "):x.consequence?" +":"");return add.length?"+ "+add.join(", "):x.consequence?"+ rule":"Same";});
+  if(!miscCustom()&&typeof LIZ_OFF!=="undefined"&&!LIZ_OFF){Object.assign(MISC_LEVELS[5],{name:"Accountant review",asks:"As level 4, plus the budget export and bank statements go to Liz MacDonald (certified accountant) — Matt sends them on Messenger."});MISC_SHORT[5]="+ to Liz";}
   MISC_START=(state&&state.miscRules&&state.miscRules.start)||"2026-12-15";}
 buildMiscLevels();
 const MISC_ICONS=["✅","⚠️","🧾","🏦","🚨","🛑"];
@@ -2038,7 +2379,7 @@ const MISC_TELLS_DEFAULT=[
   a=>`Again? Another ${a} outside the budget. Receipts from now on.`,
   a=>`This is getting silly. ${a} more, unplanned. Get the bank statement out.`,
   a=>`That's well over £150 unbudgeted now. ${a} more — this needs the other one's OK.`,
-  a=>`Level 5 warning. Over £500 unbudgeted. ${a} more.`];
+  a=>(typeof LIZ_OFF!=="undefined"&&!LIZ_OFF)?`Level 5 warning. Over £500 unbudgeted. ${a} more — the budget and bank statements are going to Liz MacDonald for review.`:`Level 5 warning. Over £500 unbudgeted. ${a} more.`];
 function miscTell(lvl,a){if(!miscCustom())return MISC_TELLS_DEFAULT[lvl](a);
   return lvl?`Level ${lvl} — ${MISC_LEVELS[lvl].name}. ${a} that wasn't in the budget.`:MISC_TELLS_DEFAULT[0](a);}
 
@@ -2158,6 +2499,234 @@ function addMiscFromStatement(list,by){if(!list.length)return;
     p.expenses.push({id:uid("ex"),label:"Misc",amount:t.abs,done:true,noAcc:true,paidAt:new Date(t.date+"T12:00").getTime(),cat:detectCat(t.desc)==="other"?undefined:detectCat(t.desc),
       misc:{at:new Date(t.date+"T12:00").getTime(),by,level:0,reason:t.why,why:"Found on a bank statement: "+t.desc,fromStatement:true}});});}
 
+/* ---------- level 5: the review pack for Liz ---------- */
+const LIZ="Liz MacDonald";const MESSENGER="com.facebook.orca";
+function budgetCSV(days=90){const q=v=>{v=v===undefined||v===null?"":String(v);return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v;};
+  const from=addDaysISO(getTodayISO(),-days),to=addDaysISO(getTodayISO(),31);
+  const rows=[["Payday date","Payday","Income","Outgoing","Amount","Paid","Paid on","Category","Whose","Unbudgeted","What for","Why not budgeted","Receipt","Added by"]];
+  sortedPaydays().filter(p=>p.date>=from&&p.date<=to).forEach(p=>p.expenses.forEach(e=>{const m=e.misc||{};
+    rows.push([p.date,p.name,p.income,e.label,effAmt(e).toFixed(2),e.done?"yes":"no",e.paidAt?new Date(e.paidAt).toISOString().slice(0,10):"",CAT_BY_ID[catOf(e)].label,e.who||"Joint",isMiscLabel(e.label)?"yes":"",m.reason||"",m.why||"",m.receipt?"yes":(m.noReceipt?"none: "+m.noReceipt:""),m.by||""]);}));
+  return rows.map(r=>r.map(q).join(",")).join("\n");}
+function lizMessage(){const sc=miscScore();const list=sc.recent.slice(-8);
+  return `Hi Liz 👋\n\nHope you're well. Our budget app has put us on level 5 for unbudgeted spending, so we're sending everything to you for a review as agreed.\n\nIn the last 30 days: ${sc.count} unbudgeted payment${sc.count===1?"":"s"} totalling ${fmtMoney(sc.sum)}.\n${list.map(x=>`• ${new Date(x.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})} — ${fmtMoney(effAmt(x.e))}${x.e.misc&&x.e.misc.reason?` (${x.e.misc.reason}${x.e.misc.by?", "+x.e.misc.by:""})`:""}`).join("\n")}\n\nAttached: the budget export (last 90 days and the month ahead, with what each unbudgeted spend was for) and our bank statements.\n\nCould you have a look when you get a chance and let us know what you think we should change?\n\nThanks,\nMatt & Sev`;}
+async function rawFile(path){const r=await fetch(`${GITHUB_API}/repos/${GITHUB_REPO}/contents/${path}`,{headers:{"Accept":"application/vnd.github.raw","Authorization":"Bearer "+gh.token},cache:"no-store"});
+  if(!r.ok)throw new Error("Couldn't download "+path.split("/").pop());return await fileOpen(path,b64e(new Uint8Array(await r.arrayBuffer())));}
+function pendingReviews(){if(LIZ_OFF)return [];return miscEvents().filter(x=>x.e.misc&&x.e.misc.review&&x.e.misc.review.status!=="sent");}
+function sendReviewPack(){if(LIZ_OFF)return;
+  if(settings.who!=="Matt"){toast("Matt sends the review link from his phone");return;}
+  csvGate(sendLizLink);}
+/* ---------- the review link for Liz ----------
+   Everything she needs is scrambled with a key that only goes in the link, and kept on a hidden branch of the
+   public repo. She sends her conclusion back as a reply link (also scrambled with the same key); tapping it on
+   either phone files her review, notifies you both, and — if she asked for anything or needs more time — keeps
+   the link open and lets you upload what she asked for, which then appears on her side. */
+const PUBLIC_REPO="Matty77o/BudgetApp",LIZ_TTL=24*36e5;
+const LIZ_OUTCOMES={clear:{label:"Completed — no issues",short:"No issues",icon:"✅",color:"var(--good)"},
+  issues:{label:"Completed — with issues",short:"With issues",icon:"⚠️",color:"#FFB547"},
+  incomplete:{label:"Not completed yet",short:"Needs more time",icon:"⏳",color:"#59C2FF"}};
+function lizLinksAll(){return (state.reviews||[]).filter(r=>/^liz_/.test(r.id)).sort((a,b)=>b.at-a.at);}
+function lizLinks(){return lizLinksAll();}
+function lizSentRecently(){return lizLinksAll().filter(l=>!l.test)[0]||null;}
+function lizReplies(linkId){return (state.reviews||[]).filter(r=>r.kind==="lizreply"&&r.linkId===linkId).sort((a,b)=>a.at-b.at);}
+function lizUploads(linkId){return (state.reviews||[]).filter(r=>r.kind==="lizupload"&&r.linkId===linkId).sort((a,b)=>a.at-b.at);}
+const INBOX_REPO="Matty77o/BudgetApp-Inbox";
+function inboxCfg(){return (state.reviews||[]).find(r=>r.id==="lizinbox"&&r.token)||null;}
+function lizLive(l){return l&&Date.now()<(l.expires||l.at+LIZ_TTL)&&l.status!=="closed";}
+async function buildLizReview(link,onp){const say=t=>onp&&onp(t);const sc=miscScore();const L=MISC_LEVELS[sc.level];const t=getTodayISO();
+  const files=[];const addFile=async(path,name,mime,extra)=>{try{const q=pendingReceipts().find(r=>r.path===path);files.push({name,mime:mime||"image/jpeg",b64:q?q.data.split(",")[1]:await rawFile(path),...(extra||{})});return files.length-1;}catch(e){return null;}};
+  const misc=[];
+  for(const x of miscEvents().filter(y=>y.at>=Date.now()-60*864e5)){const m=x.e.misc||{};say(`Getting receipts… ${misc.length+1}`);
+    misc.push({at:x.at,amount:effAmt(x.e),reason:m.reason||x.e.label,why:m.why||"",by:m.by||x.e.who||"",acc:x.e.acc?accName(ACCOUNTS.find(a=>a.id===x.e.acc)):"",level:m.level||0,ok:m.okBy||"",noReceipt:m.noReceipt||"",
+      receipt:m.receipt?await addFile(m.receipt,`Receipt ${new Date(x.at).toLocaleDateString("en-GB")} ${fmtMoney(effAmt(x.e))}`,"image/jpeg"):null});}
+  for(const x of miscEvents())for(const f of ((x.e.misc&&x.e.misc.review&&x.e.misc.review.files)||[])){say(`Getting statements…`);await addFile(f.path,f.name,f.mime);}
+  const uploads=[];for(const u of link?lizUploads(link.id):[]){say("Getting what Liz asked for…");const i=await addFile(u.path,u.name,u.mime,{requested:true});if(i!=null)uploads.push({file:i,name:u.name,request:u.request||"",note:u.note||"",at:u.at,by:u.by});}
+  const ym=t.slice(0,7),month=monthPaydays(ym);const tot=f=>r2(month.reduce((a,p)=>a+p.expenses.filter(f).reduce((b,e)=>b+effAmt(e),0),0));
+  const pds=sortedPaydays().filter(p=>p.date>=addDaysISO(t,-45)&&p.date<=addDaysISO(t,31));
+  return {v:2,created:link?link.at:Date.now(),updated:Date.now(),expires:link?link.expires:Date.now()+LIZ_TTL,by:link?link.by:(settings.who||"Matt"),day:t,
+    level:{level:sc.level,name:L.name,count:sc.count,sum:sc.sum,colors:Object.fromEntries(MISC_LEVELS.map(x=>[x.n,x.color]))},
+    month:{income:r2(month.reduce((a,p)=>a+(Number(p.income)||0),0)),out:tot(e=>!isMiscLabel(e.label)),misc:tot(e=>isMiscLabel(e.label)),spare:r2(month.reduce((a,p)=>a+getPaydaySpare(p),0))},
+    bank:ACCOUNTS.map(a=>{const r=bankRec(a.id);return r?{name:accName(a),amount:r2(r.amount)}:null;}).filter(Boolean),
+    bankLog:state.bankLog.filter(x=>x.at>=Date.now()-60*864e5).sort((a,b)=>b.at-a.at).slice(0,150).map(x=>({acc:accName(ACCOUNTS.find(a=>a.id===x.acc)),amount:x.amount,at:x.at,why:x.why||""})),
+    paydays:pds.map(p=>({name:p.name,date:p.date,income:Number(p.income)||0,spare:getPaydaySpare(p),items:p.expenses.map(e=>({label:e.label,amount:effAmt(e),done:!!e.done,misc:isMiscLabel(e.label),cat:CAT_BY_ID[catOf(e)].label,acc:e.acc?accName(ACCOUNTS.find(a=>a.id===e.acc)):""}))})),
+    payLater:PROVIDERS.map(pr=>{const L=bnplLimit(pr.id);return {name:pr.name,limit:L?L.limit:null,available:bnplAvailable(pr.id),owed:bnplOwed(pr.id),planned:bnplPlanned(pr.id),
+      purchases:bnplPurchases().filter(g=>g.prov===pr.name).map(g=>({item:g.item||pr.name,paid:g.paid,count:g.count,left:g.left,next:g.next,ends:g.ends})),
+      instalments:sortedPaydays().flatMap(p=>p.expenses.filter(e=>pr.re.test(e.label||"")).map(e=>({date:p.date,label:e.label,amount:effAmt(e),done:!!e.done}))).filter(x=>x.date>=addDaysISO(t,-45))};}),
+    savings:{accounts:ACCOUNTS.filter(a=>a.savings).map(a=>{const r=bankRec(a.id);return {name:accName(a),amount:r?r2(r.amount):0};}),
+      fund:emergencyFund(),fundItems:sortedPaydays().flatMap(p=>p.expenses.filter(e=>isFundBill(e)||catOf(e)==="save").map(e=>({date:p.date,payday:p.name,label:e.label,amount:effAmt(e),done:!!e.done}))).filter(x=>x.date>=addDaysISO(t,-60)).slice(0,60),
+      goals:state.goals.map(g=>{const st=goalStats(g);return {name:g.name,target:Number(g.target)||0,saved:r2(st.saved||0),planned:r2(st.planned||0),reach:st.reach||null,deadline:g.deadline||null};})},
+    misc,files,uploads,csv:budgetCSV(),inbox:inboxCfg()?{repo:INBOX_REPO,token:inboxCfg().token}:null,
+    replies:link?lizReplies(link.id).map(r=>({outcome:r.outcome,comments:r.comments,findings:r.findings||[],requests:r.requests||[],name:r.name,at:r.at,receivedAt:r.receivedAt,receivedBy:r.receivedBy})):[]};}
+/* put (or refresh) the scrambled review on its hidden branch */
+async function uploadLizReview(link,data){const R=`/repos/${PUBLIC_REPO}`,J={"Content-Type":"application/json"};
+  const sealed=await sealBytes(new TextEncoder().encode(JSON.stringify(data)),await rawKey(b64ud(link.key)));
+  const blob=await ghApi(`${R}/git/blobs`,{method:"POST",headers:J,body:JSON.stringify({encoding:"base64",content:b64e(sealed)})});
+  const tree=await ghApi(`${R}/git/trees`,{method:"POST",headers:J,body:JSON.stringify({tree:[{path:"review.bin",mode:"100644",type:"blob",sha:blob.sha}]})});
+  let parent=null;try{parent=(await ghApi(`${R}/git/ref/heads/review-${link.id}`)).object.sha;}catch(e){}
+  const cm=await ghApi(`${R}/git/commits`,{method:"POST",headers:J,body:JSON.stringify({message:"Shared review",tree:tree.sha,parents:parent?[parent]:[]})});
+  if(parent)await ghApi(`${R}/git/refs/heads/review-${link.id}`,{method:"PATCH",headers:J,body:JSON.stringify({sha:cm.sha,force:true})});
+  else await ghApi(`${R}/git/refs`,{method:"POST",headers:J,body:JSON.stringify({ref:`refs/heads/review-${link.id}`,sha:cm.sha})});}
+async function sendLizLink(){if(LIZ_OFF)return toast("Liz's review is turned off");
+  if(!gh.token)return toast("Sign in first");
+  const b=openSheet(`<div style="font-size:34px">🔗</div><h3>Making Liz's review link</h3><p class="sub">Packing up the budget, unbudgeted spending, receipts and statements, and scrambling it with a key that only goes in the link.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
+  const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
+  try{const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
+    const link={id:"liz_"+id,lid:id,choice:"sent",by:settings.who||"Matt",at:Date.now(),expires:Date.now()+LIZ_TTL,key:b64u(key),status:"open"};
+    const data=await buildLizReview(null,say);data.created=link.at;data.expires=link.expires;
+    say("Locking it and uploading…");await uploadLizReview({...link,id},data);
+    const url=`https://matty77o.github.io/BudgetApp/#liz=${id}.${link.key}`;
+    const msg=lizMessage().replace(/\n\nEverything is attached[\s\S]*$/,"")+`\n\nHere's a read-only link to everything — the budget, the unbudgeted spending, receipts and statements, with charts. It's best on a laptop. When you're done, the "Review conclusion" tab lets you send us your findings. The link works for 24 hours (longer if you need more time or ask us for anything):\n${url}\n\nThanks so much,\nMatt & Sev`;
+    commit(()=>{const ids=new Set(pendingReviews().map(x=>x.e.id));state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.has(e.id)&&e.misc&&e.misc.review){e.misc.review.status="sent";e.misc.review.sentAt=Date.now();}}));
+      state.reviews.push(link);},null,false,`${settings.who||"Matt"} sent Liz a 24-hour review link`);
+    closeSheet(true);copyText(msg);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);
+    const c=openSheet(`<div style="font-size:34px">📤</div><h3>Send it to Liz on Messenger</h3><p class="sub">Messenger should be open with the message and link. Pick Liz and send. (It's copied too, if you need to paste it.)</p>
+      <div class="panel" style="padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto">${esc(msg)}</div>
+      <div class="sheet-foot"><button class="btn ghost" id="lzAgain">Open Messenger again</button><button class="btn gold" id="lzDone">Done</button></div>`,{tall:true});
+    c.querySelector("#lzAgain").onclick=()=>{copyText(msg);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,msg);};
+    c.querySelector("#lzDone").onclick=()=>{closeSheet();renderAll();};
+  }catch(e){closeSheet(true);toast("Couldn't make the link — "+(e.message||"try again"));}}
+/* Liz's reply link was tapped */
+async function inflate(u8){const s=new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate"));return new Uint8Array(await new Response(s).arrayBuffer());}
+async function acceptLizReply(tok){
+  const i=(tok||"").indexOf(".");const lid=tok.slice(0,i),ct=tok.slice(i+1);const link=lizLinksAll().find(l=>l.lid===lid);
+  const fail=t=>{const b=openSheet(`<div style="font-size:34px">📝</div><h3>Couldn't open Liz's review</h3><p class="sub">${esc(t)}</p><div class="sheet-foot"><button class="btn gold wide" id="lrX">OK</button></div>`);b.querySelector("#lrX").onclick=()=>closeSheet();};
+  if(!link)return fail("This phone doesn't know that review link yet — sync, then tap Liz's link again.");
+  let r;try{r=JSON.parse(new TextDecoder().decode(await inflate(await openBytes(b64ud(ct),await rawKey(b64ud(link.key))))));}catch(e){return fail("The link looks incomplete — ask Liz to copy the whole link again.");}
+  await fileLizReply(link,r,"");lizReviewSheet(link.id);}
+/* file one of Liz's conclusions (from her reply drop box, or a reply link) */
+async function fileLizReply(link,r,src){const lid=link.lid;
+  const rid=`lizr_${lid}_${r.at}`;
+  if(!(state.reviews||[]).some(x=>x.id===rid)){const O=LIZ_OUTCOMES[r.outcome]||LIZ_OUTCOMES.incomplete;
+    const ext=r.outcome==="clear"?Math.max(link.expires,Date.now()+6*36e5):r.outcome==="issues"?Date.now()+7*864e5:Date.now()+48*36e5;
+    commit(()=>{state.reviews.push({id:rid,kind:"lizreply",src,linkId:link.id,outcome:r.outcome,comments:r.comments,findings:r.findings||[],requests:r.requests||[],name:r.name||"Liz",at:r.at,receivedAt:Date.now(),receivedBy:settings.who||""});
+      const l=state.reviews.find(x=>x.id===link.id);l.expires=ext;l.status=r.outcome==="clear"?"done":"open";
+      state.activity.push({id:uid("a"),at:Date.now(),who:"Liz",kind:link.test?"lizt":"liz",text:`${link.test?"(Test) ":""}Liz's review: ${O.label}. “${(r.comments||"").slice(0,160)}${(r.comments||"").length>160?"…":""}”${(r.requests||[]).length?` · asked for ${r.requests.length} thing${r.requests.length===1?"":"s"}`:""}`});},
+      `Liz's review is in — ${O.short}`,false,"");
+    notifyAdjustments();
+    if(gh.token)uploadLizReview({...link,id:lid,expires:ext},await buildLizReview({...link,expires:ext})).catch(()=>{});
+    return true;}
+  return false;}
+/* pick up anything Liz has sent — checked after every sync and when the app opens */
+async function pollLizInbox(){if(LIZ_OFF)return;const cfg=inboxCfg();if(!cfg)return;
+  const H={Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json"};let got=0;
+  for(const link of lizLinksAll()){if(!link.key||link.removed||Date.now()>(link.expires||0)+7*864e5)continue;
+    let list=[];try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}/contents/replies/${link.lid}?t=${Date.now()}`,{headers:H,cache:"no-store"});if(!r.ok)continue;list=await r.json();}catch(e){continue;}
+    const done=new Set((state.reviews||[]).filter(x=>x.kind==="lizreply").map(x=>x.src));
+    for(const f of list){if(done.has(f.path))continue;
+      try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}/contents/${f.path}`,{headers:{...H,Accept:"application/vnd.github.raw"},cache:"no-store"});if(!r.ok)continue;
+        const rep=JSON.parse(new TextDecoder().decode(await inflate(await openBytes(new Uint8Array(await r.arrayBuffer()),await rawKey(b64ud(link.key))))));
+        if(await fileLizReply(link,rep,f.path))got++;}catch(e){}}}
+  if(got){const l=lizSentRecently();setTimeout(()=>{if(!$("#sheet").classList.contains("on")&&l)lizReviewSheet(l.id);},600);}}
+/* one-off: the drop box key, so Liz's page can leave her conclusion where the app picks it up */
+function inboxSetup(){const has=!!inboxCfg();
+  const b=openSheet(`<div style="font-size:34px">📥</div><h3>Let Liz's reviews come straight in</h3>
+    <p class="sub">Liz's page needs a key that can only drop files into one private repo, <b>BudgetApp-Inbox</b> (already made). Her conclusion is scrambled before it's dropped there, and the app picks it up by itself.</p>
+    <ol style="font-size:13.5px;line-height:1.6;padding-left:20px;margin:12px 0">
+      <li>On GitHub: Settings → Developer settings → Fine-grained tokens → <b>Generate new token</b>.</li>
+      <li>Name it “Liz inbox”, expiry 1 year. Repository access: <b>Only select repositories → BudgetApp-Inbox</b>.</li>
+      <li>Permissions → Repository → <b>Contents: Read and write</b>. Nothing else.</li>
+      <li>Generate, copy it, and paste it here.</li></ol>
+    <div class="field"><label for="ibTok">Token</label><input class="inp" id="ibTok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" style="font-family:ui-monospace,monospace"></div>
+    <p class="note" id="ibMsg">${has?"✓ Already set up — paste a new one to replace it.":""}</p>
+    <div class="sheet-foot"><button class="btn ghost" id="ibX">Cancel</button><button class="btn gold" id="ibGo">Check &amp; save</button></div>`,{tall:true});
+  b.querySelector("#ibX").onclick=()=>closeSheet();
+  b.querySelector("#ibGo").onclick=async()=>{const t=b.querySelector("#ibTok").value.trim();const msg=b.querySelector("#ibMsg");if(!/^(github_pat_|ghp_)/.test(t)){msg.innerHTML='<span class="neg">That doesn\'t look like a GitHub token.</span>';return;}
+    msg.textContent="Checking…";try{const r=await fetch(`${GITHUB_API}/repos/${INBOX_REPO}`,{headers:{Authorization:"Bearer "+t}});const j=await r.json();
+      if(!r.ok)throw new Error(r.status===404?"It can't see BudgetApp-Inbox — check repository access":"GitHub said no");
+      if(j.permissions&&!j.permissions.push)throw new Error("It can read but not write — set Contents to Read and write");
+      commit(()=>{state.reviews=state.reviews.filter(x=>x.id!=="lizinbox");state.reviews.push({id:"lizinbox",token:t,at:Date.now(),by:settings.who||""});},"Liz's reviews will now come straight in",false,`${settings.who||"Someone"} set up Liz's review drop box`);
+      closeSheet(true);renderMore();}catch(e){msg.innerHTML=`<span class="neg">${esc(e.message)}</span>`;}};}
+/* what Liz said, what she asked for, and uploading it */
+function lizReviewSheet(linkId){const link=lizLinksAll().find(l=>l.id===linkId)||lizSentRecently();if(!link)return;
+  const reps=lizReplies(link.id),last=reps[reps.length-1],ups=lizUploads(link.id);
+  const reqs=last&&last.requests||[];const O=last&&(LIZ_OUTCOMES[last.outcome]||LIZ_OUTCOMES.incomplete);
+  const b=openSheet(`<div class="faint" style="font-size:13px">Review link sent ${new Date(link.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · ${lizLive(link)?`open until ${new Date(link.expires).toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}`:"closed"}</div>
+    ${last?`<div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="font-size:28px">${O.icon}</span><h3 style="margin:0">${esc(O.label)}</h3></div>
+      <div class="panel" style="padding:14px 16px;margin-top:12px;white-space:pre-wrap;font-size:14px;line-height:1.55">${esc(last.comments)}<div class="faint" style="font-size:12.5px;margin-top:10px">— ${esc(last.name||"Liz")}, ${new Date(last.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div>
+      ${(last.findings||[]).length?`<div class="ins-h" style="margin-top:16px">Findings</div>${last.findings.map(f=>`<div class="panel" style="padding:12px 14px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:10px"><strong>${esc(f.title)}</strong><span style="flex:none;align-self:flex-start;display:inline-block;white-space:nowrap;line-height:1.2;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:800;background:${f.sev==="high"?"color-mix(in srgb,var(--bad) 22%,transparent)":f.sev==="medium"?"color-mix(in srgb,#FFB547 22%,transparent)":"var(--surface-3)"};color:${f.sev==="high"?"var(--bad)":f.sev==="medium"?"#FFB547":"var(--muted)"}">${({high:"High",medium:"Medium",low:"Low"})[f.sev]||"Low"} priority</span></div>${f.advice?`<div class="faint" style="font-size:13px;margin-top:4px">${esc(f.advice)}</div>`:""}</div>`).join("")}`:""}
+      ${reqs.length?`<div class="ins-h" style="margin-top:16px">Liz asked for</div>${reqs.map((q,i)=>{const got=ups.filter(u=>u.request===q);return `<div class="panel" style="padding:12px 14px;margin-top:8px;display:flex;gap:10px;align-items:center"><span style="flex:1;min-width:0"><strong>${esc(q)}</strong>${got.length?`<br><span class="faint" style="font-size:12.5px">✓ Sent ${got.map(u=>esc(u.name)).join(", ")}</span>`:""}</span><label class="btn sm ${got.length?"ghost":"gold"}" style="cursor:pointer">${got.length?"Add more":"Upload"}<input type="file" accept="image/*,application/pdf" data-req="${i}" hidden></label></div>`;}).join("")}`:""}
+      ${reps.length>1?`<div class="ins-h" style="margin-top:16px">Earlier</div>${reps.slice(0,-1).reverse().map(r=>`<div class="faint" style="font-size:13px;margin-top:6px">${(LIZ_OUTCOMES[r.outcome]||{}).icon||""} ${esc((LIZ_OUTCOMES[r.outcome]||{}).label||"")} · ${new Date(r.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}: ${esc(r.comments.slice(0,120))}</div>`).join("")}`:""}`
+    :`<h3 style="margin-top:8px">Waiting for Liz</h3><p class="sub">When she sends her review conclusion, tap the link she sends you and it'll appear here.</p>`}
+    <div class="sheet-foot">${ups.length&&settings.who==="Matt"?`<button class="btn ghost" id="lrTell">Tell Liz it's uploaded</button>`:""}<button class="btn gold" id="lrOk">Done</button></div>`,{tall:true});
+  b.querySelector("#lrOk").onclick=()=>{closeSheet();renderAll();};
+  const tell=b.querySelector("#lrTell");if(tell)tell.onclick=()=>{const t=`Hi Liz — we've uploaded what you asked for. It's on the same link, in the Review conclusion tab (refresh the page if it's open).`;copyText(t);if(native("shareTextTo"))window.BudgetNative.shareTextTo(MESSENGER,t);};
+  b.querySelectorAll("[data-req]").forEach(inp=>inp.onchange=async ev=>{const f=ev.target.files[0];if(!f)return;const q=reqs[+inp.dataset.req];
+    toast("Uploading for Liz…");try{const dataUrl=f.type.startsWith("image/")?await compressImage(f):await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});
+      const path=await saveReceipt(dataUrl,`reviews/${link.lid}/${Date.now()}-${(f.name||"file").replace(/[^A-Za-z0-9 ._-]/g,"_")}`);
+      commit(()=>{state.reviews.push({id:uid("lzu"),kind:"lizupload",linkId:link.id,request:q,name:f.name||"File",mime:f.type||"image/jpeg",path,at:Date.now(),by:settings.who||""});
+        const l=state.reviews.find(x=>x.id===link.id);l.expires=Math.max(l.expires,Date.now()+72*36e5);l.status="open";},null,false,`${settings.who||"Someone"} uploaded “${f.name}” for Liz (${q})`);
+      const l=lizLinksAll().find(x=>x.id===link.id);await uploadLizReview({...l,id:l.lid},await buildLizReview(l));
+      toast("Uploaded — it's on Liz's link now");closeSheet(true);setTimeout(()=>lizReviewSheet(link.id),200);}
+    catch(e){toast("Couldn't upload — "+(e.message||"try again"));}});}
+/* links are taken down once they've run out (whoever syncs) */
+async function tidyLizLinks(){if(!gh.token)return;
+  for(const l of lizLinksAll()){if((!LIZ_OFF&&lizLive(l))||l.removed)continue;
+    try{await ghApi(`/repos/${PUBLIC_REPO}/git/refs/heads/review-${l.lid}`,{method:"DELETE"});}catch(e){if(e.status!==404&&e.status!==422)continue;}
+    commit(()=>{const x=state.reviews.find(y=>y.id===l.id);if(x)x.removed=true;},null,false,"");}}
+/* level 5 (or an open review): a card that can't be dismissed */
+function lizCard(){if(LIZ_OFF)return "";const sc=miscScore();const me=settings.who||"";const last=lizSentRecently();const live=lizLive(last);
+  if(sc.level<5&&!live)return "";
+  const reps=last?lizReplies(last.id):[],rep=reps[reps.length-1],O=rep&&(LIZ_OUTCOMES[rep.outcome]||LIZ_OUTCOMES.incomplete);
+  const todo=rep&&rep.outcome==="issues"?(rep.requests||[]).filter(q=>!lizUploads(last.id).some(u=>u.request===q)).length:0;
+  const text=rep?`${O.icon} <strong>${esc(O.label)}</strong> — “${esc(rep.comments.slice(0,110))}${rep.comments.length>110?"…":""}”${todo?`<br><span style="color:var(--bad)">${todo} thing${todo===1?"":"s"} Liz asked for still to send</span>`:""}`
+    :live?`Link sent ${new Date(last.at).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})} by ${esc(last.by)} — open until ${new Date(last.expires).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"})}. Waiting for her conclusion.`
+    :`${fmtMoney(sc.sum)} unbudgeted in 30 days. Send Liz a read-only link to everything — it works for 24 hours.`;
+  return `<div class="panel" id="cLiz" style="margin:12px 0 4px;padding:16px 18px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,${rep?O.color:"var(--bad)"} 60%,transparent)">
+    <div style="display:flex;gap:12px;align-items:flex-start"><span style="font-size:26px;flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,${rep?O.color:"var(--bad)"} 18%,transparent)">🧾</span>
+      <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:16px">${rep?"Liz's review":"Level 5 — Liz needs to review it"}</div>
+      <div class="faint" style="font-size:13px;line-height:1.5;margin-top:4px">${text}</div></div></div>
+    <div style="display:flex;gap:8px;margin-top:14px">${last?`<button class="btn ghost" id="lzOpen" style="flex:1">${rep?"Open review":"Review status"}</button>`:""}
+    ${me==="Matt"&&sc.level>=5?`<button class="btn ${live?"ghost":"gold"}" id="lzSend" style="flex:1">${live?"Send a new link":"Send to Liz"}</button>`:me!=="Matt"&&!live?`<p class="note" style="margin:0;align-self:center">Matt's phone sends it to Liz on Messenger.</p>`:""}</div></div>`;}
+/* Matt's phone only: try the whole thing without being on level 5 */
+async function testLizLink(){if(LIZ_OFF)return;if(settings.who!=="Matt")return;if(!gh.token)return toast("Sign in first");
+  const b=openSheet(`<div style="font-size:34px">🧪</div><h3>Making a test review link</h3><p class="sub">Same as Liz's, marked as a test. Nothing is marked as sent and it won't count as a review.</p><p class="note" id="lzMsg" style="margin-top:12px">Starting…</p>`,{locked:true});
+  const say=t=>{const x=b.querySelector("#lzMsg");if(x)x.textContent=t;};
+  try{const key=crypto.getRandomValues(new Uint8Array(32)),id=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>CODE_ABC[x&31]).join("").toLowerCase();
+    const link={id:"liz_"+id,lid:id,choice:"sent",test:true,by:"Matt",at:Date.now(),expires:Date.now()+LIZ_TTL,key:b64u(key),status:"open"};
+    const data=await buildLizReview(null,say);data.created=link.at;data.expires=link.expires;data.test=true;
+    say("Locking it and uploading…");await uploadLizReview({...link,id},data);
+    commit(()=>state.reviews.push(link),null,false,"Matt made a test review link");
+    const url=`https://matty77o.github.io/BudgetApp/#liz=${id}.${link.key}`;closeSheet(true);
+    const c=openSheet(`<div style="font-size:34px">🧪</div><h3>Test link ready</h3><p class="sub">Open it on a laptop or in your phone's browser to see exactly what Liz sees. Try the Review conclusion tab too — tapping the reply link it gives you files it here as a test. It stops working in 24 hours.</p>
+      <div class="panel" style="padding:12px;margin-top:10px;font-size:12.5px;word-break:break-all">${esc(url)}</div>
+      <div class="sheet-foot"><button class="btn ghost" id="tlCopy">Copy link</button><button class="btn gold" id="tlOpen">Open it</button></div>`,{tall:true});
+    c.querySelector("#tlCopy").onclick=()=>{copyText(url);toast("Copied");};
+    c.querySelector("#tlOpen").onclick=()=>{if(native("openExternal"))window.BudgetNative.openExternal(url);else window.open(url,"_blank");};
+  }catch(e){closeSheet(true);toast("Couldn't make the test link — "+(e.message||"try again"));}}
+
+async function sendReviewPackNow(){if(LIZ_OFF)return;
+  const revs=pendingReviews();const files=[];const day=getTodayISO();
+  toast("Getting the files ready…");
+  files.push({name:`Budget review ${day} - budget.csv`,mime:"text/csv",base64:utf8ToB64(budgetCSV())});
+  for(const x of revs){for(const f of (x.e.misc.review.files||[])){
+    const q=pendingReceipts().find(r=>r.path===f.path);try{files.push({name:`Budget review ${day} - ${f.name}`,mime:f.mime||"application/octet-stream",base64:q?q.data.split(",")[1]:await rawFile(f.path)});}catch(e){toast(e.message+" — try again in a minute");return;}}}
+  // 1) save everything to Matt's Downloads
+  let saved=0;if(native("saveFileBase64"))files.forEach(f=>{try{if(window.BudgetNative.saveFileBase64(f.name,f.mime,f.base64)==="saved")saved++;}catch(e){}});
+  // 2) copy the message and open Messenger with the files attached
+  const msg=lizMessage();copyText(msg);
+  if(native("shareFilesTo"))window.BudgetNative.shareFilesTo(JSON.stringify(files),MESSENGER,msg);
+  const b=openSheet(`<h3>Send it to Liz on Messenger</h3><p class="sub">${saved?`${saved} file${saved===1?"":"s"} saved to Downloads (they start “Budget review ${day}”). `:""}The message is copied — Messenger should open with the files attached. Pick Liz, paste the message if it isn't there, and send.</p>
+    <div class="panel" style="padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto">${esc(msg)}</div>
+    <div class="sheet-foot"><button class="btn ghost" id="rvAgain">Open Messenger again</button><button class="btn gold" id="rvSent">I've sent it</button></div>`,{tall:true});
+  b.querySelector("#rvAgain").onclick=()=>{copyText(msg);if(native("shareFilesTo"))window.BudgetNative.shareFilesTo(JSON.stringify(files),MESSENGER,msg);};
+  b.querySelector("#rvSent").onclick=()=>{closeSheet();commit(()=>{const ids=new Set(revs.map(x=>x.e.id));state.paydays.forEach(p=>p.expenses.forEach(e=>{if(ids.has(e.id)&&e.misc&&e.misc.review){e.misc.review.status="sent";e.misc.review.sentAt=Date.now();}}));},"Marked as sent to Liz",true,`Matt sent the budget review pack to ${LIZ}`);};
+}
+
+/* ---------- 3rd party approval: send the spend, receipt, statements and the budget to someone outside the household ---------- */
+function thirdCsv(){const rows=[["Payday","Date","Outgoing","Amount","Paid"]];sortedPaydays().forEach(p=>p.expenses.forEach(e=>rows.push([p.name,p.date,e.label,effAmt(e).toFixed(2),e.done?"yes":"no"])));
+  return rows.map(r=>r.map(c=>/[",\n]/.test(String(c))?`"${String(c).replace(/"/g,'""')}"`:c).join(",")).join("\n");}
+function sendToThird({amount,what,why,lvl,receipt,statements,count,sum}){const name=thirdName();if(!name)return;const day=getTodayISO();const sc={count,sum};
+  const files=[{name:`Budget ${day}.csv`,mime:"text/csv",base64:utf8ToB64(thirdCsv())}];
+  if(receipt)files.push({name:`Receipt ${day}.jpg`,mime:"image/jpeg",base64:receipt.split(",")[1]});
+  (statements||[]).forEach((st,i)=>{if(st.file)files.push({name:`Statement ${i+1} ${day}${(st.file.name.match(/\.[a-z0-9]+$/i)||[".pdf"])[0]}`,mime:st.file.mime,base64:st.file.base64});});
+  const msg=`Hi ${name},\n\nWe're on level ${lvl} for unbudgeted spending, so this one needs your OK.\n\n${what}: ${fmtMoney(amount)}\nWhy it wasn't budgeted: ${why}\n\nIncluding this one, that's ${sc.count} unbudgeted in the last 30 days, ${fmtMoney(sc.sum)} in all. The budget${receipt?", the receipt":""}${files.length>2||(!receipt&&files.length>1)?" and the bank statement":""} are attached. Can you let us know if it's OK?`;
+  const share=()=>{copyText(msg);if(native("shareFilesTo"))window.BudgetNative.shareFilesTo(JSON.stringify(files),"",msg);else{files.forEach(f=>downloadFile(f.name,f.mime,f.mime==="text/csv"?thirdCsv():Uint8Array.from(atob(f.base64),c=>c.charCodeAt(0))));}};
+  const b=openSheet(`<div style="font-size:34px">📤</div><h3>Send it to ${esc(name)}</h3><p class="sub">${native("shareFilesTo")?"Pick how to send it — the message is copied too, in case it doesn't come across.":"The files are downloading and the message is copied. Send them however you usually talk to them."}</p>
+    <div class="panel" style="padding:12px;margin-top:10px;white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto">${esc(msg)}</div>
+    <div class="sheet-foot"><button class="btn ghost" id="tpAgain">Send again</button><button class="btn gold" id="tpDone">Done</button></div>`,{tall:true});
+  b.querySelector("#tpAgain").onclick=share;b.querySelector("#tpDone").onclick=closeSheet;share();}
+function thirdWaiting(){return miscEvents().filter(x=>x.e.misc&&x.e.misc.third&&x.e.misc.third.status==="waiting");}
+function thirdDecide(id,ok){const me=settings.who||"";let nm="";commit(()=>{state.paydays.forEach(p=>p.expenses.forEach(e=>{if(e.id===id&&e.misc&&e.misc.third){nm=e.misc.third.name;e.misc.third.status=ok?"ok":"no";e.misc.third.decidedAt=Date.now();e.misc.third.by=me;}}));},ok?"Marked as approved":"Marked as not approved",true,`${me||"Someone"} marked ${nm||"the 3rd party"}'s answer: ${ok?"approved":"not approved"}`);}
+
 /* ---------- the gate: has a go, then asks for what this level needs ---------- */
 function miscGate({amount,who,what=""}){return new Promise(resolve=>{
   if(!miscOn()){resolve({at:Date.now(),by:settings.who||who||"",level:0,reason:what||"Misc",why:""});return;}
@@ -2173,7 +2742,9 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     ${NEED.receipt?`<div class="field"><label>Receipt photo</label><input type="file" id="mgRec" accept="image/*" capture="environment" class="inp"><div id="mgRecOut" class="faint" style="font-size:12.5px;margin-top:4px"></div>
       <button class="switch" id="mgNoRec" type="button" style="margin-top:6px"><span class="sw"></span><span>There's no receipt</span></button><input class="inp hidden" id="mgNoRecWhy" placeholder="Why not?" style="margin-top:6px"></div>`:""}
     ${NEED.statement?`<div class="field"><label for="mgAcc">Which account did it come out of?</label><select class="inp" id="mgAcc">${myAccs.map(a=>`<option value="${a.id}">${esc(accName(a))}</option>`).join("")}</select></div><div id="mgSt"></div>`:""}
+    ${NEED.third?`<p class="note">${esc(thirdName())} will have to approve this too. After you add it, the app gets the details ready for you to send them.</p>`:""}
     ${NEED.ok?`<p class="note">${esc(other)} will have to approve this before it clears.</p>`:""}
+    ${(lvl>=5&&!LIZ_OFF)?`<div class="panel" style="padding:14px;margin-top:10px;box-shadow:inset 0 0 0 1.5px #B4232A"><strong>📤 Accountant review</strong><p class="note" style="margin:4px 0 0">Upload statements for all your accounts. They're saved to the shared budget, and ${me==="Matt"?"you'll":"Matt's phone will"} download them with the budget CSV and send them to ${LIZ} on Messenger with a ready-written message.</p><div id="mgSt2"></div></div>`:""}
     <div class="sheet-foot"><button class="btn ghost" id="mgNo">Don't add it</button><button class="btn gold" id="mgGo">Add it</button></div>`,{locked:true,tall:true});
   buzz(60);if(what)b.querySelector("#mgWhat").value=what;
   let receipt=null,receiptRead=null,statements=[];
@@ -2184,9 +2755,9 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     o.innerHTML=rr&&rr.total?(Math.abs(rr.total-amount)>0.05?`<span class="neg">The receipt says ${fmtMoney(rr.total)}, not ${fmtMoney(amount)}. Check the amount.</span>`:`<span class="pos">Receipt says ${fmtMoney(rr.total)} ✓</span>`):"Got the photo (couldn't read a total from it).";};
   const runStatements=async()=>{
     if(!NEED.statement)return true;
-    const first=ACCOUNTS.find(a=>a.id===b.querySelector("#mgAcc").value);const accs=[first];
+    const first=ACCOUNTS.find(a=>a.id===b.querySelector("#mgAcc").value);const accs=(lvl>=5&&!LIZ_OFF)?[first,...myAccs.filter(a=>a!==first)]:[first];
     for(const a of accs){if(statements.some(s=>s.acc===a.id))continue;
-      let host=b.querySelector(`[data-sthost="${a.id}"]`);if(!host){b.querySelector("#mgSt").insertAdjacentHTML("beforeend",`<div data-sthost="${a.id}"></div>`);host=b.querySelector(`[data-sthost="${a.id}"]`);}
+      let host=b.querySelector(`[data-sthost="${a.id}"]`);if(!host){((lvl>=5&&!LIZ_OFF)&&a!==first?b.querySelector("#mgSt2"):b.querySelector("#mgSt")).insertAdjacentHTML("beforeend",`<div data-sthost="${a.id}"></div>`);host=b.querySelector(`[data-sthost="${a.id}"]`);}
       host.scrollIntoView({behavior:"smooth"});
       const r=await statementStep(host,a,{self:amount});if(!r)return false;statements.push(r);host.innerHTML=`<p class="verdict ${r.missing?"bad":"ok"}">${esc(accName(a))}: ${r.count} payments checked, ${r.missing?`${r.missing} not in the budget (${fmtMoney(r.missingTotal)})`:"nothing else missing"}.</p>`;}
     return true;};
@@ -2201,8 +2772,13 @@ function miscGate({amount,who,what=""}){return new Promise(resolve=>{
     const rec={at:Date.now(),by:me,level:lvl,reason:what,why};if(path)rec.receipt=path;if(noRec)rec.noReceipt=noRec;if(receiptRead&&receiptRead.total)rec.receiptTotal=receiptRead.total;
     if(statements.length)rec.statements=statements.map(s=>({acc:s.acc,from:s.from,to:s.to,count:s.count,missing:s.missing,missingTotal:s.missingTotal}));
     if(NEED.ok)rec.needsOk=true;
+    if(NEED.third){rec.third={name:thirdName(),status:"waiting",at:Date.now()};setTimeout(()=>sendToThird({amount,what,why,lvl,receipt,statements,count:sc.count,sum:sc.sum}),1200);}
+    if((lvl>=5&&!LIZ_OFF)){const files=[];for(const s of statements){if(!s.file)continue;const nm=`${accName(ACCOUNTS.find(a=>a.id===s.acc))} statement${(s.file.name.match(/\.[a-z0-9]+$/i)||[""])[0]}`;
+        const pth=`reviews/${getTodayISO()}-${Math.random().toString(36).slice(2,7)}/${nm.replace(/[^A-Za-z0-9 ._-]/g,"_")}`;const saved=await saveReceipt(`data:${s.file.mime};base64,${s.file.base64}`,pth);files.push({path:saved,name:nm,mime:s.file.mime});}
+      rec.review={status:"waiting",files,at:Date.now(),by:me};}
     const extra=statements.flatMap(s=>s.added);closeSheet(true);
     if(extra.length)setTimeout(()=>{commit(()=>addMiscFromStatement(extra,me),`${extra.length} more unbudgeted from the statement added as Misc`,true,`Statement check found ${extra.length} unbudgeted payment${extra.length===1?"":"s"} (${fmtMoney(r2(extra.reduce((a,t)=>a+t.abs,0)))})`);},600);
+    if((lvl>=5&&!LIZ_OFF)&&me==="Matt")setTimeout(()=>sendReviewPack(),1400);
     resolve(rec);};
 });}
 
@@ -2270,19 +2846,25 @@ function bugLine(e,me){const b=e.misc&&e.misc.bug;
 /* ---------- the unbudgeted page ---------- */
 function miscCentre(){
   const sc=miscScore(),L=MISC_LEVELS[sc.level];const me=settings.who||"";
-  const ev=[...sc.events,...miscExcused()].sort((a,b)=>b.at-a.at);
+  const ev=[...sc.events,...miscExcused()].sort((a,b)=>b.at-a.at);const revs=pendingReviews();
   const b=openSheet(`<h3>Unbudgeted spending</h3><p class="sub">Misc from ${fmtDayMonth(MISC_START)} counts for both of you. The last 30 days set the level; each week with no Misc drops one.</p>
     <div class="panel" style="margin-top:10px;padding:12px 14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800;white-space:nowrap">${MISC_ICONS[sc.level]} Level ${sc.level} · ${L.name}</span><span class="num faint" style="font-size:13px;white-space:nowrap">${sc.count} Misc · ${fmtShort(sc.sum)} / 30 days</span></div>${miscMeter(sc)}</div>
     <p class="note" style="margin:10px 2px 0">${sc.level?`<strong>To get back down:</strong> ${sc.daysToDrop} more day${sc.daysToDrop===1?"":"s"} with no Misc drops you to level ${sc.level-1}.${sc.level<3?` On ${fmtDayMonth(new Date(sc.resetAt).toISOString().slice(0,10))} it resets to 0 if you're still below level 3.`:` Misc older than 30 days stops counting.`}`:`<strong>Stay at 0:</strong> put everything in the budget before you spend it. ${miscCustom()?`Level 1 starts at ${esc(MISC_LEVELS[1].up)}.`:"One Misc puts you on level 1 — up to 5 small ones (under £25) stay there."}`}</p>
+    ${revs.length?`<div class="verdict bad" style="margin-top:12px">📤 Review pack for ${LIZ} waiting to be sent.${me==="Matt"?`<br><button class="btn gold sm" id="mcSend" style="margin-top:8px">Download and send on Messenger</button>`:"<br>Matt sends it from his phone."}</div>`:""}
     <div class="mlv">${MISC_LEVELS.slice(1).map(x=>`<div class="mlv-c ${x.n===sc.level?"on":""}" style="--c:${x.color}"><b>${x.n}</b><span class="mlv-n">${esc(x.name)}</span><span class="mlv-u">${esc(x.up.replace(" unbudgeted","").replace(" or ","/"))}</span><span class="mlv-a">${MISC_SHORT[x.n]}</span></div>`).join("")}</div>
     <div class="ins-sec"><div class="ins-h">Since ${fmtDayMonth(MISC_START)}</div>${ev.length?ev.map(x=>{const m=x.e.misc||{};const need=m.needsOk&&!m.okBy;
       return `<div class="ins-pot"><div class="kv" style="border:0;padding-bottom:2px"><span><strong>${esc(m.reason||"No reason given")}</strong><br><small class="faint">${new Date(x.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}${m.by?" · "+esc(m.by):""}${m.level?" · level "+m.level:""}</small></span><span class="num neg">−${fmtMoney(effAmt(x.e))}</span></div>
         ${m.why?`<div class="faint" style="font-size:12.5px">Why: ${esc(m.why)}</div>`:""}${m.noReceipt?`<div class="faint" style="font-size:12.5px">No receipt: ${esc(m.noReceipt)}</div>`:""}
         ${m.statements?`<div class="faint" style="font-size:12.5px">${m.statements.map(s=>`${esc(accName(ACCOUNTS.find(a=>a.id===s.acc)||{title:s.acc}))}: ${s.count} checked, ${s.missing} missing`).join(" · ")}</div>`:""}
+        ${m.review?`<div class="faint" style="font-size:12.5px">${m.review.status==="sent"?`Sent to Liz ${new Date(m.review.sentAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}`:"Waiting for Matt to send to Liz"}</div>`:""}
+        ${m.third?`<div class="faint" style="font-size:12.5px">${m.third.status==="ok"?`✓ ${esc(m.third.name)} approved`:m.third.status==="no"?`✗ ${esc(m.third.name)} said no`:`Waiting for ${esc(m.third.name)} to approve`}</div>`:""}
+        ${m.third&&m.third.status==="waiting"?`<div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn sm gold" data-tpok="${x.e.id}">${esc(m.third.name)} said yes</button><button class="btn sm ghost" data-tpno="${x.e.id}">They said no</button></div>`:""}
         <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">${bugLine(x.e,me)}${m.receipt?`<button class="btn sm" data-rc="${esc(m.receipt)}">View receipt</button>`:""}${need?(me&&me!==m.by?`<button class="btn sm gold" data-ok="${x.e.id}">Approve</button>`:`<span class="tag" style="background:var(--bad-soft)">Waiting for ${esc(otherOf(m.by)||"the other person")} to approve</span>`):m.okBy?`<span class="tag">Approved by ${esc(m.okBy)}</span>`:""}</div></div>`;}).join(""):`<p class="note">Nothing yet. 🎉</p>`}</div>
     <div class="sheet-foot"><button class="btn ghost" id="mcClose">Close</button><button class="btn ghost" id="mcRules">Rules</button><button class="btn" id="mcSt">Check statement</button></div>`,{tall:true});
-  b.querySelector("#mcClose").onclick=closeSheet;const rr=b.querySelector("#mcRules");if(rr)rr.onclick=()=>openMoreSection("rules");
+  b.querySelector("#mcClose").onclick=closeSheet;const ms=b.querySelector("#mcSend");if(ms)ms.onclick=sendReviewPack;const rr=b.querySelector("#mcRules");if(rr)rr.onclick=()=>openMoreSection("rules");
   b.querySelectorAll("[data-rc]").forEach(x=>x.onclick=()=>viewReceipt(x.dataset.rc));
+  b.querySelectorAll("[data-tpok]").forEach(x=>x.onclick=()=>{thirdDecide(x.dataset.tpok,true);miscCentre();});
+  b.querySelectorAll("[data-tpno]").forEach(x=>x.onclick=()=>{thirdDecide(x.dataset.tpno,false);miscCentre();});
   b.querySelectorAll("[data-bug]").forEach(x=>x.onclick=()=>reportBug(x.dataset.bug));
   b.querySelectorAll("[data-bugok]").forEach(x=>x.onclick=()=>decideBug(x.dataset.bugok,true));
   b.querySelectorAll("[data-bugno]").forEach(x=>x.onclick=()=>decideBug(x.dataset.bugno,false));
@@ -2302,9 +2884,10 @@ function statementCheck(){const me=settings.who||"";const accs=ACCOUNTS.filter(a
 function miscOpenPopup(force){
   const sc=miscScore();if(!sc.started&&!force)return;const me=settings.who||"";
   const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me);
+  const revs=me===ADMIN()?pendingReviews():[];
   const bugs=me===ADMIN()?[...state.paydays.flatMap(p=>p.expenses).filter(e=>e.misc&&e.misc.bug&&e.misc.bug.status==="pending"),...bankFixes().filter(r=>r.bug&&r.bug.status==="pending")]:[];
   if(bugs.length&&!$("#sheet").classList.contains("on")){miscCentre();return;}
-  if(!miscOn()&&!force)return;if(!sc.level&&!toApprove.length&&!force)return;if($("#sheet").classList.contains("on"))return;
+  if(!miscOn()&&!force)return;if(!sc.level&&!toApprove.length&&!revs.length&&!force)return;if($("#sheet").classList.contains("on"))return;
   const L=MISC_LEVELS[sc.level];
   const b=openSheet(`<div style="display:flex;align-items:center;gap:10px"><span style="font-size:30px">${MISC_ICONS[sc.level]}</span><span class="tag" style="background:${L.color};color:#1B1F3B;font-weight:800">Level ${sc.level} · ${L.name}</span></div>
     <h3 style="margin-top:10px">${sc.level?`You're on level ${sc.level} for unbudgeted spending`:"No unbudgeted spending"}</h3>
@@ -2312,16 +2895,17 @@ function miscOpenPopup(force){
     ${sc.level&&L.consequence?`<div class="verdict bad" style="margin-top:10px">🛑 At this level: ${esc(L.consequence)}</div>`:""}
     ${miscMeter(sc)}
     ${toApprove.length?`<p class="verdict bad" style="margin-top:12px">${toApprove.length} unbudgeted spend${toApprove.length===1?"":"s"} waiting for you to approve.</p>`:""}
-    <div class="sheet-foot"><button class="btn ghost" id="moOk">OK</button><button class="btn gold" id="moSee">See it all</button></div>`);
-  b.querySelector("#moOk").onclick=closeSheet;const ss=b.querySelector("#moSee");if(ss)ss.onclick=()=>miscCentre();
+    ${revs.length?`<p class="verdict bad" style="margin-top:12px">📤 The review pack for ${LIZ} is ready for you to send on Messenger.</p>`:""}
+    <div class="sheet-foot"><button class="btn ghost" id="moOk">OK</button>${revs.length?`<button class="btn gold" id="moSend">Send to Liz</button>`:`<button class="btn gold" id="moSee">See it all</button>`}</div>`);
+  b.querySelector("#moOk").onclick=closeSheet;const ss=b.querySelector("#moSee");if(ss)ss.onclick=()=>miscCentre();const sd=b.querySelector("#moSend");if(sd)sd.onclick=sendReviewPack;
 }
 
 /* home card: compact — level, a thin meter and one line on how to get back down; tap for the full page */
 function miscHomeCard(){if(!miscOn())return "";
   const sc=miscScore();const L=MISC_LEVELS[sc.level];const me=settings.who||"";
-  const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me).length;
+  const toApprove=sc.events.filter(x=>x.e.misc&&x.e.misc.needsOk&&!x.e.misc.okBy&&me&&x.e.misc.by!==me).length;const revs=me===ADMIN()?pendingReviews().length:0;
   const startDays=Math.ceil((new Date(MISC_START+"T00:00").getTime()-Date.now())/864e5);
-  const line=toApprove?`<span style="color:var(--bad)">${toApprove} waiting for your approval</span>`
+  const tw=thirdWaiting().length;const line=toApprove?`<span style="color:var(--bad)">${toApprove} waiting for your approval</span>`:tw?`<span style="color:var(--bad)">${tw} waiting for ${esc(thirdName()||"the 3rd party")}</span>`:revs?`<span style="color:var(--bad)">📤 Review pack ready for Liz</span>`
     :!sc.started?`Starts in ${startDays} day${startDays===1?"":"s"} — budget everything first`:sc.level?`${sc.daysToDrop} clean day${sc.daysToDrop===1?"":"s"} → level ${sc.level-1} · ${fmtShort(sc.sum)} in 30 days`:`No Misc — keep budgeting everything`;
   return `<button class="ucard" id="cMisc" style="--mc:${L.color}"><span class="ucard-ic">${MISC_ICONS[sc.level]}</span>
     <span style="flex:1;min-width:0"><span class="ucard-t">Unbudgeted · ${sc.started?`level ${sc.level}`:"from "+fmtDayMonth(MISC_START)}<small> ${sc.started?esc(L.name):""}</small></span>
@@ -3908,7 +4492,9 @@ function evaluatePlanMethod(method, itemName, price) {
   };
 }
 function renderPlanner(){
-  const el=$("#v-plan");setTimeout(drawQuoteChip,0);
+  const el=$("#v-plan");
+  if(!premium()){el.dataset.built="";el.innerHTML=`<div class="lead"><h1>Can we afford it?</h1></div>${premiumLockHTML("afford")}`;el.querySelector("[data-prem]").onclick=()=>premiumSheet("afford");return;}
+  if(el.dataset.built&&!el.querySelector("#planItemPrice"))el.dataset.built="";setTimeout(drawQuoteChip,0);
   if(!el.dataset.built){
     el.dataset.built="1";
     el.innerHTML=`<div class="lead" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><h1>Can we afford it?</h1><p class="lead-sub">Finds when your spare money covers it — outright or split.</p></div><button class="emerg" id="emBtn"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>Emergency</button></div><div id="loanList"></div>
@@ -4286,15 +4872,22 @@ const IC={
   banks:'<path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/>',
   display:'<path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/>',
   backup:'<path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>',
+  premium:'<path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>',
   rules:'<path d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/>',
   security:'<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z"/>',
   activity:'<path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>'
 };
 const sw=(id,on,title,sub)=>`<button class="switch ${on?"on":""}" id="${id}" type="button"><span class="sw"></span><span>${title}${sub?`<br><span class="faint" style="font-size:12.5px">${sub}</span>`:""}</span></button>`;
 const MORE={
+  premium:{t:"Premium",
+    st(){return premium()?"⭐ Unlocked on this phone":"Free — unlock two-phone sync and Can we afford it?";},
+    html(){return premium()?`<p class="sub">Premium is unlocked on this phone: two-phone sync and “Can we afford it?”.</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0"><span>${x[0]} ${esc(x[1])}</span><span class="pos">✓</span></div>`).join("")}</div>`
+      :`<p class="sub">Everything in Budget is free on one phone. Premium adds:</p><div class="panel" style="padding:12px 14px;margin-top:10px">${Object.values(PREMIUM_FEATS).map(x=>`<div class="kv" style="border:0;align-items:flex-start"><span>${x[0]} <strong>${esc(x[1])}</strong><br><small class="faint">${esc(x[2])}</small></span></div>`).join("")}</div><button class="btn gold wide" id="pmOpen" style="margin-top:14px">Enter an unlock code or get Premium</button>`;},
+    wire(r,on){on("#pmOpen",()=>premiumSheet());}},
   sync:{t:"Sync between phones",
-    st(){const m=syncMeta();return gh.busy?"Syncing…":gh.error?`<span class="neg">Last sync failed</span>`:gh.token?(m.last?"Synced "+agoText(m.last):"Signed in"):"Not signed in";},
+    st(){if(!premium())return "⭐ Premium";const m=syncMeta();return gh.busy?"Syncing…":gh.error?`<span class="neg">Last sync failed</span>`:gh.token?(m.last?"Synced "+agoText(m.last):"Signed in"):"Not signed in";},
     html(){const signedIn=!!gh.token;const m=syncMeta();
+      if(!premium())return premiumLockHTML("sync");
       return `<p class="sub">${gh.error?`<span class="neg">${esc(gh.error)}</span>`:signedIn?(m.last?`Last synced ${agoText(m.last)}. Tap the cloud at the top to sync now.`:"Signed in."):"Sign in with GitHub on both phones to share one budget."}</p>
       <div class="${gh.code?"":"hidden"}"><p class="note">Approve on GitHub with this code:</p><div class="code">${esc(gh.code||"")}</div><div class="two"><button class="btn" id="copyCode">Copy code</button><button class="btn" id="openGh">Open GitHub</button></div></div>
       <div style="margin-top:14px">${signedIn?`<button class="btn ghost wide" id="signOut">Sign out</button>`:`<button class="btn gold wide" id="signIn" ${gh.signing?"disabled":""}>${gh.signing?"Waiting for GitHub…":"Sign in with GitHub"}</button>`}</div>
@@ -4379,18 +4972,20 @@ const MORE={
       <div class="ins-sec"><div class="ins-h">Shared budget</div>
         <p class="faint" style="font-size:13px;margin:0 0 10px">${has?"🔐 Encrypted. The budget and receipts are locked on your phones before they go to GitHub — GitHub only ever sees scrambled data.":locked?'<span class="neg">The budget is encrypted, but this phone doesn\'t have the code yet.</span>':"Not encrypted yet. GitHub keeps it private, but GitHub itself (or anyone with your sign-in) could read it."}</p>
         ${has?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secShow">Show the code</button><button class="btn sm" id="secHist">${lsGet("budget_history_locked")?"Old versions locked ✓":"Lock old versions"}</button>${native("composeSms")?phoneFolk().filter(w=>w!==settings.who).map(w=>`<button class="btn sm ${w!==settings.who?"gold":""}" data-send="${w}">Send to ${w}'s phone</button>`).join(""):""}</div>`:locked?`<button class="btn sm gold" id="secEnter">Enter the code</button>`:gh.token?`<button class="btn sm gold" id="secOn">Encrypt the budget</button>`:`<p class="note">Sign in first (Sync between phones).</p>`}</div>
+      ${!LIZ_OFF&&settings.who==="Matt"&&gh.token?`<div class="ins-sec"><div class="ins-h">Liz's review link</div><p class="faint" style="font-size:13px;margin:0 0 10px">See exactly what Liz gets at level 5 — a test link that works for 24 hours and doesn't count as a review.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="secLizTest">🧪 Make a test link</button><button class="btn sm ${inboxCfg()?"":"gold"}" id="secInbox">${inboxCfg()?"✓ Replies come straight in":"Let her replies come straight in"}</button></div></div>`:""}
       <div class="ins-sec"><div class="ins-h">On this phone</div><p class="faint" style="font-size:13px;margin:0">${native("getSavedToken")?"Your GitHub sign-in and the budget code are kept encrypted in Android's secure key storage. Screenshots are blocked unless you allow them in This phone.":"In a web browser nothing is kept once you close the tab — you'll sign in and enter the code again next time."} Bank notifications are read for the amount and who it's to, then the rest of the text is thrown away.</p></div>`;},
-    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
+    wire(r,on){on("#secOn",()=>{closeSheet(true);setTimeout(turnOnEncryption,200);});on("#secShow",showBudgetCode);on("#secLizTest",()=>{closeSheet(true);setTimeout(testLizLink,200);});on("#secInbox",()=>{closeSheet(true);setTimeout(inboxSetup,200);});on("#secHist",()=>{closeSheet(true);setTimeout(lockHistorySheet,200);});r.querySelectorAll("[data-send]").forEach(x=>x.onclick=()=>{const w=x.dataset.send;closeSheet(true);setTimeout(()=>sendCodeToPhone(w),200);});on("#secEnter",()=>{closeSheet(true);setTimeout(()=>askBudgetCode(false),200);});}},
   rules:{t:"Unbudgeted spending rules",
     st(){return miscOn()?(miscCustom()?"Your own rules":"The standard levels"):"Off";},
     html(){const R=miscRules();const on=miscOn();
       return `<p class="sub">Anything you spend that wasn't in the budget goes on as Misc. The last 30 days of Misc set a level, and every week without any drops it by one. You choose what it takes to reach each level, what it asks for, and what happens.</p>
       <div style="margin-top:8px">${sw("mrOn",on,"Use levels for unbudgeted spending","Off: Misc is still tracked, with no levels or checks")}</div>
-      ${on?`<div id="mrLv">${R.levels.map((L,i)=>`<div class="panel mr-lv" data-i="${i}" style="padding:12px 14px;margin-top:10px;box-shadow:inset 3px 0 0 ${MISC_COLORS[i+1]}">
+      ${on?`<div class="field" style="margin-top:12px"><label for="mrThird">3rd party (someone outside the household who approves big slip-ups)</label><input class="inp" id="mrThird" maxlength="40" value="${esc(thirdName())}" placeholder="e.g. a parent, a friend or an accountant"><p class="note" style="margin:6px 0 0">At any level with 3rd party approval, the app packs up the spend, the receipt, the statement and the budget for you to send them, and it stays waiting until they say yes.</p></div>
+      <div id="mrLv">${R.levels.map((L,i)=>`<div class="panel mr-lv" data-i="${i}" style="padding:12px 14px;margin-top:10px;box-shadow:inset 3px 0 0 ${MISC_COLORS[i+1]}">
         <div style="display:flex;gap:8px;align-items:center"><b style="font-size:15px;min-width:18px">${i+1}</b><input class="inp" data-f="name" value="${esc(L.name||"")}" maxlength="24" aria-label="Level ${i+1} name" placeholder="Level ${i+1}"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><div class="field" style="margin:0"><label>Starts at: Misc count</label><input class="inp" data-f="count" inputmode="numeric" value="${L.count||""}" placeholder="—"></div>
           <div class="field" style="margin:0"><label>or amount (£)</label><input class="inp" data-f="amount" inputmode="decimal" value="${L.amount||""}" placeholder="—"></div></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["receipt","Receipt photo"],["statement","Bank statement"],["ok","Other person's OK"]].map(([k,l])=>`<button type="button" class="chip ${L[k]?"on":""}" data-k="${k}" aria-pressed="${!!L[k]}">${L[k]?"✓ ":""}${l}</button>`).join("")}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["receipt","Receipt photo"],["statement","Bank statement"],["ok","Other person's OK"],["third","3rd party approval"]].map(([k,l])=>`<button type="button" class="chip ${L[k]?"on":""}" data-k="${k}" aria-pressed="${!!L[k]}">${L[k]?"✓ ":""}${l}</button>`).join("")}</div>
         <div class="field" style="margin:8px 0 0"><label>What happens at this level (your own rule)</label><input class="inp" data-f="consequence" value="${esc(L.consequence||"")}" maxlength="120" placeholder="e.g. no takeaways for a week"></div></div>`).join("")}</div>
       <p class="note" style="margin-top:10px">Each level needs a higher amount or count than the one before. Everyone on the budget sees the same rules.</p>
       <div style="display:grid;gap:10px;margin-top:12px"><button class="btn gold" id="mrSave">Save rules</button>${miscCustom()?`<button class="btn ghost" id="mrReset">Go back to the standard levels</button>`:""}</div>`:""}`;},
@@ -4398,11 +4993,12 @@ const MORE={
       on("#mrOn",()=>{const want=!miscOn();commit(()=>{state.miscRules={...clone(miscRules()),on:want,start:(state.miscRules&&state.miscRules.start)||MISC_START};},want?"Levels on":"Levels off",true,`${settings.who||"Someone"} turned unbudgeted levels ${want?"on":"off"}`);renderMore();openMoreSection("rules");});
       r.querySelectorAll(".mr-lv .chip").forEach(c=>c.onclick=()=>{const v=!c.classList.contains("on");c.classList.toggle("on",v);c.setAttribute("aria-pressed",v);c.textContent=(v?"✓ ":"")+c.textContent.replace(/^✓ /,"");});
       on("#mrSave",()=>{const lv=[...r.querySelectorAll(".mr-lv")].map(el=>{const g=f=>el.querySelector(`[data-f="${f}"]`).value.trim();const k=x=>el.querySelector(`[data-k="${x}"]`).classList.contains("on");
-          return {name:g("name").slice(0,24),count:Math.max(0,Math.floor(+g("count")||0)),amount:Math.max(0,r2(+g("amount").replace(/[£,]/g,"")||0)),receipt:k("receipt"),statement:k("statement"),ok:k("ok"),consequence:g("consequence").slice(0,120)};});
+          return {name:g("name").slice(0,24),count:Math.max(0,Math.floor(+g("count")||0)),amount:Math.max(0,r2(+g("amount").replace(/[£,]/g,"")||0)),receipt:k("receipt"),statement:k("statement"),ok:k("ok"),third:k("third"),consequence:g("consequence").slice(0,120)};});
+        const tn=(r.querySelector("#mrThird").value||"").trim().slice(0,40);if(lv.some(L=>L.third)&&!tn)return toast("Say who the 3rd party is");
         for(let i=0;i<5;i++){const L=lv[i];if(!L.count&&!L.amount)return toast(`Level ${i+1} needs a number of Misc or an amount`);
           if(i){const P=lv[i-1];if(!(L.amount>P.amount||L.count>P.count))return toast(`Level ${i+1} has to start higher than level ${i}`);}}
         if(lv.some(L=>L.ok)&&phoneFolk().length<2&&PEOPLE.length<2)return toast("Approval needs two people on the budget");
-        commit(()=>{state.miscRules={on:true,start:(state.miscRules&&state.miscRules.start)||MISC_START,levels:lv};},"Rules saved",true,`${settings.who||"Someone"} changed the unbudgeted spending rules`);closeSheet();});
+        commit(()=>{state.miscRules={on:true,start:(state.miscRules&&state.miscRules.start)||MISC_START,thirdName:tn,levels:lv};},"Rules saved",true,`${settings.who||"Someone"} changed the unbudgeted spending rules`);closeSheet();});
       on("#mrReset",()=>{commit(()=>{delete state.miscRules;},"Back to the standard levels",true,`${settings.who||"Someone"} went back to the standard unbudgeted levels`);closeSheet();});}},
   backup:{t:"Backup & export",
     st(){return "Restore, or export to a spreadsheet";},
@@ -4417,7 +5013,7 @@ const MORE={
 function lockAvail(){try{return native("lockAvailable")&&window.BudgetNative.lockAvailable();}catch(e){return false;}}
 function lockOn(){try{return native("isLockEnabled")&&window.BudgetNative.isLockEnabled();}catch(e){return false;}}
 function moreSectionHTML(id){const m=MORE[id];return `<h3>${m.t}</h3>${m.html()}`;}
-function wireMore(id){const r=$("#sheetBody");const on=(q,f)=>{const x=r.querySelector(q);if(x)x.onclick=f;};MORE[id].wire(r,on);}
+function wireMore(id){const r=$("#sheetBody");const on=(q,f)=>{const x=r.querySelector(q);if(x)x.onclick=f;};r.querySelectorAll("[data-prem]").forEach(x=>x.onclick=()=>premiumSheet(x.dataset.prem));if(id==="sync"&&!premium())return;MORE[id].wire(r,on);}
 function openMoreSection(id){openSheet(moreSectionHTML(id),{tall:!!MORE[id].tall});openMore=id;wireMore(id);}
 /* type the code in (the other phone, or after reinstalling) */
 function askBudgetCode(bad){
@@ -4790,6 +5386,7 @@ async function ensureFreshToken(){
   if(exp&&exp<Date.now()+15*60000)await refreshToken();
 }
 async function performGithubSync({manual=false}={},retried){
+  if(!premium()){if(manual)premiumSheet("sync");return;}
   if(!gh.token){if(manual)toast("Sign in under More first");return;}
   if(!manual&&!retried){const back=gh.fails?Math.min(30*60000,30000*Math.pow(2,gh.fails-1)):0;const until=Math.max((gh.lastFail||0)+back,gh.pauseUntil||0);
     if(Date.now()<until){scheduleAutoSync(until-Date.now());return;}}
@@ -4819,7 +5416,7 @@ async function performGithubSync({manual=false}={},retried){
       if(incoming.length)toast(`${incoming.length} change${incoming.length===1?"":"s"} from ${from}`);
       else if(manual)toast(localChanged||remoteChanged?"Synced":"Already up to date");
       if(localChanged)notifyAdjustments();
-      setTimeout(tidyHandoff,3000);
+      setTimeout(tidyHandoff,3000);setTimeout(tidyLizLinks,5000);setTimeout(pollLizInbox,2000);
       break;
     }
   }catch(e){gh.error=e.message;if(e.needCode){if(!vault.asked){vault.asked=true;setTimeout(()=>askBudgetCode(e.badCode),400);}}
@@ -4851,7 +5448,7 @@ function signPromptBody(){
     <p class="faint" style="text-align:center;font-size:12px;margin:4px 0 0">The app can't be used without signing in.</p>`;
 }
 function signPrompt(force){
-  if(gh.token||!native("startGithubSignIn"))return;
+  if(gh.token||!premium()||!native("startGithubSignIn"))return;
   if(signPromptOpen&&!($("#sheet").classList.contains("on")&&$("#sheetBody #spLater")))signPromptOpen=false;
   if(signPromptOpen){const sb=$("#sheetBody");if(sb){sb.innerHTML=signPromptBody();wireSignPrompt(sb);}return;}
   if($("#sheet").classList.contains("on")&&!signPromptOpen)return;
@@ -4868,7 +5465,7 @@ window.onGithubWaiting=function(){gh.waitNote="Still waiting — if you've alrea
 window.onGithubDeviceCode=function(code,uri){gh.code=code;gh.verify=uri;gh.waitNote=null;copyText(code);if(signPromptOpen){signPrompt();toast("Code copied — paste it on GitHub");return;}if(currentView!=="more")go("more");openMoreSection("sync");toast("Code copied — paste it on GitHub");};
 window.onGithubAuthSuccess=function(token){try{localStorage.removeItem("budget_signout");}catch(e){}gh.token=token;gh.code=null;gh.signing=false;gh.signError=null;if(native("saveToken"))window.BudgetNative.saveToken(token);if(signPromptOpen){signPromptOpen=false;closeSheet(true);}updateSyncDot();renderMore();toast("Signed in");const uw=lsGet("budget_unlock_wait");if(uw)setTimeout(()=>acceptHandoff(uw),600);else performGithubSync({manual:true});};
 window.onGithubAuthError=function(msg){gh.code=null;gh.signing=false;gh.error=msg;gh.signError=msg;updateSyncDot();renderMore();if(signPromptOpen)signPrompt();else toast("Sign-in failed: "+msg);};
-window.onAppResume=function(){flushAdjustments();if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();repairInstalmentSpills();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));(checkBugFixes(),miscOpenPopup(),setTimeout(()=>celebrateStreak(),1500));}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
+window.onAppResume=function(){flushAdjustments();setTimeout(()=>pollLizInbox(),1500);if($("#sheet").classList.contains("on")&&$("#wnOk")){setTimeout(()=>{closeSheet(true);whatsNew();},300);}setTimeout(()=>{try{processSpends();creditPaydays();repairInstalmentSpills();carryOver();repairNamedSpends();tidySpendQ();guardRestricted();setTimeout(()=>maybeAskSpends(),1500);}catch(e){}},1500);setTimeout(dueCpCheck,900);setTimeout(()=>{const l=+(lsGet("budget_misc_pop")||0);if(Date.now()-l>4*36e5){lsSet("budget_misc_pop",String(Date.now()));(checkBugFixes(),miscOpenPopup(),setTimeout(()=>celebrateStreak(),1500));}},2400);if(!gh.token)setTimeout(()=>{if(!signPromptOpen&&$("#sheet").classList.contains("on"))closeSheet(true);signPrompt(true);},600);recordDelivered();updateBell();if($("#sheet").classList.contains("on")&&$("#sheetBody h3")&&/ermissions/.test($("#sheetBody h3").textContent))permSheet();checkUpdate(false).then(()=>{if(upd&&updSkips()>=3)maybePromptUpdate();});if(currentView==="more")renderMore();if(gh.token&&settings.autoSync)scheduleAutoSync(300);if(applyRecurring())saveState();renderAll();};
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")window.onAppResume();});
 window.addEventListener("online",()=>scheduleAutoSync(800));
 $("#syncBtn").onclick=()=>{buzz(8);if(gh.token)performGithubSync({manual:true});else go("more");};
